@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"path/filepath"
 	"time"
 
@@ -247,17 +246,13 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	opsServer := ops.New(metricsListen, mgr.Status, logs.Logger(ops.Name))
 	mgr.Register(opsServer)
 	mgr.Register(m)
-	allowlist, err := parsePrefixes(cfg.Allowlist.CIDRs)
-	if err != nil {
-		return fmt.Errorf("allowlist: %w", err)
-	}
 	reporter := verdicts.New(verdicts.Options{
 		Store:      db,
 		Publisher:  m,
 		Signer:     id,
 		DefaultTTL: cfg.Decision.DefaultTTL.Std(),
 		MaxTTL:     cfg.Decision.MaxTTL.Std(),
-		Allowlist:  allowlist,
+		Allowlist:  engine.Allowlist,
 
 		AllowDocumentationRanges: opts.Testing.AllowDocumentationRanges,
 	}, logs.Logger(verdicts.Name))
@@ -390,19 +385,6 @@ func multiaddrStrings(addrs []ma.Multiaddr) []string {
 		out[i] = a.String()
 	}
 	return out
-}
-
-// parsePrefixes parses CIDR ranges that configuration validation accepted.
-func parsePrefixes(cidrs []string) ([]netip.Prefix, error) {
-	out := make([]netip.Prefix, len(cidrs))
-	for i, c := range cidrs {
-		p, err := netip.ParsePrefix(c)
-		if err != nil {
-			return nil, err
-		}
-		out[i] = p
-	}
-	return out, nil
 }
 
 // peerResponses converts the mesh's peer view into admin API wire types,

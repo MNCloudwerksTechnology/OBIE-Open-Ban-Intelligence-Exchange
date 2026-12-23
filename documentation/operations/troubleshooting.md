@@ -183,12 +183,13 @@ sudo journalctl -t obie-fail2ban -n 20
 | `obied is not running` | Start `obied`, or pass the right socket: `obie[socket=/path/to/obie.sock]` (`admin.socket`). |
 | `obied did not answer in time` | `obied` does not answer within 5 s; check `obiectl status` and the node's log. |
 | `obiectl exit code 127` (`not found`) | Fail2Ban cannot find `obiectl` on its `PATH`; set `obie[obiectl=/usr/local/bin/obiectl]`. |
-| `overlaps the allow-listed network` or `is not a public address` | Working as intended: `obied` never reports allow-listed or non-public addresses. |
+| `overlaps the allow-listed network`, `overlaps this node's own address`, `overlaps the bootstrap peer address` or `is not a public address` | Working as intended: `obied` never reports allow-listed, own, bootstrap or non-public addresses. If Fail2Ban bans one of them, add it to the `ignoreip` of your jails. |
+| `could not read whether Fail2Ban keeps the ban` | The action did not find Fail2Ban's ban database, so a restart of Fail2Ban withdraws the verdicts of bans that continue. Set `obie[dbfile=…]` to the `dbfile` that `sudo fail2ban-client get dbfile` prints. |
 
 No message at all, and `Argument list too long` in Fail2Ban's own log
 (`/var/log/fail2ban.log`): the matched log lines of the ban exceed
 128 KiB. Install the current action, or remove `evidence=true` from the
-jail's `obie[…]`, then restart Fail2Ban.
+jail's `obie[…]`, then run `sudo fail2ban-client reload`.
 
 Otherwise, check that the running jail uses the action.
 `sudo fail2ban-client get sshd actions` must list `obie`. If it does

@@ -187,10 +187,10 @@ that is not in the built-in ranges or your allow-list can be blocked. A
 public address behind NAT is not detected as the node's own. A bootstrap
 peer given by DNS name is only protected under the addresses it resolved
 to at the last start or reload. Shared addresses (NAT gateways, proxies,
-cloud egress) are blocked for everyone behind them. `obiectl report` and
-the Fail2Ban action refuse only addresses in `allowlist.cidrs` as loaded
-at start, so an address in `allowlist.files` or added with a reload can
-still be reported to your peers, and blocked on theirs.
+cloud egress) are blocked for everyone behind them. The node refuses to
+report any address on its allow-list, as of the last start or reload, but
+an address it does not know to be yours can still be reported to your
+peers, and blocked on theirs.
 
 ### Local web console
 

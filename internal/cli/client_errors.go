@@ -188,10 +188,11 @@ func protectedProblem(ctl, msg string) problem {
 	what, _, _ := strings.Cut(msg, "; ")
 	p := problem{id: "address-protected", what: "nothing was reported: " + what,
 		why: "OBIE never reports private, loopback, link-local and other special-purpose addresses, " +
-			"nor the networks on your allow-list, so that no node blocks them because of you",
+			"nor this node's own and its bootstrap peers' addresses, nor the networks on your allow-list, so that no node " +
+			"blocks them because of you",
 		next: []string{"nothing needs to be done if this is right; " + ctl + " explain <address> shows the rule that protects it"}}
 	if strings.Contains(msg, "allow-listed") {
-		p.next = append(p.next, "if the address should not be protected, remove it from allowlist.cidrs and reload: sudo systemctl reload obied")
+		p.next = append(p.next, "if the address should not be protected, remove it from allowlist.cidrs, or from the file named above, and reload: sudo systemctl reload obied")
 	}
 	for _, r := range documentationRanges {
 		if strings.Contains(msg, "special-purpose range "+r) {

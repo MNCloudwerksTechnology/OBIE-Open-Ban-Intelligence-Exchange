@@ -14,7 +14,21 @@ All notable changes to OBIE are recorded in this file. The format follows
   action from starting. The verdicts of Fail2Ban bans therefore no longer
   carry an evidence hash; `obie[evidence=true]` brings it back for jails
   with short log lines ([guide](documentation/guides/fail2ban.md)). To get
-  the fix, install the new action and restart Fail2Ban.
+  the fix, install the new action and run `sudo fail2ban-client reload`.
+- **A restart of Fail2Ban no longer withdraws verdicts.** With
+  `revoke_on_unban=true`, stopping Fail2Ban revoked the verdict of every
+  ban, although the bans continue after the restart. The action now keeps
+  the verdicts of bans that Fail2Ban restores, and revokes them when the
+  restored ban ends, which it did not do before. Load the new action with
+  a reload as above: a restart would still run the old one first. If Fail2Ban's `dbfile` is
+  not the default, set it in the jail: `obie[dbfile=…]`.
+- **A node no longer reports itself or its bootstrap peers.** Reports from
+  the command line, the web console and the Fail2Ban action are checked
+  against the allow-list the node decides by: its own and its bootstrap
+  peers' addresses, `allowlist.cidrs` and now also `allowlist.files`
+  ([ADR 0037](documentation/adr/0037-reports-follow-the-allow-list.md)).
+- **A reload also changes what may be reported.** An address added to the
+  allow-list was still reported until the next restart.
 
 ## [0.1.0] - 2026-10-01
 

@@ -104,8 +104,8 @@ federation is described in [Federation](federation.md#choose-trust-weights-and-q
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `allowlist.cidrs` | `[]` | reload | Networks never blocked, in CIDR notation without host bits, e.g. `[192.0.2.0/24, 2001:db8::/32]`. Add your management networks, monitoring, DNS resolvers, upstream gateways and this node's public address if it is not on an interface (NAT). `obiectl report` refuses to report these networks, but checks the list loaded at start until a restart. |
-| `allowlist.files` | `[]` | reload | Absolute paths of files with one address or CIDR range per line (blank lines and `#` comments allowed). Re-read on every reload; a missing file or invalid line stops `obied` from starting, and a reload with one is rejected. Unlike `allowlist.cidrs`, these entries do not stop `obiectl report` from reporting an address to your peers. |
+| `allowlist.cidrs` | `[]` | reload | Networks never blocked, in CIDR notation without host bits, e.g. `[192.0.2.0/24, 2001:db8::/32]`. Add your management networks, monitoring, DNS resolvers, upstream gateways and this node's public address if it is not on an interface (NAT). The node also refuses to report these networks to its peers. |
+| `allowlist.files` | `[]` | reload | Absolute paths of files with one address or CIDR range per line (blank lines and `#` comments allowed). Re-read on every reload; a missing file or invalid line stops `obied` from starting, and a reload with one is rejected. Like `allowlist.cidrs`, these entries are never reported to your peers. |
 
 Always allowed, whatever the configuration: loopback, private (RFC 1918),
 CGNAT (100.64.0.0/10), link-local, ULA (fc00::/7), multicast, unspecified

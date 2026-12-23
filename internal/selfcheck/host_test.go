@@ -97,6 +97,10 @@ func TestCheckFail2BanReports(t *testing.T) {
 		t.Errorf("details = %q", c.Details)
 	}
 
+	journal = "could not report 85.21.0.1 of jail sshd to OBIE (obiectl exit code 1): obiectl report: nothing was reported: " +
+		"ipv4:85.21.0.1 overlaps this node's own address 85.21.0.1\n"
+	assertCheck(t, h.run(t, "fail2ban"), OK, "jails that report every ban to the node")
+
 	journal = "could not report 85.10.0.7 of jail sshd to OBIE (obiectl exit code 127): obiectl: not found"
 	assertCheck(t, h.run(t, "fail2ban"), Problem, "the last report failed: could not report 85.10.0.7", "troubleshooting.md#fail2ban-reports-do-not-arrive")
 

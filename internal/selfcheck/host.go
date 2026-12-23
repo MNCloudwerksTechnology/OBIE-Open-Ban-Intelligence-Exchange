@@ -32,7 +32,8 @@ var jailAction = regexp.MustCompile(`\['(?:multi-)?set', '([^']+)', '(?:add)?act
 // refusedAsIntended are parts of obied's answers to reports it refuses by
 // design; the getting-started tutorial tests the way from Fail2Ban with one
 // of them.
-var refusedAsIntended = []string{"is not a public address", "overlaps the allow-listed network"}
+var refusedAsIntended = []string{"is not a public address", "overlaps the allow-listed network",
+	"overlaps this node's own address", "overlaps the bootstrap peer address"}
 
 // Next steps of the Fail2Ban check.
 const (
