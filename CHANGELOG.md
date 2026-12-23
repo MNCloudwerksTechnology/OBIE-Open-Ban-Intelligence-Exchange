@@ -20,8 +20,9 @@ All notable changes to OBIE are recorded in this file. The format follows
   ban, although the bans continue after the restart. The action now keeps
   the verdicts of bans that Fail2Ban restores, and revokes them when the
   restored ban ends, which it did not do before. Load the new action with
-  a reload as above: a restart would still run the old one first. If Fail2Ban's `dbfile` is
-  not the default, set it in the jail: `obie[dbfile=…]`.
+  a reload as above: a restart would still run the old one first. If
+  Fail2Ban's `dbfile` is not the default, set it in the jail:
+  `obie[dbfile=…]`.
 - **A node no longer reports itself or its bootstrap peers.** Reports from
   the command line, the web console and the Fail2Ban action are checked
   against the allow-list the node decides by: its own and its bootstrap

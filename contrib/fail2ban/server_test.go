@@ -222,7 +222,7 @@ func (s *f2bServer) stop(t *testing.T) {
 func (s *f2bServer) attack(t *testing.T, jail, ip string, n int, tail string) {
 	t.Helper()
 	line := fmt.Sprintf("%s obie-check: failed login from %s %s\n", time.Now().Format("2006-01-02 15:04:05"), ip, tail)
-	f, err := os.OpenFile(filepath.Join(s.dir, jail+".log"), os.O_APPEND|os.O_WRONLY, 0)
+	f, err := os.OpenFile(filepath.Join(s.dir, jail+".log"), os.O_APPEND|os.O_WRONLY, 0) // #nosec G304 -- a log of the test's directory.
 	if err != nil {
 		t.Fatal(err)
 	}
