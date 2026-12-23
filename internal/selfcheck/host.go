@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
 	"github.com/MNCloudwerksTechnology/obie/internal/published"
@@ -192,12 +193,20 @@ func (r *run) checkFirewall() Check {
 	}
 	var findings []finding
 	mode := r.cfg.Node.Mode
-	if r.running() && r.status.Mode != string(mode) {
+	blocks := mode == config.ModeEnforce
+	if s := r.switched(); s != nil {
+		findings = append(findings, r.switchFinding(s))
+		blocks = blocks || s.State == blocking.StateTrial
+		if s.ConfiguredMode != mode {
+			findings = append(findings, warn(fmt.Sprintf("the configuration sets %s mode, but the node still uses %s mode", mode, s.ConfiguredMode),
+				"reload the node to apply the configuration: sudo systemctl reload obied"))
+		}
+	} else if r.running() && r.status.Mode != string(mode) {
 		findings = append(findings, warn(fmt.Sprintf("the configuration sets %s mode, but the node runs in %s mode", mode, r.status.Mode),
 			"reload the node to apply the configuration: sudo systemctl reload obied"))
 	}
 	switch {
-	case mode == config.ModeObserve:
+	case !blocks:
 		findings = append(findings, ok("not needed yet: in observe mode the node blocks nothing"))
 	case r.cfg.Enforce.Backend == config.BackendDryRun:
 		findings = append(findings, warn("enforce mode with the dryrun backend blocks nothing: it only logs what it would block",
@@ -207,6 +216,32 @@ func (r *run) checkFirewall() Check {
 		findings = append(findings, r.publishedFindings()...)
 	}
 	return newCheck(id, name, findings...)
+}
+
+// switched returns the running node's emergency stop or trial; nil if
+// node.mode decides, or the node is not known.
+func (r *run) switched() *blocking.Status {
+	if !r.running() || r.status.Blocking == nil || r.status.Blocking.State == blocking.StateNormal {
+		return nil
+	}
+	return r.status.Blocking
+}
+
+// switchFinding says that the node does not do what node.mode says.
+func (r *run) switchFinding(s *blocking.Status) finding {
+	if s.State == blocking.StateTrial {
+		return warn(fmt.Sprintf("blocking is on trial until %s; without a confirmation the node then removes its blocks",
+			s.Trial.Until.UTC().Format(time.RFC3339)), "if you still reach everything, keep blocking: "+r.obiectl()+" confirm-blocking")
+	}
+	until := "until it is released"
+	if s.Stop.Until != nil {
+		until = "until " + s.Stop.Until.UTC().Format(time.RFC3339)
+	}
+	text := "blocking is stopped " + until + ": the node blocks nothing, whatever node.mode says"
+	if s.Stop.Note != "" {
+		text += " (note: " + s.Stop.Note + ")"
+	}
+	return warn(text, "to block again: "+r.obiectl()+" release-blocking")
 }
 
 // publishedFindings say whether the ports that containers publish on this
@@ -283,11 +318,16 @@ func (r *run) nftablesFinding() finding {
 func (r *run) checkSession() Check {
 	const id, name = "session", "SSH session"
 	addr, found := r.env.Session()
-	if !found {
-		return newCheck(id, name, ok("no SSH session found, so there is no remote address of yours to protect"))
-	}
 	if r.cfg == nil {
 		return r.notChecked(id, name)
+	}
+	if !found {
+		if r.managementDeclared() {
+			return newCheck(id, name, ok("no SSH session found; the allow-list or an override names the addresses you manage this server from"))
+		}
+		return newCheck(id, name, warn("no SSH session found, and no address you manage this server from is declared: a block could lock you out",
+			"add the addresses you connect from, such as your office or VPN, to allowlist.cidrs in "+r.env.ConfigPath+
+				" and reload: sudo systemctl reload obied; or run the self-check in your SSH session, which then checks its address"))
 	}
 	how, protected, err := r.protection(addr)
 	if err != nil {
@@ -313,6 +353,22 @@ func (r *run) checkSession() Check {
 		return newCheck(id, name, f, r.cannotAsk("about overrides of "+addr.String()))
 	}
 	return newCheck(id, name, f)
+}
+
+// managementDeclared reports whether the operator allow-listed any address
+// or network, in the configuration or with an override on the running
+// node.
+func (r *run) managementDeclared() bool {
+	if len(r.cfg.Allowlist.CIDRs)+len(r.cfg.Allowlist.Files) > 0 {
+		return true
+	}
+	if !r.running() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+	defer cancel()
+	resp, err := r.node.Overrides(ctx)
+	return err == nil && slices.ContainsFunc(resp.Overrides, func(o admin.OverrideResponse) bool { return o.Action == admin.ActionForceAllow })
 }
 
 // protection says whether addr is never blocked, and why: as the running

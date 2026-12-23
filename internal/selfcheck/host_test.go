@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
 	"github.com/MNCloudwerksTechnology/obie/internal/published"
 )
@@ -175,6 +177,53 @@ func TestCheckFirewall(t *testing.T) {
 		"sudo systemctl reload obied", "sudo obied self-check")
 }
 
+// TestCheckSessionMissing: without an SSH session the check asks for the
+// addresses the server is managed from.
+func TestCheckSessionMissing(t *testing.T) {
+	const declared = "the allow-list or an override names the addresses you manage this server from"
+	h := newTestHost(t, "")
+	assertCheck(t, h.run(t, "session"), Warning, "no SSH session found, and no address you manage this server from is declared",
+		"to allowlist.cidrs in "+h.config)
+	h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
+	h.node.overrides = []admin.OverrideResponse{{Action: admin.ActionForceBlock}}
+	assertCheck(t, h.run(t, "session"), Warning, "no address you manage this server from is declared", "to allowlist.cidrs in "+h.config)
+	h.node.overrides = append(h.node.overrides, admin.OverrideResponse{Action: admin.ActionForceAllow})
+	assertCheck(t, h.run(t, "session"), OK, declared)
+	h.node.statusErr = admin.ErrDaemonNotRunning
+	h.writeConfigWith(t, "", "allowlist:\n  cidrs: [85.10.0.0/24]\n")
+	assertCheck(t, h.run(t, "session"), OK, declared)
+}
+
+// TestCheckBlockingSwitch: a stop and a trial are reported with the next
+// step instead of a mode that differs from the configuration.
+func TestCheckBlockingSwitch(t *testing.T) {
+	h := newTestHost(t, "")
+	h.writeConfigWith(t, "  mode: enforce\n", "enforce:\n  backend: nftables\n")
+	until := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	status := readyStatus("1.2.3", "observe")
+	status.Blocking = &blocking.Status{State: blocking.StateStopped, ConfiguredMode: "enforce",
+		Stop: &blocking.Stop{Actor: blocking.Actor{Note: "ticket 4711"}}}
+	h.node.status, h.node.statusErr = status, nil
+	c := h.run(t, "firewall")
+	assertCheck(t, c, Warning, "blocking is stopped until it is released: the node blocks nothing, whatever node.mode says (note: ticket 4711)",
+		h.obiectl()+" release-blocking")
+	if strings.Contains(strings.Join(c.Details, "\n"), "but the node") {
+		t.Errorf("details = %q", c.Details)
+	}
+	status.Blocking.Stop.Until = &until
+	assertCheck(t, h.run(t, "firewall"), Warning, "blocking is stopped until 2026-12-24T12:00:00Z", h.obiectl()+" release-blocking")
+
+	h.writeConfigWith(t, "", "enforce:\n  backend: nftables\n")
+	status.Mode = "enforce"
+	status.Subsystems["enforce"] = admin.SubsystemStatus{Ready: true, Detail: "enforcing via nftables: 3 entries"}
+	status.Blocking = &blocking.Status{State: blocking.StateTrial, ConfiguredMode: "observe", Trial: &blocking.Trial{Until: until}}
+	assertCheck(t, h.run(t, "firewall"), Warning, "blocking is on trial until 2026-12-24T12:00:00Z", h.obiectl()+" confirm-blocking")
+	h.forwarding, h.ports = true, []published.Port{{Protocol: "tcp", Port: "80"}}
+	if c := h.run(t, "firewall"); len(c.NextSteps) != 2 {
+		t.Errorf("next steps = %q, want the trial and the published ports", c.NextSteps)
+	}
+}
+
 // TestCheckPublishedPorts: a node that blocks while containers publish
 // ports says whether blocked addresses still reach those.
 func TestCheckPublishedPorts(t *testing.T) {
@@ -266,8 +315,6 @@ func TestChecksWhenTheNodeRefusesTheUser(t *testing.T) {
 
 func TestCheckSession(t *testing.T) {
 	h := newTestHost(t, "")
-	assertCheck(t, h.run(t, "session"), OK, "no SSH session found")
-
 	h.session = netip.MustParseAddr("10.1.2.3")
 	assertCheck(t, h.run(t, "session"), OK, "your SSH session comes from 10.1.2.3, which is protected (allow-listed: built-in range 10.0.0.0/8")
 
