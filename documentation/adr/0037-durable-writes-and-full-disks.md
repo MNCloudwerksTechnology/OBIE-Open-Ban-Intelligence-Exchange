@@ -47,8 +47,12 @@ events one after another, NVMe SSD with ext4):
 - **Overrides work on a full disk.** They go to `db/OVERRIDES`, a file of
   256 KiB whose blocks are allocated at the start, and move to the database
   once there is space. Lifting a wrong block must not wait for a cleanup.
-  Reports and withdrawals are refused with HTTP 507 and say why. Expiry
-  needs no write to take effect. Peers' events are still relayed.
+  Reports and withdrawals are refused with HTTP 507 and say why. What expires
+  is still announced, without being removed, so that a block ends when the
+  verdicts left no longer carry it. Peers' events are still relayed.
+- **A change that could not be synced** took effect, so it is sent to peers
+  and audited like any other; the caller gets an error, and the node is not
+  ready until a sync works.
 - **On a full or read-only disk the database is not closed** but left as
   after a crash, since closing it writes. The next start recovers it.
 - **The cause of a failed start is named.** A full or read-only file system,
@@ -79,6 +83,8 @@ events one after another, NVMe SSD with ext4):
 - The reserve is checked, not allocated. Something else that takes all of it
   within the moment of a write or a compaction can still end the process. A
   quota for the service user is not seen; do not set one below the reserve.
-- On a read-only disk no override can be changed.
+- On a read-only disk no override can be changed. A file system that copies
+  on write (btrfs, ZFS) needs free blocks even for `db/OVERRIDES`, so on a
+  completely full one a change of an override can be refused, too.
 - `/readyz` answers 503 while the disk is full or audit records are lost, so
   a monitor that restarts nodes on it should not.

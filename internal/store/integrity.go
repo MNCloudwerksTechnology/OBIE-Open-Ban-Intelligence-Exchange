@@ -254,6 +254,9 @@ func openError(dir string, err error) error {
 	for _, e := range environmentErrors {
 		if errors.Is(err, e.errno) || strings.Contains(text, e.errno.Error()) {
 			cause := hostError{text: strings.TrimPrefix(err.Error(), ErrCorrupt.Error()+": "), errno: e.errno}
+			if e.errno == syscall.EIO {
+				return fmt.Errorf("open database %s: %w; %s", dir, cause, e.next) // it may be damaged
+			}
 			return fmt.Errorf("open database %s: %w; %s; %s", dir, cause, e.next, intact)
 		}
 	}

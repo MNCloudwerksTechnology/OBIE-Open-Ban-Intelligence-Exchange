@@ -43,6 +43,9 @@ type journal struct {
 	mu   sync.RWMutex
 	ops  map[string]*Override
 	used int64
+	// dirty is set while the file may hold more than zeros after used, which
+	// a line written later could expose.
+	dirty bool
 }
 
 // openJournal reads the journal in dir. A line cut off by a crash was never
@@ -60,6 +63,7 @@ func openJournal(dir string) (*journal, error) {
 		line, _, complete := bytes.Cut(data[j.used:], []byte{'\n'})
 		var op pendingOverride
 		if !complete || json.Unmarshal(line, &op) != nil || op.Key == "" {
+			j.dirty = len(bytes.Trim(data[j.used:], "\x00")) > 0
 			return j, nil
 		}
 		j.ops[op.Key] = op.Override
@@ -67,13 +71,17 @@ func openJournal(dir string) (*journal, error) {
 	}
 }
 
-// allocate gives the journal its size on disk.
+// allocate gives the journal its size on disk, with zeros after its lines.
 func (j *journal) allocate() error {
 	info, err := os.Stat(j.path)
-	if err == nil && info.Size() >= journalSize {
+	if err == nil && info.Size() >= journalSize && !j.dirty {
 		return nil
 	}
-	return j.write(j.used, make([]byte, journalSize-j.used), os.O_CREATE)
+	if err := j.write(j.used, make([]byte, max(journalSize-j.used, 0)), os.O_CREATE); err != nil {
+		return err
+	}
+	j.dirty = false
+	return nil
 }
 
 // write writes data at off and returns once it is on disk.
@@ -100,7 +108,13 @@ func (j *journal) add(key string, o *Override) error {
 	if j.used+int64(len(line)) > journalSize {
 		return errors.New("too many overrides changed while the disk is full")
 	}
+	if j.dirty {
+		if err := j.allocate(); err != nil {
+			return err
+		}
+	}
 	if err := j.write(j.used, line, 0); err != nil {
+		j.dirty = true
 		return err
 	}
 	j.mu.Lock()
@@ -110,15 +124,17 @@ func (j *journal) add(key string, o *Override) error {
 	return nil
 }
 
-// clear forgets every change, once the database has them.
+// clear forgets every change, once the database has them. The first byte
+// goes first: a power loss that kept only the first lines would bring back
+// changes that later ones replaced.
 func (j *journal) clear() error {
-	if err := j.write(0, make([]byte, j.used), 0); err != nil {
+	if err := j.write(0, []byte{0}, 0); err != nil {
 		return err
 	}
 	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.ops, j.used = map[string]*Override{}, 0
-	return nil
+	j.ops, j.used, j.dirty = map[string]*Override{}, 0, true
+	j.mu.Unlock()
+	return j.allocate()
 }
 
 // pending returns the changes the database does not have yet; nil overrides

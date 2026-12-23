@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -221,4 +222,83 @@ func TestJournalDropsTornLine(t *testing.T) {
 			t.Errorf("%s: %d changes, %d bytes, %v; want the whole line", name, len(j.ops), j.used, err)
 		}
 	}
+}
+
+// TestJournalClearIsAtomic: lines left behind a cleared start, as by a power
+// loss in between, do not come back, not even after a new line of the same
+// length.
+func TestJournalClearIsAtomic(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *journal {
+		t.Helper()
+		j, err := openJournal(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := j.allocate(); err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	add := func(j *journal, ip string) {
+		t.Helper()
+		if err := j.add("ipv4:"+ip, &Override{Indicator: ipv4(ip), Action: ForceAllow}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j := open()
+	add(j, "85.0.0.1")
+	add(j, "85.0.0.2")
+	if err := j.write(0, []byte{0}, 0); err != nil { // the first step of clear
+		t.Fatal(err)
+	}
+	j = open()
+	if len(j.ops) != 0 {
+		t.Fatalf("%d changes after an interrupted clear, want none", len(j.ops))
+	}
+	add(j, "85.0.0.3")
+	j = open()
+	if len(j.ops) != 1 || j.ops["ipv4:85.0.0.3"] == nil {
+		t.Errorf("changes = %v, want only the new one", j.ops)
+	}
+	if err := j.clear(); err != nil {
+		t.Fatal(err)
+	}
+	if j = open(); len(j.ops) != 0 || j.dirty {
+		t.Errorf("after clear: %d changes, dirty %v", len(j.ops), j.dirty)
+	}
+}
+
+// TestExpiryOnAFullDisk: what expires while nothing can be written is still
+// notified, once, so that a block ends when one of its verdicts does.
+func TestExpiryOnAFullDisk(t *testing.T) {
+	clk, disk := newClock(), &fakeDisk{space: roomy}
+	db := New(filepath.Join(t.TempDir(), "db"), discardLogger(), Options{Now: clk.Now, SweepInterval: time.Hour})
+	db.statfs = disk.statfs
+	startDB(t, db)
+	defer func() { disk.space = roomy }()
+	mustPut(t, db, verdict(pubA, ipv4("85.0.0.1"), clk.Now(), time.Hour), true)
+	mustPut(t, db, verdict(pubB, ipv4("85.0.0.1"), clk.Now(), 3*time.Hour), true)
+	if err := db.SetOverride(Override{Indicator: ipv4("85.0.0.2"), Action: ForceAllow, ExpiresAt: clk.Now().Add(2 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	db.Subscribe(func(c Change) { got = append(got, c.Key+" "+string(c.Reason)) })
+	disk.space.free = 0
+	sweep := func(want ...string) {
+		t.Helper()
+		got = nil
+		if err := db.Sweep(clk.Now()); !errors.Is(err, ErrDiskFull) {
+			t.Fatalf("Sweep = %v, want ErrDiskFull", err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("notified %v, want %v", got, want)
+		}
+	}
+	sweep()
+	clk.Advance(time.Hour + time.Minute)
+	sweep("ipv4:85.0.0.1 expiry")
+	sweep()
+	clk.Advance(time.Hour)
+	sweep("ipv4:85.0.0.2 expiry")
 }

@@ -21,6 +21,9 @@ func (s *DB) Sweep(now time.Time) error {
 	for {
 		changes, more, err := s.sweepBatch(now)
 		s.notify(changes)
+		if isSpaceError(err) {
+			return errors.Join(err, s.notifyDue(now))
+		}
 		if err != nil {
 			return err
 		}
@@ -70,6 +73,44 @@ func (s *DB) sweepBatch(now time.Time) (changes []Change, more bool, err error) 
 	s.addVerdicts(-removed)
 	s.endedCounts.add(kept)
 	return changes, more, nil
+}
+
+// notifyDue notifies subscribers of what expired since its last call, or is
+// left from earlier sweeps, without removing it: on a full or read-only disk
+// a block must still end when one of its verdicts does.
+func (s *DB) notifyDue(now time.Time) error {
+	s.dueMu.Lock()
+	defer s.dueMu.Unlock()
+	var changes []Change
+	seen := make(map[string]bool)
+	err := s.view(func(txn *badger.Txn) error {
+		it := txn.NewIterator(badger.IteratorOptions{Prefix: prefixExpiry})
+		defer it.Close()
+		for it.Seek(expiryKey(s.dueNotified, nil)); it.Valid(); it.Next() {
+			at, target := parseExpiryKey(it.Item().Key())
+			if at.After(now) {
+				return nil
+			}
+			var key string
+			switch {
+			case bytes.HasPrefix(target, prefixVerdict):
+				key = indicatorOfVerdictKey(target)
+			case bytes.HasPrefix(target, prefixOverride):
+				key = string(target[len(prefixOverride):])
+			}
+			if key != "" && !seen[key] {
+				seen[key] = true
+				changes = append(changes, Change{Key: key, Reason: ReasonExpiry})
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.dueNotified = now
+	s.notify(changes)
+	return nil
 }
 
 // dueExpiries returns up to sweepBatchSize expiry index keys due at now, in

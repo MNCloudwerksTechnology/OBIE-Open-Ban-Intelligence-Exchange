@@ -32,6 +32,9 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrClosed is returned when the database is not open.
 	ErrClosed = errors.New("store is not open")
+	// ErrNotSynced is returned for a change that took effect, but could not
+	// be brought onto the disk.
+	ErrNotSynced = errors.New("it took effect, but may not survive a power loss")
 	// ErrInvalid is returned for events or overrides the store cannot hold.
 	ErrInvalid = errors.New("invalid")
 	// errCorrupt marks a stored value that cannot be decoded.

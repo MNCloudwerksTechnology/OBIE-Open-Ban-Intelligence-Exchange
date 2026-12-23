@@ -133,6 +133,11 @@ type DB struct {
 	// guarded by writeMu.
 	dirSynced time.Time
 
+	// dueNotified is up to when expiries were notified without a sweep; see
+	// notifyDue.
+	dueMu       sync.Mutex
+	dueNotified time.Time
+
 	loopMu  sync.Mutex
 	loopErr error
 	syncErr error
@@ -289,7 +294,7 @@ func (s *DB) sync() error {
 		err = s.syncDir()
 	}
 	if err != nil {
-		err = fmt.Errorf("it took effect, but may not survive a power loss: sync the database: %w", err)
+		err = fmt.Errorf("%w: sync the database: %w", ErrNotSynced, err)
 	}
 	s.setSyncErr(err)
 	return err
