@@ -51,8 +51,16 @@ takes you through it step by step, with the output of every command.
 1. **Get in another way**: the provider's console, IPMI/KVM, or from an
    address on the [allow-list](../glossary.md#allow-list) (private networks
    are never blocked, so a jump host on the same LAN works).
-2. **Remove every OBIE block at once.** This deletes OBIE's nftables
+2. **Remove every OBIE block at once.** This removes OBIE's nftables
    table and nothing else; your own firewall rules stay:
+
+   ```sh
+   sudo obiectl stop-blocking --note "locked out"
+   ```
+
+   The node keeps running but blocks nothing until you release it
+   ([Emergency stop](stop-blocking.md#emergency-stop)). Without `obiectl`,
+   stop the node and remove the table:
 
    ```sh
    sudo systemctl stop obied
@@ -61,26 +69,28 @@ takes you through it step by step, with the output of every command.
 
    If `obied` is not installed any more, `sudo nft delete table inet obie`
    does the same.
-3. **Find out why** the address was blocked, with the node still stopped:
+3. **Find out why** the address was blocked:
    the audit log has a `block-added` line with the reason, score and
    publishers (`grep '"ip":"198.51.100.7"' /var/log/obie/audit.jsonl`).
    Common causes: your address is not on the allow-list and your own
    Fail2Ban banned it (a local ban blocks at once), or
    [peers](../glossary.md#peer) reported it.
-4. **Protect the address** before you start the node again. Add your
+4. **Protect the address** before you let the node block again. Add your
    management networks to `allowlist.cidrs` in `/etc/obie/obie.yaml` and
-   check the file. Then start the node and make sure:
+   check the file. Then reload the node (or start it, if you stopped it) and
+   make sure:
 
    ```sh
    sudo obied --config /etc/obie/obie.yaml --check-config
-   sudo systemctl start obied
+   sudo systemctl reload obied
    sudo obiectl allow 198.51.100.7 --note "admin workstation"
    sudo obiectl explain 198.51.100.7
    ```
 
    `explain` must show `Decision: allowed`. `obiectl allow` beats every
    other rule, even a force-block. Also add the address to Fail2Ban's
-   `ignoreip`, so the local jail does not report it again.
+   `ignoreip`, so the local jail does not report it again. Then let the node
+   block again: `sudo obiectl release-blocking`.
 
 If you cannot get in at all: OBIE blocks expire with their
 [verdicts](../glossary.md#verdict), at most after `decision.max_ttl` (30
@@ -88,7 +98,8 @@ days by default), even if `obied` is not running. A reboot does not remove
 them while the node runs in [enforce mode](../glossary.md#enforce-mode),
 because it re-applies its decisions at start.
 
-To prevent it: keep the allow-list complete *before* switching to
+To prevent it: switch on blocking [on trial](stop-blocking.md#blocking-on-trial),
+which ends by itself unless you confirm it, keep the allow-list complete *before* switching to
 `enforce`
 ([Get started, step 10](../getting-started.md#10-switch-to-enforcement-optional)),
 keep a console path, and consider
@@ -105,6 +116,7 @@ sudo obiectl explain 85.10.0.7
 
 | `explain` or `status` shows | Cause and fix |
 |-----------------------------|---------------|
+| `Blocking: STOPPED …` | Someone stopped blocking, the stop file exists, or a trial was not confirmed; the line says when and why. `sudo obiectl release-blocking` ([Stop blocking](stop-blocking.md)). |
 | `Decision: none`, `below consensus: score 0.64 < threshold 1.8` | Not enough trusted publishers agree. See [Federation](federation.md#choose-trust-weights-and-quorum) for [threshold](../glossary.md#threshold) and [quorum](../glossary.md#quorum). |
 | A publisher with `WEIGHT 0` and `COUNTS no` | Its peer ID is not in `trust.publishers`, or not exactly. Compare it with `obiectl peers`. |
 | `No active verdicts.` | The verdict never arrived: the publisher restarted before it had a peer to send it to, or it was dropped (see [no peers](#no-peers) and the event outcomes below). |

@@ -112,6 +112,7 @@ internal/           all non-public code (one package per concern listed above)
   console/          local web console: loopback server, request guards, token and sessions, layout, views
   daemon/           wires the obied subsystems together and runs them
   decision/         trust-weighted consensus per indicator, explanations, block and transition streams
+  blocking/         emergency stop and trial above node.mode, kept in the state directory (ADR 0038)
   enforce/          mode gate, reconciler and enforcement backends (dryrun)
   eventtrace/       per-event trace (mesh.trace_path): write, read, join into hop counts and paths
   gossip/           GossipSub topic: validation, dedupe, rate limits, Publish, metrics, tracer, peer scores

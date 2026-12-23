@@ -122,7 +122,8 @@ numbers and decides what needs attention is recorded in
 - **Parts of the node.** The readiness of the mesh, the store, the decision
   engine, enforcement, the admin interface and the other parts, with what
   each reports.
-- **This node.** The mode and what it means, the peer ID, the key
+- **This node.** The mode and what it means, the last
+  [emergency stop or trial](stop-blocking.md), the peer ID, the key
   fingerprint, the version, the uptime and when the running configuration
   was loaded (at start or by a reload), with a link to the
   [configuration view](#the-configuration-view).
@@ -139,6 +140,10 @@ events shows that as a condition.
 
 | Condition | What to do |
 |-----------|------------|
+| *Blocking is stopped …* | Someone stopped blocking, or a trial was not confirmed; the condition says when, by whom and why. Once the cause is fixed: `sudo obiectl release-blocking` ([Stop blocking](stop-blocking.md)). |
+| *Blocking is on trial …* | If everything is still reachable, confirm the trial with `sudo obiectl confirm-blocking`; otherwise it ends by itself. |
+| *Blocks may still be in the firewall although the node stopped* | The node cannot change the firewall and keeps trying. Remove the blocks without it: `sudo obied teardown-firewall`. |
+| *A restart would lose whether blocking is stopped* | The node cannot write its state directory; check its permissions and free space. |
 | *No peer is configured* | Add the peers of your mesh to `mesh.bootstrap` and restart `obied` ([federation](federation.md)). |
 | *No peer is connected* | Check that the peers run and that their mesh port is reachable from this host. The [peers view](#the-peers-view) shows why the last dial of each bootstrap peer failed; the `obied` log names every failed dial. |
 | *No event received* | The node holds no verdict and has accepted none since `obied` started. Connect it to peers that publish verdicts, or report attacks yourself, for example with the [Fail2Ban action](../guides/fail2ban.md). |
@@ -409,7 +414,8 @@ Read when the page opens:
   marked *Differs* where it does not match.
 
 In observe mode the view says so: the firewall applies nothing, by
-design, and the decided blocks are not compared with it.
+design, and the decided blocks are not compared with it. The same holds
+while [blocking is stopped](stop-blocking.md), which the summary explains.
 
 ## The verdicts view
 

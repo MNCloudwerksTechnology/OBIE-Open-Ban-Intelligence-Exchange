@@ -19,6 +19,7 @@ lists every metric and ships a Grafana dashboard. Alert on at least:
 | Isolated | `obie_peers_connected == 0` for 15m | No [peer](../glossary.md#peer) is connected ([no peers](troubleshooting.md#no-peers)). |
 | Enforcement failing | `rate(obie_enforcer_apply_total{result="error"}[5m]) > 0` | The firewall is not in line with the decisions. |
 | Blocks dropped | `increase(obie_enforcer_skipped_total{reason="max_entries"}[1h]) > 0` | More blocks than `enforce.max_entries`; the lowest scores are left out. |
+| Blocking stopped or on trial | `obie_blocking_state{state!="normal"} == 1` | The node does not do what `node.mode` says ([Stop blocking](stop-blocking.md)). |
 | Peer sends garbage | `rate(obie_events_received_total{outcome=~"invalid_.*\|too_large"}[5m]) > 0` | A connected peer forwards forged or broken events. |
 | Flood | `rate(obie_events_received_total{outcome="rate_limited"}[5m]) > 0` | A publisher or peer exceeds `mesh.rate_limit`. |
 
@@ -89,6 +90,15 @@ sudo obiectl unoverride 85.10.0.7
 `allow` beats everything, including the allow-list and force-blocks;
 `block` beats the mesh but never the built-in, own and bootstrap
 addresses. Overrides survive restarts; `obiectl overrides` lists them.
+
+## Stop blocking, or try it
+
+`sudo obiectl stop-blocking` takes every block out of the firewall within
+seconds, also with an invalid configuration, and keeps the node from
+blocking until `sudo obiectl release-blocking`.
+`sudo obiectl try-blocking --for 10m` blocks on trial and ends by itself
+unless you confirm it. [Stop blocking at once, and try it out
+first](stop-blocking.md) explains both.
 
 ## Upgrade
 

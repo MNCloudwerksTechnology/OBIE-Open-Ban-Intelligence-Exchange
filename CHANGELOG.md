@@ -8,6 +8,23 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Added
 
+- **Emergency stop.** `obiectl stop-blocking` removes every block within
+  seconds and keeps the node from blocking until
+  `obiectl release-blocking` or an optional time limit; restarts, reboots
+  and reloads do not end it, and it works with an invalid configuration and
+  without a running node. The file `stop-blocking` in the state directory
+  does the same. The node goes on receiving and deciding meanwhile
+  ([Stop blocking](documentation/operations/stop-blocking.md)).
+- **Blocking on trial.** `obiectl try-blocking --for 10m` blocks for a
+  limited time. Unless `obiectl confirm-blocking` follows, the blocks end by
+  themselves, also if the node crashes or the server reboots, so a block of
+  your own address cannot lock you out for good.
+- Status, web console, audit log and the metrics `obie_blocking_state` and
+  `obie_blocking_last_change_timestamp_seconds` show stops, trials,
+  confirmations and releases. `mode` in the status and `obie_node_mode` are
+  the mode in effect.
+- `obied self-check` without an SSH session warns if no address you manage
+  the server from is on the allow-list.
 - **Ports published by containers.** `obied setup` finds the ports that
   containers publish and proposes to protect them
   (`enforce.nftables.forward`); with `--non-interactive` it does so on its

@@ -155,8 +155,8 @@ Every warning and problem is followed by a line `Next:` with what to do.
 | Peers (`peers`) | peers are configured, each peer in `mesh.bootstrap` answers on its port, and, while the node runs, each is connected; no peers at all is a warning, as a node on its own may be what you want | only whether the peers answer |
 | Clock (`clock`) | the time is plausible and kept in sync by NTP: verdicts expire by this clock, and peers drop verdicts dated more than five minutes ahead | the same |
 | Fail2Ban (`fail2ban`) | Fail2Ban is installed, OBIE's action is installed, a jail uses it in the configuration and in the running Fail2Ban, and bans reach the node: the node holds verdicts of its own, or the action's last message says why not | whether bans arrive shows once the node runs |
-| Firewall (`firewall`) | in enforce mode, the nftables backend can block; the running node's mode matches the configuration; ports published by containers are protected too | nftables is probed without changing anything |
-| SSH session (`session`) | the address your SSH session comes from is protected from being blocked, by the allow-list or an [override](../glossary.md#override) | the allow-list of the configuration |
+| Firewall (`firewall`) | in enforce mode, the nftables backend can block; the running node's mode matches the configuration, unless blocking is [stopped or on trial](stop-blocking.md), which it then says; ports published by containers are protected too | nftables is probed without changing anything |
+| SSH session (`session`) | the address your SSH session comes from is protected from being blocked, by the allow-list or an [override](../glossary.md#override); without an SSH session, that you declared any address you manage the server from there | the allow-list of the configuration |
 
 The self-check changes nothing and never shows the node key.
 
