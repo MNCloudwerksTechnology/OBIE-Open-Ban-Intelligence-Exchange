@@ -538,6 +538,58 @@ func TestModeSwitch(t *testing.T) {
 	}
 }
 
+// TestModeWithTimeLimit: no applied block outlasts the mode's time limit,
+// also not one applied before; without the limit they get their own expiry
+// back.
+func TestModeWithTimeLimit(t *testing.T) {
+	f := newFixture(t, config.ModeEnforce, newFake(), Options{})
+	f.add("198.51.100.1", time.Hour, 1)
+	f.add("198.51.100.2", time.Minute, 1)
+	f.reconcile(t)
+	f.gate.SetModeUntil(config.ModeEnforce, t0.Add(10*time.Minute))
+	f.add("198.51.100.3", 2*time.Hour, 1)
+	f.reconcile(t)
+	wantState(t, f.enf, "198.51.100.1/32@10m0s 198.51.100.2/32@1m0s 198.51.100.3/32@10m0s")
+	if n := len(f.gate.Blocks()); n != 3 || !f.gate.Blocks()[0].ExpiresAt.Equal(t0.Add(time.Hour)) {
+		t.Errorf("the decisions changed: %+v", f.gate.Blocks())
+	}
+	f.now = t0.Add(10*time.Minute - time.Millisecond)
+	f.add("198.51.100.4", 2*time.Hour, 1)
+	f.reconcile(t)
+	if got := f.enf.state(); strings.Contains(got, "198.51.100.4") {
+		t.Errorf("applied right before the limit: %s", got)
+	}
+	f.now = t0
+	f.gate.SetMode(config.ModeEnforce)
+	f.reconcile(t)
+	wantState(t, f.enf, "198.51.100.1/32@1h0m0s 198.51.100.2/32@1m0s 198.51.100.3/32@2h0m0s 198.51.100.4/32@2h0m0s")
+}
+
+// TestWithdraw: the blocks are removed at once, without the loop and its
+// retries, unless the node enforces again.
+func TestWithdraw(t *testing.T) {
+	f := newFixture(t, config.ModeEnforce, newFake(), Options{})
+	f.add("198.51.100.1", time.Hour, 1)
+	f.reconcile(t)
+	if err := f.rec.Withdraw(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, f.enf, "198.51.100.1/32@1h0m0s")
+	f.gate.SetMode(config.ModeObserve)
+	if err := f.rec.Withdraw(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, f.enf, "")
+
+	f.rec.enfMu.Lock() // a pass hangs
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := f.rec.Withdraw(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("while a pass hangs: %v", err)
+	}
+	f.rec.enfMu.Unlock()
+}
+
 // TestDebounce: changes that arrive together are applied in one pass,
 // without waiting for the reconcile interval.
 func TestDebounce(t *testing.T) {
