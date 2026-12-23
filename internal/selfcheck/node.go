@@ -258,7 +258,7 @@ func (r *run) publishersOnly(publishers []config.Publisher, connected map[string
 	}
 	if n == 0 {
 		return warn(fmt.Sprintf("none of the %s is connected, and mesh.bootstrap lists none to dial", plural(len(publishers), "trusted peer")),
-			"add their addresses to mesh.bootstrap and restart, or ask their operators to list this node")
+			"add their addresses to mesh.bootstrap and reload, or ask their operators to list this node")
 	}
 	return ok(fmt.Sprintf("%d of %s connected", n, plural(len(publishers), "trusted peer")))
 }
