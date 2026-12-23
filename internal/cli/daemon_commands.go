@@ -150,7 +150,9 @@ out or before you uninstall OBIE. Stop the node first, or in enforce mode
 it puts its blocks back.
 
 With --on-stop, as the systemd unit's ExecStopPost, it only removes the
-table if enforce.nftables.teardown_on_stop is true in the configuration.`,
+table if the node ran with enforce.nftables.teardown_on_stop. The node
+records that when it starts, so a mistake made in the configuration file
+since then does not keep the blocks; without a record the file decides.`,
 			examples: []example{
 				{"Lift every OBIE block at once:", "sudo systemctl stop obied && sudo obied teardown-firewall"},
 			},
