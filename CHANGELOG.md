@@ -6,6 +6,19 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Ports published by containers.** `obied setup` finds the ports that
+  containers publish and proposes to protect them
+  (`enforce.nftables.forward`); with `--non-interactive` it does so on its
+  own and says so (`--protect-published yes|no|auto`). In enforce mode
+  `obied self-check` warns when a blocked address still reaches such ports
+  and names the setting. The default of the setting is unchanged, and so is
+  every existing configuration: after an upgrade, run
+  `sudo obied self-check` and switch it on where it warns. `make
+  docker-check` proves the protection with real Docker
+  ([guide](documentation/guides/nftables.md#containers-and-published-ports)).
+
 ## [0.1.0] - 2026-10-01
 
 The first release, v0.1.0 "Stable Base".

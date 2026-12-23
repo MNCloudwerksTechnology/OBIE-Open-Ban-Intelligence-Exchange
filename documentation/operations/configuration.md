@@ -121,7 +121,7 @@ bootstrap addresses.
 | `enforce.backend` | `dryrun` | restart | Used only in `node.mode: enforce`. `dryrun` keeps the blocks in memory and logs every change, blocking nothing. `nftables` drops blocked sources through the table `inet obie` (Linux, needs `CAP_NET_ADMIN`); see the [nftables guide](../guides/nftables.md). |
 | `enforce.max_entries` | `100000` | restart | Most addresses and ranges blocked at once. Beyond it the blocks with the lowest score are left out, logged and counted in `obie_enforcer_skipped_total{reason="max_entries"}`. At least 1. |
 | `enforce.reconcile_interval` | `10s` | restart | How often the backend is compared with the decisions and corrected, besides right after every change; also the longest retry delay after a failed apply. Greater than 0. |
-| `enforce.nftables.forward` | `false` | restart | Also drop blocked sources in a `forward` chain (routers, container hosts), not only in `input`. |
+| `enforce.nftables.forward` | `false` | restart | Also drop blocked sources in a `forward` chain (routers, container hosts), not only in `input`. Needed wherever containers publish ports: with `false`, blocked addresses still reach those ([why](../guides/nftables.md#containers-and-published-ports)). `obied setup` sets it on such a server, and `obied self-check` warns when it is missing. |
 | `enforce.nftables.teardown_on_stop` | `false` | restart | Remove the table `inet obie` when the systemd unit stops (`ExecStopPost` runs `obied teardown-firewall --on-stop`). `false` keeps the blocks across restarts until they expire. |
 
 ## metrics

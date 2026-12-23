@@ -126,10 +126,12 @@ obied setup --non-interactive [answer flags] [--force]
 Writes the configuration of this node after asking a few questions:
 where it keeps its state and audit log, which peers it connects to and
 how much it trusts them, whether it starts in observe mode, and which
-addresses it must never block. Every question offers a safe default. An
+addresses it must never block. If containers publish ports on this server,
+it also proposes to protect those. Every question offers a safe default. An
 existing configuration file is only replaced after you agree; the old one
 is kept as a backup. With --non-interactive the answers come from the
-flags, and the same answers always write the same file.
+flags, and the same answers always write the same file; only
+--protect-published auto depends on what this server runs.
 
 | Flag | What it does |
 |------|--------------|
@@ -140,6 +142,7 @@ flags, and the same answers always write the same file.
 | `--mode string` | observe or enforce; observe, which blocks nothing, is recommended at first (default: observe) |
 | `--non-interactive` | ask nothing: take the answers from the flags below (default: off) |
 | `--peer address[,name=NAME][,weight=0..1]` | a peer to connect to and trust: address\[,name=NAME\]\[,weight=0..1\] (weight 0.8 unless given); repeat for more peers (default: no peers) |
+| `--protect-published yes` | block attackers on ports published by containers too (enforce.nftables.forward): yes, no, or auto, which is yes if this server has such ports now (default: auto) |
 | `--state-dir directory` | state directory of the node (node.state_dir) (default: /var/lib/obie) |
 
 Examples:

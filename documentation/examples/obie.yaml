@@ -159,7 +159,9 @@ enforce:
   reconcile_interval: 10s
   nftables:
     # Also drop blocked sources in a `forward` chain (routers, container
-    # hosts), not only in the `input` chain.
+    # hosts), not only in the `input` chain. Set it to true wherever Docker
+    # or another runtime publishes ports: with false, blocked addresses
+    # still reach those. obied self-check warns about it.
     forward: false
     # Remove the table inet obie when the systemd unit stops (its
     # ExecStopPost runs `obied teardown-firewall --on-stop`). false keeps

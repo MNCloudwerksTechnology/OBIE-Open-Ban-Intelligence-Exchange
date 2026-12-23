@@ -30,6 +30,12 @@ a safe suggestion in brackets; press Enter to take it.
 | Should the node start in [observe mode](../glossary.md#observe-mode)? | yes | `node.mode`; [enforce mode](../glossary.md#enforce-mode) also sets `enforce.backend: nftables` |
 | Which addresses must never be blocked? | the address of your SSH session, unless it is protected already | `allowlist.cidrs`, the [allow-list](../glossary.md#allow-list) |
 
+On a server where containers publish ports, the assistant asks a sixth
+question: whether blocks should cover those ports too
+(`enforce.nftables.forward`, suggested: yes). It names the ports it found
+and explains why they need it; see
+[Containers and published ports](../guides/nftables.md#containers-and-published-ports).
+
 With the suggested trust weight and the default settings, a single peer
 never gets an address blocked on your node on its own
 ([Federation](federation.md#choose-trust-weights-and-quorum) explains why).
@@ -73,7 +79,8 @@ obied setup: cannot write /etc/obie/obie.yaml as user alice: permission denied
 For automated installs, give the answers as flags with
 `--non-interactive`. The assistant asks its questions only in a terminal:
 in a pipe or a script it asks nothing and points here. The same answers
-always write the same file as the questions would:
+always write the same file as the questions would (only
+`--protect-published auto` looks at the server):
 
 ```sh
 sudo obied setup --non-interactive \
@@ -88,6 +95,7 @@ sudo obied setup --non-interactive \
 | `--peer <address>[,name=<name>][,weight=<0..1>]` | a peer to connect to and trust; repeat it for more | none; the name defaults to the address's host, the weight to 0.8 |
 | `--mode observe` or `--mode enforce` | observe or enforce mode | `observe` |
 | `--allow <address or network>` | an address or network never to block; repeat it for more | none |
+| `--protect-published yes`, `no` or `auto` | whether blocks cover ports published by containers too (`enforce.nftables.forward`) | `auto`: yes if the server has such ports now, which it then says |
 | `--force` | replace an existing configuration file, keeping the old one as a backup | an existing file is not replaced |
 | `--config <file>` | the file to write | `/etc/obie/obie.yaml` |
 
@@ -147,7 +155,7 @@ Every warning and problem is followed by a line `Next:` with what to do.
 | Peers (`peers`) | peers are configured, each peer in `mesh.bootstrap` answers on its port, and, while the node runs, each is connected; no peers at all is a warning, as a node on its own may be what you want | only whether the peers answer |
 | Clock (`clock`) | the time is plausible and kept in sync by NTP: verdicts expire by this clock, and peers drop verdicts dated more than five minutes ahead | the same |
 | Fail2Ban (`fail2ban`) | Fail2Ban is installed, OBIE's action is installed, a jail uses it in the configuration and in the running Fail2Ban, and bans reach the node: the node holds verdicts of its own, or the action's last message says why not | whether bans arrive shows once the node runs |
-| Firewall (`firewall`) | in enforce mode, the nftables backend can block; the running node's mode matches the configuration | nftables is probed without changing anything |
+| Firewall (`firewall`) | in enforce mode, the nftables backend can block; the running node's mode matches the configuration; ports published by containers are protected too | nftables is probed without changing anything |
 | SSH session (`session`) | the address your SSH session comes from is protected from being blocked, by the allow-list or an [override](../glossary.md#override) | the allow-list of the configuration |
 
 The self-check changes nothing and never shows the node key.

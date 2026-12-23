@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 )
 
@@ -32,6 +33,11 @@ type testHost struct {
 	commands map[string]func(args []string) ([]byte, error)
 	nftErr   error
 	session  netip.Addr
+	// forwarding, ports, portsErr and forwards are the host's forwarding,
+	// its published ports and whether the table inet obie forwards.
+	forwarding, forwards bool
+	ports                []published.Port
+	portsErr             error
 }
 
 // obiectl is how next steps run obiectl against the test host's socket.
@@ -105,6 +111,10 @@ func newTestHost(t *testing.T, extra string) *testHost {
 		return run(args)
 	}
 	h.env.NFTables = func(context.Context) error { return h.nftErr }
+	// Nothing is forwarded.
+	h.env.Forwarding = func() bool { return h.forwarding }
+	h.env.Published = func(context.Context) ([]published.Port, error) { return h.ports, h.portsErr }
+	h.env.Forwards = func(context.Context) (bool, error) { return h.forwards, nil }
 	h.env.Session = func() (netip.Addr, bool) { return h.session, h.session.IsValid() }
 	h.env.Allowlist = sovereignty.Env{
 		InterfaceAddrs: func() ([]netip.Addr, error) { return []netip.Addr{netip.MustParseAddr("192.0.2.10")}, nil },

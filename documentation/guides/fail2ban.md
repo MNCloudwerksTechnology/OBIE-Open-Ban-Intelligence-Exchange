@@ -144,6 +144,36 @@ action  = %(action_)s
 For a jail that does not detect authentication failures, set a matching
 `mitre`, e.g. `obie[reason=web_scan, mitre=T1595]` for `nginx-botsearch`.
 
+## Containers
+
+Fail2Ban's own ban may not stop an attacker from reaching a container. Its
+usual ban actions (`iptables-multiport`, `iptables-allports`, `nftables`)
+add their rule to the `INPUT` chain or the `input` hook. Traffic to a port
+that Docker publishes is forwarded and never gets there, so the jail
+reports the address as banned while it still reaches your website.
+
+Do one of these, and preferably the first:
+
+- **Let OBIE block it.** With the `obie` action in the jail, [enforce mode](../glossary.md#enforce-mode)
+  and [`enforce.nftables.forward: true`](nftables.md#containers-and-published-ports),
+  the node drops the address in front of the server and of its containers.
+  `sudo obied self-check` warns if the setting is missing.
+- **Send Fail2Ban's rule to Docker's own chain.** With an iptables action,
+  set `chain = DOCKER-USER` in the jail. Docker rewrites the port before
+  that chain, so match every port with `iptables-allports`:
+
+  ```ini
+  banaction = iptables-allports
+  chain     = DOCKER-USER
+  ```
+
+  This covers containers only: a jail for a service on the host itself
+  keeps the chain `INPUT`.
+
+Check it from another machine: ban its address, and request a page. The
+jail also needs the container's log, and the client's real address in it,
+not the proxy's or Docker's.
+
 ## Verify
 
 1. Check that the running jail uses the action. The list must name `obie`;

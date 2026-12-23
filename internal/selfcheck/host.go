@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
+	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
@@ -202,8 +204,43 @@ func (r *run) checkFirewall() Check {
 			"to block, set enforce.backend: nftables and restart: sudo systemctl restart obied"))
 	default:
 		findings = append(findings, r.nftablesFinding())
+		findings = append(findings, r.publishedFindings()...)
 	}
 	return newCheck(id, name, findings...)
+}
+
+// publishedFindings say whether the ports that containers publish on this
+// host are protected: their traffic is forwarded and passes only the
+// optional forward chain. A host that forwards nothing has none.
+func (r *run) publishedFindings() []finding {
+	if !r.env.Forwarding() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+	defer cancel()
+	ports, err := r.env.Published(ctx)
+	switch {
+	case errors.Is(err, fs.ErrPermission) && r.env.Euid() != 0:
+		return []finding{warn(fmt.Sprintf("cannot check as user %s whether ports published by containers are protected", r.me()), r.asRoot())}
+	case err != nil:
+		return []finding{warn(fmt.Sprintf("cannot tell whether containers publish ports on this server: %v", err),
+			"if they do, set enforce.nftables.forward: true in "+r.env.ConfigPath+" and restart: sudo systemctl restart obied")}
+	case len(ports) == 0:
+		return nil
+	case !r.cfg.Enforce.NFTables.Forward:
+		return []finding{warn(fmt.Sprintf("ports published by containers are not protected: blocked addresses still reach %s, "+
+			"because this traffic is forwarded and enforce.nftables.forward is off", published.List(ports)),
+			"set enforce.nftables.forward: true in "+r.env.ConfigPath+" and restart: sudo systemctl restart obied "+
+				"(documentation/guides/nftables.md#containers-and-published-ports)")}
+	}
+	if r.running() && r.status.Mode == string(config.ModeEnforce) {
+		if forwards, err := r.env.Forwards(ctx); err == nil && !forwards {
+			return []finding{warn(fmt.Sprintf("ports published by containers are not protected yet: blocked addresses still reach %s, "+
+				"because the running node does not use enforce.nftables.forward", published.List(ports)),
+				"restart the node to apply the setting: sudo systemctl restart obied")}
+		}
+	}
+	return []finding{ok("ports published by containers are protected too: " + published.List(ports))}
 }
 
 // nftablesFinding says whether the nftables backend works: as the running
