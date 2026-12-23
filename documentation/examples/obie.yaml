@@ -163,7 +163,8 @@ enforce:
     forward: false
     # Remove the table inet obie when the systemd unit stops (its
     # ExecStopPost runs `obied teardown-firewall --on-stop`). false keeps
-    # the blocks across restarts until their timeout.
+    # the blocks across restarts until their timeout. The value obied was
+    # started with decides, so restart it after a change.
     teardown_on_stop: false
 
 metrics:

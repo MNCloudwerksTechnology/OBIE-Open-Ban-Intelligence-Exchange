@@ -6,6 +6,22 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Power loss.** Overrides, this node's own reports and its withdrawals are
+  on disk before they are confirmed
+  ([ADR 0037](documentation/adr/0037-durable-writes-and-full-disks.md)).
+- **Full disk.** A node whose disk is full or read-only no longer crashes: it
+  keeps enforcing, takes overrides on a full disk, and stores verdicts again
+  once there is space. Status, readiness and `obie_store_writable` show it.
+- **Wrong "corrupt" message.** A start on a full or read-only disk names that
+  as the cause instead of a corrupt event store.
+- **Audit log.** Lost records are counted (`obie_audit_records_lost_total`)
+  and make the node not ready until one is written again; after a failure
+  every record is on a line of its own.
+- **`teardown_on_stop`** follows the setting the node was started with, also
+  when the configuration file is invalid by the time it stops.
+
 ## [0.1.0] - 2026-10-01
 
 The first release, v0.1.0 "Stable Base".
