@@ -41,13 +41,27 @@ func TestActionBan(t *testing.T) {
 		"defaults": {
 			jail: "sshd", ticket: sshdBan,
 			wantArgs: []string{"--socket", "/run/obie/obie.sock", "--timeout", "5s", "report", "--ip", "203.0.113.7",
+				"--protocol", "ssh", "--reason", "bruteforce", "--events", "5", "--mitre", "T1110", "--ttl", "600s"},
+		},
+		"evidence": {
+			jail: "sshd", params: map[string]string{"evidence": "true"}, ticket: sshdBan,
+			wantArgs: []string{"--socket", "/run/obie/obie.sock", "--timeout", "5s", "report", "--ip", "203.0.113.7",
 				"--protocol", "ssh", "--reason", "bruteforce", "--events", "5", "--mitre", "T1110", "--ttl", "600s",
 				"--evidence-from-stdin"},
+		},
+		// Linux allows a program 128 KiB per argument; Fail2Ban passes the
+		// matched lines as one.
+		"very long matched lines": {
+			jail: "nginx-botsearch",
+			ticket: ban{ip: "203.0.113.7", failures: "10", bantime: "600",
+				matches: strings.Repeat("203.0.113.7 - - \"GET /"+strings.Repeat("a", 14_000)+"\"\n", 10)},
+			wantArgs: []string{"--socket", "/run/obie/obie.sock", "--timeout", "5s", "report", "--ip", "203.0.113.7",
+				"--protocol", "http", "--reason", "bruteforce", "--events", "10", "--mitre", "T1110", "--ttl", "600s"},
 		},
 		"jail parameters": {
 			jail: "postfix-sasl",
 			params: map[string]string{"protocol": "submission", "reason": "password_bruteforce", "confidence": "0.9",
-				"mitre": "T1110.001,T1110.003", "socket": "/tmp/obie test.sock", "obiectl_timeout": "2s"},
+				"mitre": "T1110.001,T1110.003", "evidence": "true", "socket": "/tmp/obie test.sock", "obiectl_timeout": "2s"},
 			ticket: sshdBan,
 			wantArgs: []string{"--socket", "/tmp/obie test.sock", "--timeout", "2s", "report", "--ip", "203.0.113.7",
 				"--protocol", "submission", "--reason", "password_bruteforce", "--events", "5", "--confidence", "0.9",
@@ -85,7 +99,7 @@ func TestActionBan(t *testing.T) {
 				t.Errorf("obiectl calls = %q, want [%q]", got, tc.wantArgs)
 			}
 			wantStdin := ""
-			if tc.ticket.matches != "" {
+			if tc.params["evidence"] == "true" {
 				wantStdin = tc.ticket.matches + "\n"
 			}
 			if stdin := env.stdin(t); stdin != wantStdin {
@@ -386,6 +400,10 @@ action  = %(action_)s
 		{"['protocol', '']", "['reason', 'password_bruteforce']"},
 		{"['protocol', 'smtp']", "['confidence', '0.9']", "['revoke_on_unban', 'true']"},
 	} {
+		// With this tag in the command, long lines keep it from starting.
+		if strings.Contains(obie[i], "<matches>") {
+			t.Errorf("obie action %d passes the matched lines without evidence=true:\n%s", i, obie[i])
+		}
 		for _, want := range wants {
 			if !strings.Contains(obie[i], want) {
 				t.Errorf("obie action %d lacks %s:\n%s", i, want, obie[i])

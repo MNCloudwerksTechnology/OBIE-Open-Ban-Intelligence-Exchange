@@ -60,8 +60,9 @@ A verdict your node publishes holds:
   v0.1), the suggested action, a [confidence](glossary.md#confidence) and
   how long it should last;
 - optionally, attack technique codes such as the MITRE ATT&CK ID `T1110`;
-- an [evidence hash](glossary.md#evidence-hash): a fingerprint of the
-  matched log lines that cannot be turned back into them;
+- if log lines were given as evidence, which the Fail2Ban action does only
+  when you ask for it, an [evidence hash](glossary.md#evidence-hash): a
+  fingerprint of the lines that cannot be turned back into them;
 - a unique ID, the time, your node's [peer ID](glossary.md#peer-id) and a
   [signature](glossary.md#signature).
 

@@ -185,7 +185,12 @@ sudo journalctl -t obie-fail2ban -n 20
 | `obiectl exit code 127` (`not found`) | Fail2Ban cannot find `obiectl` on its `PATH`; set `obie[obiectl=/usr/local/bin/obiectl]`. |
 | `overlaps the allow-listed network` or `is not a public address` | Working as intended: `obied` never reports allow-listed or non-public addresses. |
 
-No message at all: check that the running jail uses the action.
+No message at all, and `Argument list too long` in Fail2Ban's own log
+(`/var/log/fail2ban.log`): the matched log lines of the ban exceed
+128 KiB. Install the current action, or remove `evidence=true` from the
+jail's `obie[…]`, then restart Fail2Ban.
+
+Otherwise, check that the running jail uses the action.
 `sudo fail2ban-client get sshd actions` must list `obie`. If it does
 not, restart Fail2Ban (`sudo systemctl restart fail2ban`): a reload does
 not add an action to a jail that is already running. The

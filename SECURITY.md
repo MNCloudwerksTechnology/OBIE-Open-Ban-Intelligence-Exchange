@@ -260,7 +260,7 @@ reported addresses, about the operator's own infrastructure, or log
 content.
 
 **v0.1 mitigation.** Log lines given as evidence (Fail2Ban's matched
-lines) are hashed on the node and dropped; only the SHA-256 and the number
+lines, if the action's `evidence` is on) are hashed on the node and dropped; only the SHA-256 and the number
 of events are published, never the lines, user names or host names. A
 verdict carries the indicator, protocol, reason, event count, confidence,
 TTL, optional MITRE technique IDs and the publisher's peer ID, and is only

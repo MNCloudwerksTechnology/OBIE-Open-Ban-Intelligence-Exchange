@@ -6,6 +6,16 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Fail2Ban bans with very long log lines are reported.** The Fail2Ban
+  action no longer reads the matched log lines, so a ban is reported
+  whatever the attacker sends. Before, 128 KiB of matched lines kept the
+  action from starting. The verdicts of Fail2Ban bans therefore no longer
+  carry an evidence hash; `obie[evidence=true]` brings it back for jails
+  with short log lines ([guide](documentation/guides/fail2ban.md)). To get
+  the fix, install the new action and restart Fail2Ban.
+
 ## [0.1.0] - 2026-10-01
 
 The first release, v0.1.0 "Stable Base".

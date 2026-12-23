@@ -410,7 +410,7 @@ sudo fail2ban-client set sshd unbanip 203.0.113.7
 The message is what you want to see: the ban reached the node, and the
 node refused to report an example address. Every real ban of the jail now
 becomes a verdict. Fail2Ban's matched log lines never leave the server;
-only a hash and the number of failures do.
+only the number of failures does.
 
 If the message says `obied is not running` or `obied did not answer in
 time`, or there is no message, see
