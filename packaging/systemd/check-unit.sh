@@ -29,12 +29,17 @@ bin_abs=$(cd "$bin_dir" && pwd)
 sed "s#/usr/local/bin/#$bin_abs/#g" "$unit" >"$tmp/obied.service"
 
 # verify reports unknown or invalid settings as warnings with exit code 0,
-# so any output is a failure.
+# so any output is a failure. verify also loads units of the host that ours
+# refers to; a warning that names a line in one of those files is about the
+# host and only shown.
 out=$(systemd-analyze verify "$tmp/obied.service" 2>&1) || {
 	echo "$out" >&2
 	echo "check-unit: systemd-analyze verify failed" >&2
 	exit 1
 }
+host='^/(usr/lib|lib|etc|run)/systemd/[^:]+:[0-9]+: '
+echo "$out" | grep -E "$host" | sed 's/^/check-unit: about the host: /' || true
+out=$(echo "$out" | grep -vE "$host" || true)
 if [ -n "$out" ]; then
 	echo "$out" >&2
 	echo "check-unit: systemd-analyze verify reported problems" >&2
