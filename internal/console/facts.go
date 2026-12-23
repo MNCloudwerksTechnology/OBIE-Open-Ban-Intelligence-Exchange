@@ -11,6 +11,7 @@ type Facts struct {
 	Peers     PeerFacts
 	Decisions DecisionFacts
 	Enforce   EnforceFacts
+	Blocking  BlockingFacts
 	Store     StoreFacts
 	Config    ConfigFacts
 }
@@ -55,6 +56,34 @@ type EnforceFacts struct {
 	Failures int
 	Err      string
 	RetryIn  time.Duration
+}
+
+// States of BlockingFacts.
+const (
+	blockingStopped = "stopped"
+	blockingTrial   = "trial"
+)
+
+// BlockingFacts are the emergency stop and the trial (ADR 0038).
+type BlockingFacts struct {
+	// State is blockingStopped, blockingTrial or another word while
+	// node.mode decides; ConfiguredMode is node.mode.
+	State, ConfiguredMode string
+	// Until is when the stop or the trial ends; zero for a stop until it
+	// is released.
+	Until time.Time
+	// Change is the change that led to the stop or the trial, and Last the
+	// last change of all; its Action is empty if there was none.
+	Change, Last BlockingChange
+	// WithdrawErr says why blocks may still be in the firewall although
+	// the node stopped; SaveErr why a restart would lose the state.
+	WithdrawErr, SaveErr string
+}
+
+// BlockingChange is a change of the emergency stop or the trial.
+type BlockingChange struct {
+	Action, Origin, UserID, UserName, Note string
+	At                                     time.Time
 }
 
 // StoreFacts are the store's numbers.

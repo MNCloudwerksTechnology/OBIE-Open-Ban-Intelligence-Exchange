@@ -9,12 +9,14 @@ import (
 	"log/slog"
 	"net/netip"
 	"path/filepath"
+	"sync"
 	"time"
 
 	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/audit"
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/console"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
@@ -41,6 +43,7 @@ const (
 	sovereigntyComponent = "allowlist"
 	enforceComponent     = "enforce"
 	reloadComponent      = "reload"
+	blockingComponent    = "blocking"
 )
 
 // waitForShutdown blocks until ctx is canceled, reloading the configuration
@@ -220,7 +223,16 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		return err
 	}
 	var reconciler *enforce.Reconciler
-	gate = enforce.NewGate(cfg.Node.Mode, func() { reconciler.Trigger() }, logs.Logger(enforceComponent))
+	// The blocking switch stands above node.mode (ADR 0038): it decides the
+	// mode of the gate, from the start on.
+	control := blocking.New(blocking.Options{
+		Dir:        cfg.Node.StateDir,
+		Configured: cfg.Node.Mode,
+		Apply:      func(mode config.Mode, until time.Time) { gate.SetModeUntil(mode, until) },
+		Withdraw:   func(ctx context.Context) error { return reconciler.Withdraw(ctx) },
+		Audit:      auditLog.Write,
+	}, logs.Logger(blockingComponent))
+	gate = enforce.NewGate(control.Mode(), func() { reconciler.Trigger() }, logs.Logger(enforceComponent))
 	reconciler = enforce.NewReconciler(gate, backend, enforce.Options{
 		Backend:    string(cfg.Enforce.Backend),
 		MaxEntries: cfg.Enforce.MaxEntries,
@@ -228,9 +240,10 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		Allowlist:  engine.Allowlist,
 	}, logs.Logger(enforceComponent))
 	engine.Subscribe(gate.Handle)
-	facts = &consoleFacts{mesh: m, engine: engine, reconciler: reconciler, store: db, loads: loads, enforce: cfg.Enforce, now: time.Now}
+	facts = &consoleFacts{mesh: m, engine: engine, reconciler: reconciler, store: db, loads: loads, enforce: cfg.Enforce,
+		blocking: control, now: time.Now}
 	peers = &consolePeers{mesh: m, engine: engine, store: db, now: time.Now}
-	decisions.engine, decisions.reconciler = engine, reconciler
+	decisions.engine, decisions.reconciler, decisions.blocking = engine, reconciler, control
 	verdictSource.engine, rules.engine = engine, engine
 	// The audit log opens before the engine starts and closes after
 	// everything that writes to it has stopped.
@@ -289,6 +302,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 			return out
 		},
 		Overrides: overrides,
+		Blocking:  control,
 		Enforced: func(ctx context.Context) ([]admin.EnforcedEntry, error) {
 			return enforcedEntries(ctx, reconciler)
 		},
@@ -296,6 +310,9 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		Console:  consoleService{console: con},
 	}, logs.Logger(admin.Name)))
 
+	control.Start()
+	closeControl := sync.OnceFunc(control.Close)
+	defer closeControl()
 	if err := mgr.Start(ctx); err != nil {
 		var startErr *lifecycle.StartError
 		if ctx.Err() != nil && errors.As(err, &startErr) && errors.Is(startErr.Err, context.Canceled) {
@@ -307,7 +324,8 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		}
 		return fmt.Errorf("startup failed: %w", err)
 	}
-	log.Info("obied started", "version", version.Version, "mode", cfg.Node.Mode, "peer_id", id.PeerID(),
+	control.AuditReady()
+	log.Info("obied started", "version", version.Version, "mode", gate.Mode(), "peer_id", id.PeerID(),
 		"admin_socket", cfg.Admin.Socket, "metrics_listen", opsServer.Addr().String(), "audit_path", cfg.Audit.Path,
 		"console", con.Detail())
 
@@ -316,10 +334,11 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	}
 
 	rl := &reloader{running: running, self: id.PeerID(), load: opts.LoadConfig, env: env,
-		engine: engine, gate: gate, mesh: m, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
+		engine: engine, blocking: control, mesh: m, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
 		console: func(c config.Console) { con.Apply(consoleConfig(c, opts.Testing)) }}
 	waitForShutdown(ctx, opts.Reload, rl)
 	log.Info("shutdown requested", "timeout", cfg.Node.ShutdownTimeout.String())
+	closeControl()
 	if err := mgr.Stop(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}

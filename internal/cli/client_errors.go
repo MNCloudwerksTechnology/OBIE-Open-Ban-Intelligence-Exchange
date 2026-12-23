@@ -167,6 +167,14 @@ func apiProblem(program, socket string, e *admin.APIError) problem {
 			p.next = []string{"check the address or ID; " + ctl + " decisions lists what the node knows"}
 		}
 		return p
+	case http.StatusConflict:
+		p := problem{id: "request-conflict", what: "the node refused: " + strings.TrimPrefix(msg, "not possible now: "),
+			next: []string{"see what the node does now: " + ctl + " status"}}
+		if strings.Contains(msg, "node.mode") {
+			p.next = []string{"set node.mode: enforce in the configuration, reload it with sudo systemctl reload obied, and confirm again: " +
+				ctl + " confirm-blocking"}
+		}
+		return p
 	case http.StatusBadRequest:
 		return problem{id: "request-invalid", what: "the node refused the request: " + strings.TrimPrefix(msg, "invalid request: "),
 			next: []string{"check the arguments: " + program + " --help"}}

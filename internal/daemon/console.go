@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/audit"
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/console"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
@@ -63,6 +65,7 @@ type consoleFacts struct {
 	store      *store.DB
 	loads      *configLoads
 	enforce    config.Enforce
+	blocking   *blocking.Control
 	now        func() time.Time
 }
 
@@ -79,7 +82,8 @@ func (f *consoleFacts) read() console.Facts {
 			Indicators: counts.Indicators,
 			Verdicts:   counts.Verdicts,
 		},
-		Enforce: enforceFacts(f.reconciler.Status(), f.enforce),
+		Enforce:  enforceFacts(f.reconciler.Status(), f.enforce),
+		Blocking: blockingFacts(f.blocking.Status()),
 		Store: console.StoreFacts{Overrides: len(overrides), OverridesErr: overridesErr,
 			VerdictRecords: f.store.Verdicts(), EventsAccepted: f.store.Stats().Accepted},
 		Config: configFacts(f.loads.record()),
@@ -105,6 +109,27 @@ func enforceFacts(st enforce.Status, cfg config.Enforce) console.EnforceFacts {
 		e.Err = st.Err.Error()
 	}
 	return e
+}
+
+// blockingFacts converts the state of the blocking switch for the console.
+func blockingFacts(s blocking.Status) console.BlockingFacts {
+	change := func(action audit.Action, a blocking.Actor) console.BlockingChange {
+		return console.BlockingChange{Action: string(action), Origin: a.Origin, UserID: a.UserID, UserName: a.UserName, Note: a.Note, At: a.At}
+	}
+	f := console.BlockingFacts{State: string(s.State), ConfiguredMode: string(s.ConfiguredMode), WithdrawErr: s.WithdrawError, SaveErr: s.SaveError}
+	switch s.State {
+	case blocking.StateTrial:
+		f.Until, f.Change = s.Trial.Until, change(audit.ActionBlockingTrialStarted, s.Trial.Actor)
+	case blocking.StateStopped:
+		f.Change = change(audit.ActionBlockingStopped, s.Stop.Actor)
+		if s.Stop.Until != nil {
+			f.Until = *s.Stop.Until
+		}
+	}
+	if s.Last != nil {
+		f.Last = change(s.Last.Action, s.Last.Actor)
+	}
+	return f
 }
 
 // configFacts converts the record of the configuration loads for the
@@ -235,6 +260,7 @@ type consoleDecisions struct {
 	engine     *decision.Engine
 	reconciler *enforce.Reconciler
 	enforce    config.Enforce
+	blocking   *blocking.Control // nil in tests without one
 }
 
 var _ console.DecisionSource = (*consoleDecisions)(nil)
@@ -310,6 +336,9 @@ func (d *consoleDecisions) Explain(p netip.Prefix) (console.Explanation, error) 
 // Firewall reads the reconciler's condition and its last pass.
 func (d *consoleDecisions) Firewall() console.Firewall {
 	fw := console.Firewall{Facts: enforceFacts(d.reconciler.Status(), d.enforce), ExpiryTolerance: enforce.ExpiryTolerance}
+	if d.blocking != nil {
+		fw.Blocking = blockingFacts(d.blocking.Status())
+	}
 	if snap := d.reconciler.Snapshot(); snap != nil {
 		fw.Pass = &console.FirewallPass{Mode: string(snap.Mode), At: snap.At, Entries: len(snap.Entries),
 			Deferred: len(snap.Deferred), Seq: snap.Seq}

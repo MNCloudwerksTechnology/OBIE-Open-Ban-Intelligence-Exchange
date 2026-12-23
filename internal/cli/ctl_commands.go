@@ -246,6 +246,62 @@ verdict can revoke it. obiectl show lists the event IDs.`,
 			},
 		}, run: runRevoke},
 		{commandHelp: commandHelp{
+			name: "stop-blocking", group: groupManage,
+			summary: "emergency stop: remove every block now and block nothing until released",
+			usage:   []string{"[--for <duration>] [--note <text>] [--state-dir <directory>] [--json]"},
+			description: `Removes every block from the firewall within seconds and keeps the node from
+blocking until obiectl release-blocking, or until --for ends the stop. A
+restart, a reboot and a reload of the configuration do not end it. The node
+goes on receiving, storing and explaining verdicts meanwhile.
+
+It works without a valid configuration, and also if the node does not
+answer: run as root, obiectl then removes the table inet obie itself and
+leaves the file stop-blocking in the state directory, which stops the node
+as soon as it runs.`,
+			examples: []example{
+				{"Stop blocking at once:", `sudo obiectl stop-blocking --note "customers cannot reach the shop"`},
+				{"Stop for an hour, then block again:", "sudo obiectl stop-blocking --for 1h"},
+			},
+		}, run: runStopBlocking},
+		{commandHelp: commandHelp{
+			name: "release-blocking", group: groupManage,
+			summary: "end the emergency stop: do what node.mode says again",
+			usage:   []string{"[--note <text>] [--json]"},
+			description: `Ends the stop of obiectl stop-blocking, of the stop file or of a trial that
+was not confirmed. In enforce mode the node applies the blocks that are
+valid now, not those from before the stop.`,
+			examples: []example{
+				{"Let the node block again:", `sudo obiectl release-blocking --note "office network allowed"`},
+			},
+		}, run: runReleaseBlocking},
+		{commandHelp: commandHelp{
+			name: "try-blocking", group: groupManage,
+			summary: "block on trial: without your confirmation it ends by itself",
+			usage:   []string{"--for <duration> [--note <text>] [--json]"},
+			description: `Blocks as in enforce mode for the time given, whatever node.mode is. Unless
+you confirm with obiectl confirm-blocking, the node then removes its blocks
+and only observes, so a block of your own address ends without your doing
+anything. The firewall itself ends the blocks at that time, also if the
+node has crashed; a restart or a reboot ends the trial at once.
+
+If node.mode is enforce, blocking stays stopped after a trial that was not
+confirmed, until obiectl release-blocking.`,
+			examples: []example{
+				{"Block for ten minutes and see whether everything still works:", "sudo obiectl try-blocking --for 10m"},
+			},
+		}, run: runTryBlocking},
+		{commandHelp: commandHelp{
+			name: "confirm-blocking", group: groupManage,
+			summary: "confirm the trial: keep blocking",
+			usage:   []string{"[--note <text>] [--json]"},
+			description: `Ends the trial of obiectl try-blocking and lets the node go on blocking. It
+needs node.mode: enforce in the configuration, which alone decides from then
+on; set it and reload the node first.`,
+			examples: []example{
+				{"Keep blocking after a trial:", "sudo obiectl confirm-blocking"},
+			},
+		}, run: runConfirmBlocking},
+		{commandHelp: commandHelp{
 			name: "console", group: groupManage,
 			summary: "show the web console's address and sign-in token",
 			usage:   []string{"[--rotate] [--json]"},

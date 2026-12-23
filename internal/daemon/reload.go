@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/audit"
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
-	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 )
 
@@ -27,13 +27,13 @@ type trustSetter interface {
 type reloader struct {
 	// running is the configuration in effect, with the keys its file set;
 	// only reload replaces it, never changing the one it replaces.
-	running *config.File
-	self    string
-	load    func() (*config.File, error)
-	env     sovereignty.Env
-	engine  *decision.Engine
-	gate    *enforce.Gate
-	mesh    trustSetter
+	running  *config.File
+	self     string
+	load     func() (*config.File, error)
+	env      sovereignty.Env
+	engine   *decision.Engine
+	blocking *blocking.Control
+	mesh     trustSetter
 	// audit is reopened on every reload and records reloads and mode
 	// changes; nil records nothing.
 	audit *audit.Log
@@ -68,9 +68,13 @@ func (r *reloader) reload(ctx context.Context) error {
 		return r.reject(err)
 	}
 	r.engine.Reload(decision.NewPolicy(r.self, next.Trust, next.Decision), allow)
-	if mode := r.gate.Mode(); mode != next.Node.Mode {
-		r.gate.SetMode(next.Node.Mode)
-		r.audit.Write(audit.ModeChanged(string(mode), string(next.Node.Mode)))
+	if mode := r.blocking.Configured(); mode != next.Node.Mode {
+		r.blocking.SetConfigured(next.Node.Mode)
+		record := audit.ModeChanged
+		if r.blocking.Status().State == blocking.StateStopped {
+			record = audit.ModeChangedWhileStopped
+		}
+		r.audit.Write(record(string(mode), string(next.Node.Mode)))
 	}
 	// The console never fails a reload: it logs why it cannot serve.
 	if r.console != nil {

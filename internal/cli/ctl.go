@@ -69,7 +69,7 @@ func runStatus(ctx context.Context, client *admin.Client, args []string, stdout,
 	if *asJSON {
 		err = writeJSON(stdout, status)
 	} else {
-		err = writeStatusTable(stdout, status)
+		err = writeStatusTable(stdout, status, ctlCommandLine(client.Socket()))
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "obiectl: writing status: %v\n", err)
@@ -98,14 +98,17 @@ var modeText = map[string]string{
 }
 
 // writeStatusTable prints the node summary, the mode first, followed by
-// one row per subsystem, sorted by name.
-func writeStatusTable(w io.Writer, s *admin.StatusResponse) error {
+// one row per subsystem, sorted by name. ctl is how to run obiectl.
+func writeStatusTable(w io.Writer, s *admin.StatusResponse, ctl string) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	mode, ok := modeText[s.Mode]
 	if !ok {
 		mode = strings.ToUpper(s.Mode)
 	}
 	_, _ = fmt.Fprintf(tw, "Mode:\t%s\n", mode)
+	for _, line := range blockingLines(s.Blocking, ctl) {
+		_, _ = fmt.Fprintf(tw, "%s\t%s\n", line[0], line[1])
+	}
 	_, _ = fmt.Fprintf(tw, "Version:\t%s\n", s.Version)
 	_, _ = fmt.Fprintf(tw, "Uptime:\t%s\n", formatDuration(s.Uptime()))
 	_, _ = fmt.Fprintf(tw, "Ready:\t%s\n", yesNo(s.Ready))
