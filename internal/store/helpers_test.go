@@ -82,6 +82,8 @@ func revoke(publisher string, v *obieproto.Event, issued time.Time) *obieproto.E
 	}
 }
 
+func jsonLogger(w io.Writer) *slog.Logger { return slog.New(slog.NewJSONHandler(w, nil)) }
+
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

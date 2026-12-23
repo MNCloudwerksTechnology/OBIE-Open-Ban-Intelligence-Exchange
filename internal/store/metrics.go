@@ -17,6 +17,7 @@ const (
 	resultForeignRevoke
 	resultInvalidRevoke
 	resultFull
+	resultRefused
 	numResults
 )
 
@@ -28,6 +29,7 @@ var resultNames = [numResults]string{
 	resultForeignRevoke: "foreign_revoke",
 	resultInvalidRevoke: "invalid_revoke",
 	resultFull:          "full",
+	resultRefused:       "refused",
 }
 
 var eventsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -58,6 +60,27 @@ var endedGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 	Help:      "Verdicts the store keeps for store.ended_retention after they ended, by how they ended; of other publishers at most a tenth of store.max_indicators each.",
 }, []string{"state"})
 
+var writableGauge = prometheus.NewGauge(prometheus.GaugeOpts{
+	Namespace: "obie",
+	Subsystem: "store",
+	Name:      "writable",
+	Help:      "Whether the event store takes new verdicts (1); 0 while its disk is full or read-only.",
+})
+
+var diskFreeGauge = prometheus.NewGauge(prometheus.GaugeOpts{
+	Namespace: "obie",
+	Subsystem: "store",
+	Name:      "disk_free_bytes",
+	Help:      "Free space of the file system that holds the event store.",
+})
+
+var diskReserveGauge = prometheus.NewGauge(prometheus.GaugeOpts{
+	Namespace: "obie",
+	Subsystem: "store",
+	Name:      "disk_reserve_bytes",
+	Help:      "Free space below which the event store takes no new verdicts.",
+})
+
 func init() {
 	for _, name := range resultNames {
 		eventsTotal.WithLabelValues(name)
@@ -65,7 +88,7 @@ func init() {
 	for _, state := range EndedStates {
 		endedGauge.WithLabelValues(string(state))
 	}
-	prometheus.MustRegister(eventsTotal, evictionsTotal, verdictsGauge, endedGauge)
+	prometheus.MustRegister(eventsTotal, evictionsTotal, verdictsGauge, endedGauge, writableGauge, diskFreeGauge, diskReserveGauge)
 }
 
 // counters holds the per-database Put outcomes behind Stats.
@@ -97,6 +120,7 @@ func (c *counters) stats() Stats {
 		ForeignRevoke: r[resultForeignRevoke].Load(),
 		InvalidRevoke: r[resultInvalidRevoke].Load(),
 		Full:          r[resultFull].Load(),
+		Refused:       r[resultRefused].Load(),
 		Evicted:       c.evicted.Load(),
 	}
 }

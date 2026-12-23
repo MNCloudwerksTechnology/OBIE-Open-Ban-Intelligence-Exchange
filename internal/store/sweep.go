@@ -35,6 +35,9 @@ func (s *DB) Sweep(now time.Time) error {
 func (s *DB) sweepBatch(now time.Time) (changes []Change, more bool, err error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	if err := s.writable(); err != nil {
+		return nil, false, err
+	}
 	removed := 0
 	var kept []keptEnded
 	err = s.update(func(txn *badger.Txn) error {
