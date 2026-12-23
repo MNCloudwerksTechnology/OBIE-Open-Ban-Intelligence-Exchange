@@ -18,7 +18,7 @@
 # packaging/sandbox (and its console forwarders); the last stage is the
 # image.
 
-ARG GO_VERSION=1.26.7
+ARG GO_VERSION=1.26.12
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS build
 ARG TARGETOS=linux
