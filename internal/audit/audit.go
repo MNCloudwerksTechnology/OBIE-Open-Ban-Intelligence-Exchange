@@ -146,6 +146,13 @@ type Log struct {
 	// the files opened, so a cursor into an earlier one is recognized.
 	readErr error
 	gen     uint64
+	// torn is set while the file ends in a part of a line, which the next
+	// record must not continue.
+	torn bool
+	// failed is why the last record was lost, nil once one was written; lost
+	// counts the records lost since the start.
+	failed error
+	lost   uint64
 	// seq numbers the records from 1; tail holds the record with number n
 	// at (n-1) % MemoryEntries, the last MemoryEntries of them.
 	seq  uint64
@@ -209,11 +216,58 @@ func (l *Log) Start(context.Context) error {
 func (l *Log) use(f *os.File, readErr error) {
 	if !sameFile(l.f, f) {
 		l.gen++
+		l.torn = false
+	}
+	if readErr == nil {
+		l.torn = endsInPartOfLine(f)
 	}
 	l.f, l.readErr = f, readErr
 	if readErr != nil {
 		l.log.Warn("the console cannot show the audit log's history", "path", l.path, "reason", readErr)
 	}
+}
+
+// endsInPartOfLine reports whether the last line of f has no end, as a crash
+// or a full disk leaves it.
+func endsInPartOfLine(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return false
+	}
+	var last [1]byte
+	_, err = f.ReadAt(last[:], info.Size()-1)
+	return err == nil && last[0] != '\n'
+}
+
+// Ready returns why the last record could not be written, and how many were
+// lost since the start.
+func (l *Log) Ready() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.failed == nil {
+		return nil
+	}
+	return fmt.Errorf("the last record could not be written; records lost since the start: %d: %w", l.lost, l.failed)
+}
+
+// Detail says how many records are missing in the file, also after the log
+// recovered.
+func (l *Log) Detail() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lost == 0 {
+		return ""
+	}
+	return fmt.Sprintf("records lost since the start: %d", l.lost)
+}
+
+// lose counts a record that could not be written because of err. Callers
+// hold mu.
+func (l *Log) lose(err error) {
+	l.failed = err
+	l.lost++
+	lostTotal.Inc()
+	failingGauge.Set(1)
 }
 
 // sameFile reports whether a and b are open on the same file, as when a
@@ -302,19 +356,49 @@ func (l *Log) Write(r Record) {
 	enc.SetEscapeHTML(false)     // reasons hold ">=" and "<"
 	if err := enc.Encode(e); err != nil {
 		l.log.Error("encoding an audit record failed", "action", r.Action, "error", err)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.lose(err)
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.keep(&e)
 	if l.f == nil {
+		l.lose(errors.New("the audit log is not open"))
 		l.log.Error("audit log is not open; record lost", "action", r.Action, "indicator", indicatorKey(r.Indicator))
 		return
 	}
-	if _, err := l.f.Write(buf.Bytes()); err != nil {
+	if err := l.append(buf.Bytes()); err != nil {
+		l.lose(err)
 		l.log.Error("writing the audit log failed; record lost", "action", r.Action, "indicator", indicatorKey(r.Indicator),
 			"error", err)
+		return
 	}
+	if l.failed != nil {
+		l.failed = nil
+		failingGauge.Set(0)
+		l.log.Info("the audit log is written again", "path", l.path, "lost", l.lost)
+	}
+}
+
+// append writes line to the file, on a line of its own. If only a part of it
+// fits, that part is taken back, or else ended before the next record.
+// Callers hold mu.
+func (l *Log) append(line []byte) error {
+	if l.torn {
+		line = append([]byte{'\n'}, line...)
+	}
+	n, err := l.f.Write(line)
+	switch {
+	case err == nil:
+		l.torn = false
+	case n > 0:
+		info, statErr := l.f.Stat()
+		taken := statErr == nil && info.Mode().IsRegular() && l.f.Truncate(info.Size()-int64(n)) == nil
+		l.torn = l.torn || !taken
+	}
+	return err
 }
 
 // Entry is a record in ECS form: one line of the audit log, and one entry
