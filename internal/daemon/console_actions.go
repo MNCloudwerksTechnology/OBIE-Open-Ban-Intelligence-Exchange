@@ -262,7 +262,7 @@ func (a *consoleActions) Do(ctx context.Context, req console.ActionRequest, acto
 		deleted, err := a.overrides.Delete(ctx, act.ind)
 		switch {
 		case err != nil:
-			return console.ActionOutcome{}, err
+			return console.ActionOutcome{}, actionError(err)
 		case !deleted:
 			return console.ActionOutcome{}, &console.ActionError{Status: http.StatusNotFound,
 				Message: fmt.Sprintf("%s: %s", admin.ErrNoOverride, act.ind.Key())}
@@ -347,7 +347,10 @@ func invalid(err error) error {
 // console shows, with the status the admin API answers; others are the
 // node's.
 func actionError(err error) error {
+	var space *store.SpaceError
 	switch {
+	case errors.As(err, &space):
+		return &console.ActionError{Status: http.StatusInsufficientStorage, Message: space.Error()}
 	case errors.Is(err, verdicts.ErrInvalid), errors.Is(err, admin.ErrInvalid):
 		return &console.ActionError{Status: http.StatusBadRequest, Message: err.Error()}
 	case errors.Is(err, verdicts.ErrRefused):

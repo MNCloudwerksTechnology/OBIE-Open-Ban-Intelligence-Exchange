@@ -62,6 +62,7 @@ func (s storeOverrides) Delete(ctx context.Context, ind obieproto.Indicator) (bo
 	// The action is only recorded; an override that cannot be read is
 	// deleted all the same.
 	old, _ := s.store.Override(ind.Key(), s.now())
+	// A deletion that could not be synced took effect all the same.
 	deleted, err := s.store.DeleteOverride(ind.Key())
 	if deleted {
 		rec := audit.OverrideRemoved(ind, old.Action)

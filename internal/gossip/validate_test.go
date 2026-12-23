@@ -1,7 +1,9 @@
 package gossip
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +123,24 @@ func TestCheckRelaysEventsTheStoreIgnores(t *testing.T) {
 	active, err := st.ActiveVerdicts(current.Key(), now)
 	if err != nil || len(active) != 1 || active[0].ID != current.ID {
 		t.Errorf("ActiveVerdicts = %v, %v; want only the current verdict", active, err)
+	}
+}
+
+// fullStore has no disk space for events.
+type fullStore struct{ store.Store }
+
+func (fullStore) Put(*obieproto.Event) (bool, error) { return false, &store.SpaceError{} }
+
+// TestCheckRelaysOnAFullDisk: a node that cannot store events still relays
+// them, and does not log each of them.
+func TestCheckRelaysOnAFullDisk(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	v, _ := newValidator(t, fullStore{newStore(t)}, now)
+	var logs bytes.Buffer
+	v.log = slog.New(slog.NewJSONHandler(&logs, nil))
+	if outcome, result := v.check(peerA, marshal(t, newPublisher(t).verdict(t, now, 3600)), now); outcome != Accepted ||
+		result != pubsub.ValidationAccept || logs.Len() != 0 {
+		t.Errorf("check() = %s, %v, logged %q; want accepted, accept and nothing", outcome, result, logs.String())
 	}
 }
 
