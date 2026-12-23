@@ -53,7 +53,9 @@ type rulesFixture struct {
 // DNS name that does not resolve.
 func newRulesFixture(t *testing.T) *rulesFixture {
 	t.Helper()
-	f := &rulesFixture{dir: t.TempDir(), clock: &testClock{t: time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)}}
+	// The clock starts at the real time: the database drops an entry when the
+	// real clock passes its expiry, so a fixed date fails once it has passed.
+	f := &rulesFixture{dir: t.TempDir(), clock: &testClock{t: time.Now().UTC().Truncate(time.Second)}}
 	f.configPath, f.allowPath = filepath.Join(f.dir, "obie.yaml"), filepath.Join(f.dir, "allow.txt")
 	f.write(t, f.allowPath, "# partners\n185.0.1.0/24\n185.0.2.7\n")
 	f.write(t, f.configPath, f.config("enforce"))
