@@ -263,11 +263,13 @@ go test ./internal/store -run '^$' -bench BenchmarkEnded100k -benchtime 30x
 `make fail2ban-versions`
 ([`contrib/fail2ban/check-versions.sh`](../../contrib/fail2ban/check-versions.sh))
 installs the Fail2Ban of a distribution in a container and runs a real
-`fail2ban-server` with one jail that uses the OBIE action and a stand-in
-for `obiectl`. Two failed logins must make Fail2Ban report the address
-with the failure count, the ban time as the verdict's lifetime and the two
-matched lines as evidence; unbanning must revoke the verdict. Run on
-2026-09-29 with the action of `ecfc6cc`:
+`fail2ban-server` with jails that use the OBIE action and a stand-in for
+`obiectl` (`TestActionWithRealFail2Ban`). Failed logins must make Fail2Ban
+report the address with the failure count and the ban time as the verdict's
+lifetime, also if its ten log lines are 14 kB each; with `evidence=true`
+the matched lines must reach `obiectl`. The end of a ban, an unban by
+request and `unban --all` must revoke the verdict; a restart of Fail2Ban
+must neither revoke nor repeat it. Run on 2026-12-24:
 
 | Distribution (image) | Fail2Ban | Result |
 |---|---|---|
@@ -277,6 +279,5 @@ matched lines as evidence; unbanning must revoke the verdict. Run on
 | Ubuntu 18.04, run once by hand | 0.10.2 | the report carries no lifetime: Fail2Ban 0.10 does not pass the ban time to the action, so the verdict lives `decision.default_ttl` |
 
 Debian 11 can no longer be checked: its package mirrors stopped serving
-it when its long-term support ended in August 2026. CI checks the action's
-configuration with the Fail2Ban of its Ubuntu runner on every pull request
-(`TestFail2BanAcceptsAction`).
+it when its long-term support ended in August 2026. CI runs the same tests
+with the Fail2Ban of its Ubuntu runner on every pull request.

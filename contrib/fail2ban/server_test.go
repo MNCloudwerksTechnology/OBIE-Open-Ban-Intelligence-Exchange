@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// serverJails are the jails of the real Fail2Ban below. OBIECTL and LOGDIR
-// are replaced; every jail bans after the failures of one attack.
+// serverJails are the jails of the real Fail2Ban below. OBIECTL, DBFILE and
+// LOGDIR are replaced; every jail bans after the failures of one attack.
 const serverJails = `[DEFAULT]
 backend  = polling
 filter   = obie-check
@@ -31,11 +31,16 @@ enabled  = true
 logpath  = LOGDIR/obie-evidence.log
 action   = obie[obiectl=OBIECTL, evidence=true]
 
+[obie-revoke]
+enabled  = true
+logpath  = LOGDIR/obie-revoke.log
+action   = obie[obiectl=OBIECTL, revoke_on_unban=true, dbfile=DBFILE]
+
 [obie-expire]
 enabled  = true
 logpath  = LOGDIR/obie-expire.log
 bantime  = 5
-action   = obie[obiectl=OBIECTL, revoke_on_unban=true]
+action   = obie[obiectl=OBIECTL, revoke_on_unban=true, dbfile=DBFILE]
 `
 
 // TestActionWithRealFail2Ban lets a real fail2ban-server, without root and
@@ -49,9 +54,9 @@ func TestActionWithRealFail2Ban(t *testing.T) {
 		s.attack(t, "obie-evidence", "203.0.113.7", 2, "")
 		s.wantCall(t, "report", "--ip", "203.0.113.7", "--protocol", "obie-evidence", "--reason", "bruteforce",
 			"--events", "2", "--mitre", "T1110", "--ttl", "900s", "--evidence-from-stdin")
-		if got := strings.Count(s.env.stdin(t), "failed login from 203.0.113.7"); got != 2 {
-			t.Errorf("obiectl read %d matched lines, want 2:\n%s", got, s.env.stdin(t))
-		}
+		within(t, "obiectl reads the 2 matched lines", func() bool {
+			return strings.Count(s.env.stdin(t), "failed login from 203.0.113.7") == 2
+		})
 	})
 
 	// 10 lines of 14 kB are more than the 128 KiB Linux allows a single
@@ -65,6 +70,39 @@ func TestActionWithRealFail2Ban(t *testing.T) {
 	t.Run("revokes when the ban ends", func(t *testing.T) {
 		s.attack(t, "obie-expire", "203.0.113.9", 2, "")
 		s.wantCall(t, "revoke", "--reason", "unbanned", "203.0.113.9")
+	})
+
+	t.Run("a restart keeps the verdicts of continuing bans", func(t *testing.T) {
+		ips := []string{"203.0.113.10", "203.0.113.11", "203.0.113.12", "2001:db8::13"}
+		for _, ip := range ips {
+			s.attack(t, "obie-revoke", ip, 2, "")
+			within(t, "a report on "+ip, func() bool { return s.count(t, "report", ip) == 1 })
+		}
+		s.stop(t)
+		s.start(t)
+		within(t, "Fail2Ban restores the bans", func() bool {
+			status := s.client(t, "status", "obie-revoke")
+			return !slices.ContainsFunc(ips, func(ip string) bool { return !strings.Contains(status, ip) })
+		})
+		for _, ip := range ips {
+			if n := s.count(t, "revoke", ip); n != 0 {
+				t.Errorf("the restart revoked the verdict on %s, which is still banned", ip)
+			}
+			if n := s.count(t, "report", ip); n != 1 {
+				t.Errorf("%s was reported %d times, want once: a restored ban was reported before", ip, n)
+			}
+		}
+
+		// Bans restored after the restart are revoked by a real unban.
+		s.client(t, "set", "obie-revoke", "unbanip", ips[0])
+		s.wantCall(t, "revoke", "--reason", "unbanned", ips[0])
+		if n := s.count(t, "revoke", ips[1]); n != 0 {
+			t.Errorf("unbanning %s revoked the verdict on %s", ips[0], ips[1])
+		}
+		s.client(t, "unban", "--all")
+		for _, ip := range ips[1:] {
+			s.wantCall(t, "revoke", "--reason", "unbanned", ip)
+		}
 	})
 
 	if logged := s.env.logged(t); logged != "" {
@@ -127,9 +165,9 @@ func startFail2Ban(t *testing.T) *f2bServer {
 		"conf/filter.d/obie-check.conf": "[Definition]\nfailregex = obie-check: failed login from <HOST>(?: .*)?$\n",
 		"conf/fail2ban.local": fmt.Sprintf("[Definition]\nlogtarget = %s\nsocket = %s\npidfile = %s\ndbfile = %s\n",
 			filepath.Join(dir, "fail2ban.log"), s.sock, filepath.Join(dir, "f2b.pid"), s.db),
-		"conf/jail.local": strings.NewReplacer("OBIECTL", filepath.Join(s.env.bin, "obiectl"), "LOGDIR", dir).
+		"conf/jail.local": strings.NewReplacer("OBIECTL", filepath.Join(s.env.bin, "obiectl"), "DBFILE", s.db, "LOGDIR", dir).
 			Replace(serverJails),
-		"obie-default.log": "", "obie-evidence.log": "", "obie-expire.log": "",
+		"obie-default.log": "", "obie-evidence.log": "", "obie-revoke.log": "", "obie-expire.log": "",
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
@@ -169,6 +207,16 @@ func (s *f2bServer) start(t *testing.T) {
 	s.client(t, "-x", "start")
 }
 
+// stop stops the server and waits until it is gone.
+func (s *f2bServer) stop(t *testing.T) {
+	t.Helper()
+	s.client(t, "stop")
+	within(t, "Fail2Ban stops", func() bool {
+		_, err := os.Stat(filepath.Join(s.dir, "f2b.pid"))
+		return os.IsNotExist(err)
+	})
+}
+
 // attack logs n failed logins from ip, each line ending with tail, in the
 // log of jail.
 func (s *f2bServer) attack(t *testing.T, jail, ip string, n int, tail string) {
@@ -195,6 +243,18 @@ func (s *f2bServer) calls(t *testing.T) [][]string {
 		calls[i] = c[min(4, len(c)):]
 	}
 	return calls
+}
+
+// count counts the calls of command on ip.
+func (s *f2bServer) count(t *testing.T, command, ip string) int {
+	t.Helper()
+	n := 0
+	for _, c := range s.calls(t) {
+		if len(c) > 0 && c[0] == command && slices.Contains(c, ip) {
+			n++
+		}
+	}
+	return n
 }
 
 // wantCall waits until obiectl was called with exactly these arguments.

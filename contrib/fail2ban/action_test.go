@@ -22,6 +22,8 @@ const actionFile = "action.d/obie.conf"
 // ban is the ticket Fail2Ban hands to an action on a ban.
 type ban struct {
 	ip, failures, bantime, matches string
+	// restored is set for a ban from Fail2Ban's database after a restart.
+	restored bool
 }
 
 // sshdBan carries matched lines full of shell metacharacters.
@@ -115,6 +117,24 @@ func TestActionBan(t *testing.T) {
 	}
 }
 
+// TestActionBanRestored checks that a ban restored after a restart of
+// Fail2Ban is not reported again, by the action itself: with norestored,
+// Fail2Ban would skip actionunban for it, too.
+func TestActionBanRestored(t *testing.T) {
+	env := newFakeEnv(t, 0, "")
+	ticket := sshdBan
+	ticket.restored = true
+	if out, err := env.run(t, "actionban", "sshd", nil, ticket); err != nil {
+		t.Fatalf("actionban: %v\n%s", err, out)
+	}
+	if calls := env.calls(t); len(calls) != 0 {
+		t.Errorf("obiectl calls = %q, want none", calls)
+	}
+	if v, ok := readAction(t)["norestored"]; ok {
+		t.Errorf("norestored = %s: Fail2Ban skips actionunban of restored bans", v)
+	}
+}
+
 func TestActionBanDerivesProtocolFromJailName(t *testing.T) {
 	for jail, want := range map[string]string{
 		"sshd": "ssh", "sshd-ddos": "ssh", "dropbear": "ssh",
@@ -153,7 +173,7 @@ func TestActionUnban(t *testing.T) {
 	})
 	t.Run("revoke_on_unban", func(t *testing.T) {
 		env := newFakeEnv(t, 0, "Revoked verdict ...")
-		params := map[string]string{"revoke_on_unban": "true"}
+		params := map[string]string{"revoke_on_unban": "true", "dbfile": "None"}
 		if out, err := env.run(t, "actionunban", "sshd", params, ticket); err != nil {
 			t.Fatalf("actionunban: %v\n%s", err, out)
 		}
@@ -167,7 +187,7 @@ func TestActionUnban(t *testing.T) {
 	})
 	t.Run("revoke_on_unban after expiry", func(t *testing.T) {
 		env := newFakeEnv(t, 1, "obiectl: no active verdict on ipv4:203.0.113.7 (obied answered 404 Not Found)")
-		params := map[string]string{"revoke_on_unban": "true"}
+		params := map[string]string{"revoke_on_unban": "true", "dbfile": "None"}
 		if out, err := env.run(t, "actionunban", "sshd", params, ticket); err != nil {
 			t.Fatalf("actionunban: %v\n%s", err, out)
 		}
@@ -175,6 +195,56 @@ func TestActionUnban(t *testing.T) {
 			t.Errorf("revoking an expired verdict logged %q", logged)
 		}
 	})
+}
+
+// TestActionUnbanAsksDatabase checks that a ban which Fail2Ban keeps in its
+// database, to restore it, is not revoked: Fail2Ban runs actionunban for it
+// when it stops.
+func TestActionUnbanAsksDatabase(t *testing.T) {
+	python := lookPath(t, "python3")
+	// The table and the columns of Fail2Ban 0.11 to 1.1 that matter here.
+	const create = `import sqlite3, sys, time
+db = sqlite3.connect(sys.argv[1])
+db.execute("CREATE TABLE bips(ip TEXT, jail TEXT, timeofban INTEGER, bantime INTEGER)")
+now = int(time.time())
+for row in [("85.10.0.1", "sshd", now, 600), ("85.10.0.2", "sshd", now - 600, 600), ("85.10.0.3", "sshd", now - 9999, -1),
+            ("85.10.0.4", "nginx", now, 600), ("2a01:4f8::1", "sshd", now, 600)]:
+    db.execute("INSERT INTO bips VALUES(?, ?, ?, ?)", row)
+db.commit()`
+	dbfile := filepath.Join(t.TempDir(), "fail2ban #1?.sqlite3")
+	if out, err := exec.Command(python, "-c", create, dbfile).CombinedOutput(); err != nil { // #nosec G204 -- fixed script.
+		t.Skipf("python3 cannot write an SQLite database: %v\n%s", err, out)
+	}
+	for name, tc := range map[string]struct {
+		ip, dbfile string
+		wantRevoke bool
+		wantLogged string
+	}{
+		"continuing ban":           {ip: "85.10.0.1", dbfile: dbfile},
+		"continuing IPv6 ban":      {ip: "2a01:4f8::1", dbfile: dbfile},
+		"permanent ban":            {ip: "85.10.0.3", dbfile: dbfile},
+		"expired ban":              {ip: "85.10.0.2", dbfile: dbfile, wantRevoke: true},
+		"ban of another jail":      {ip: "85.10.0.4", dbfile: dbfile, wantRevoke: true},
+		"ban deleted by request":   {ip: "85.10.0.9", dbfile: dbfile, wantRevoke: true},
+		"Fail2Ban has no database": {ip: "85.10.0.1", dbfile: "None", wantRevoke: true},
+		"database in memory":       {ip: "85.10.0.1", dbfile: ":memory:", wantRevoke: true},
+		"unreadable database": {ip: "85.10.0.1", dbfile: dbfile + ".missing", wantRevoke: true,
+			wantLogged: "unable to open database file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newFakeEnv(t, 0, "")
+			params := map[string]string{"revoke_on_unban": "true", "dbfile": tc.dbfile}
+			if out, err := env.run(t, "actionunban", "sshd", params, ban{ip: tc.ip, failures: "5", bantime: "600"}); err != nil {
+				t.Fatalf("actionunban: %v\n%s", err, out)
+			}
+			if got := len(env.calls(t)) == 1; got != tc.wantRevoke {
+				t.Errorf("revoked = %v, want %v (calls %q)", got, tc.wantRevoke, env.calls(t))
+			}
+			if logged := env.logged(t); !strings.Contains(logged, tc.wantLogged) || (tc.wantLogged == "") != (logged == "") {
+				t.Errorf("syslog = %q, want %q", logged, tc.wantLogged)
+			}
+		})
+	}
 }
 
 // TestActionDaemonDown checks that a failing obiectl never fails Fail2Ban:
@@ -189,7 +259,7 @@ func TestActionDaemonDown(t *testing.T) {
 		"ban": {action: "actionban", wantLogged: []string{
 			"-t obie-fail2ban -p daemon.warning -- could not report 203.0.113.7 of jail sshd to OBIE (obiectl exit code 1): " +
 				"obiectl: obied is not running (no socket at /run/obie/obie.sock) obiectl: start obied, or point --socket at its admin.socket"}},
-		"unban with revoke_on_unban": {action: "actionunban", params: map[string]string{"revoke_on_unban": "true", "syslog_priority": "authpriv.err"},
+		"unban with revoke_on_unban": {action: "actionunban", params: map[string]string{"revoke_on_unban": "true", "dbfile": "None", "syslog_priority": "authpriv.err"},
 			wantLogged: []string{"-t obie-fail2ban -p authpriv.err -- could not revoke the OBIE verdict on 203.0.113.7 of jail sshd (obiectl exit code 1): "}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -528,7 +598,11 @@ func fail2banCommand(t *testing.T, option, jail string, params map[string]string
 	if !ok {
 		t.Fatalf("%s has no option %s", actionFile, option)
 	}
-	dynamic := map[string]string{"ip": ticket.ip, "failures": ticket.failures, "bantime": ticket.bantime, "matches": ticket.matches}
+	dynamic := map[string]string{"ip": ticket.ip, "failures": ticket.failures, "bantime": ticket.bantime, "matches": ticket.matches,
+		"fid": ticket.ip, "restored": "0"}
+	if ticket.restored {
+		dynamic["restored"] = "1"
+	}
 
 	for range 50 {
 		next := tagPattern.ReplaceAllStringFunc(script, func(tag string) string {
