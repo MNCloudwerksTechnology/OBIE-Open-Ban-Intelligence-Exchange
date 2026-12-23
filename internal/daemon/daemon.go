@@ -127,7 +127,15 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	startedAt := time.Now()
 	running := opts.File
 	if running == nil || running.Config != cfg {
-		running = &config.File{Config: cfg}
+		var err error
+		if running, err = config.NewFile(cfg); err != nil {
+			return err
+		}
+	}
+	// The roster files add peers to the configuration (ADR 0037).
+	cfg = running.Effective()
+	if n := rosterPeers(running); n > 0 {
+		log.Info("roster loaded", "roster_peers", n, "roster_overruled", running.Overruled())
 	}
 	loads := newConfigLoads(running, startedAt, time.Now)
 
@@ -166,6 +174,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		Listen:      cfg.Mesh.Listen,
 		Bootstrap:   cfg.Mesh.Bootstrap,
 		Trust:       cfg.Trust,
+		Membership:  cfg.Mesh.Membership,
 		UserAgent:   "obied/" + version.Version,
 		Store:       db,
 		RateLimit:   cfg.Mesh.RateLimit,

@@ -62,11 +62,12 @@ var (
 	// rejectionReasons name the reasons for rejecting an event, by the
 	// outcome of the gossip validation.
 	rejectionReasons = map[string]string{
-		"invalid_signature": "invalid signature",
-		"invalid_schema":    "not a valid obie/0.1 event",
-		"too_large":         "too large",
-		"expired":           "expired or dated in the future",
-		"rate_limited":      "over the rate limit",
+		"invalid_signature":  "invalid signature",
+		"invalid_schema":     "not a valid obie/0.1 event",
+		"too_large":          "too large",
+		"expired":            "expired or dated in the future",
+		"rate_limited":       "over the rate limit",
+		"unlisted_publisher": "signed by a node this closed mesh does not list",
 	}
 )
 
@@ -320,8 +321,8 @@ func comparePeers(a, b *peerEntry) int {
 func emptyPeers(show string, known int) string {
 	switch {
 	case known == 0:
-		return "This node knows no peer: none is configured in mesh.bootstrap or trust.publishers, and none is " +
-			"connected. Add the peers of your mesh to mesh.bootstrap and restart obied; the federation guide explains how."
+		return "This node knows no peer: none is configured in mesh.bootstrap, trust.publishers or a roster file, and none is " +
+			"connected. Add the peers of your mesh to mesh.bootstrap and reload obied; the federation guide explains how."
 	case show == showConnected:
 		return "No peer is connected."
 	case show == showDisconnected:
@@ -537,9 +538,9 @@ func addrsFrom(p *Peer) string {
 	case p.Connected:
 		return "of the open connections"
 	case len(p.Addrs) > 0:
-		return "from mesh.bootstrap"
+		return "from the configuration"
 	case p.Publisher:
-		return "none known: the peer is not in mesh.bootstrap, so this node does not dial it"
+		return "none known: no address of the peer is configured, so this node does not dial it"
 	default:
 		return "none known"
 	}

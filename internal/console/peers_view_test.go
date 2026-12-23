@@ -81,7 +81,7 @@ func TestPeersPage(t *testing.T) {
 		`<ul class="addrs"><li>/ip4/192.0.2.1/tcp/4001</li><li>/ip4/192.0.2.1/udp/4001/quic-v1</li></ul>`,
 		`<span class="peer-state" data-state="ready">Connected</span>`,
 		`<span class="cell-note">since <time datetime="2026-09-28T10:00:00Z">2026-09-28 10:00:00 UTC</time></span>`,
-		`<span class="weight">0.7</span>`+"\n        "+`<span class="cell-note">trust.publishers</span>`,
+		`<span class="weight">0.7</span>`+"\n        "+`<span class="cell-note">configured</span>`,
 		// AC3: verdicts and events with the reasons for rejection.
 		`<span class="weight">120</span>`+"\n        "+`<span class="cell-note">118 count in decisions</span>`,
 		`<span>57 accepted</span>`,
@@ -143,7 +143,7 @@ func TestPeersPageWithoutPeers(t *testing.T) {
 	}
 	wantAll(t, "the empty peers view", page,
 		`<p class="callout">The mesh is not running: no peer is connected. The configured peers are listed as configured.</p>`,
-		`<p class="empty">This node knows no peer: none is configured in mesh.bootstrap or trust.publishers, and none is connected.`)
+		`<p class="empty">This node knows no peer: none is configured in mesh.bootstrap, trust.publishers or a roster file, and none is connected.`)
 	if strings.Contains(page, "<table") {
 		t.Error("an empty list shows a table")
 	}
@@ -171,7 +171,7 @@ func TestPeerPage(t *testing.T) {
 		`<dd>alpha</dd>`,
 		`<span class="peer-state" data-state="ready">Connected</span> since <time datetime="2026-09-28T10:00:00Z">2026-09-28 10:00:00 UTC</time>; round trip 12.3ms`,
 		`<span class="cell-note">of the open connections</span>`,
-		`<dd><strong>0.7</strong>, set in trust.publishers.</dd>`,
+		`<dd><strong>0.7</strong>, set in trust.publishers or a roster file.</dd>`,
 		`<dd>120: 118 count in decisions</dd>`,
 		`<li>57 accepted</li>`,
 		`<li><span class="rejected">3 rejected</span>: 2 invalid signature, 1 expired or dated in the future</li>`,
@@ -233,8 +233,8 @@ func TestPeerPageStates(t *testing.T) {
 		`<span class="peer-state" data-state="warning">Disconnected</span> last seen <time datetime="2026-09-28T11:30:00Z">`,
 		`<dt>Last failed dial</dt>`,
 		`<span class="mono dial-error">failed to dial: connection refused</span>`,
-		`<span class="cell-note">from mesh.bootstrap</span>`,
-		`<dd><strong>0</strong>, the default weight (trust.default_weight): the peer is not listed in trust.publishers. <span class="badge">No influence on decisions</span> Its verdicts are held, but never count.</dd>`,
+		`<span class="cell-note">from the configuration</span>`,
+		`<dd><strong>0</strong>, the default weight (trust.default_weight): the peer is not listed in trust.publishers or a roster file. <span class="badge">No influence on decisions</span> Its verdicts are held, but never count.</dd>`,
 		`None: the peer sent this node no event in the last hour.`,
 		`<strong>-250</strong>, read <time datetime="2026-09-28T11:59:55Z">2026-09-28 11:59:55 UTC</time>. <span class="badge">Graylisted: its messages are ignored</span>`,
 		`<li>Time in this node&#39;s mesh: not in this node&#39;s mesh</li>`)
@@ -246,7 +246,7 @@ func TestPeerPageStates(t *testing.T) {
 	wantAll(t, "the stray peer's page", page,
 		"<title>Peer 12D3KooW…rayPee · OBIE console</title>",
 		`<h1>Unnamed peer <span class="mono">12D3KooW…rayPee</span></h1>`,
-		`<dd>None: the peer is not listed in trust.publishers</dd>`,
+		`<dd>None: the peer is not listed in trust.publishers or a roster file</dd>`,
 		`<span class="role">Not configured</span></span> It connected to this node on its own.</dd>`)
 
 	resp, page := b.get("/peers/" + idOther)

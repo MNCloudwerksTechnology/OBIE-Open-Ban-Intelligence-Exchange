@@ -46,6 +46,7 @@ type capability struct {
 var capabilities = []capability{
 	{"Share what Fail2Ban catches.", nil},
 	{"Choose the peers you connect to and trust.", nil},
+	{"Admit only the servers you list.", func(c config.Config) bool { return c.Mesh.Membership != config.MembershipClosed }},
 	{"Block only when enough trusted peers agree.", nil},
 	{"Keep the last word.", nil},
 	{"Watch before you block.", func(c config.Config) bool { return c.Node.Mode != config.ModeObserve }},

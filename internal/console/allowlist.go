@@ -113,7 +113,7 @@ var allowGroups = []struct{ source, id, title, text string }{
 		"internet, and so is never blocked on any node."},
 	{"self", "self", "This node's addresses", "The addresses this node listens on in mesh.listen; for an unspecified " +
 		"listen address, the addresses of every network interface."},
-	{"bootstrap", "bootstrap", "Bootstrap peers", "The addresses of the peers in mesh.bootstrap, with their DNS names " +
+	{"bootstrap", "bootstrap", "Bootstrap peers", "The addresses of the peers in mesh.bootstrap and the roster files, with their DNS names " +
 		"resolved, so the node never cuts itself off from the mesh."},
 	{"config", "cidrs", "Configured networks", "The addresses and networks in allowlist.cidrs."},
 }
@@ -227,7 +227,7 @@ func emptyGroup(source string) string {
 	case "self":
 		return "None: this node listens on no address it could list."
 	case "bootstrap":
-		return "None: no peer is configured in mesh.bootstrap."
+		return "None: no address of a peer is configured."
 	case "config":
 		return "None: allowlist.cidrs lists no network."
 	default:

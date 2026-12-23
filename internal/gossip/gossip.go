@@ -72,6 +72,10 @@ type Options struct {
 	// and per forwarding peer (mesh.rate_limit); unusable (e.g. zero)
 	// buckets take the defaults of config.Default.
 	PublisherLimit, PeerLimit config.TokenBucket
+	// Admits reports whether events signed by publisher, a peer ID, are
+	// stored and relayed; nil admits every publisher. It is called
+	// concurrently on the validation path and must be fast.
+	Admits func(publisher string) bool
 	// Metrics observes the outcome of every received message besides the
 	// Prometheus metrics; nil for none.
 	Metrics Metrics
@@ -190,6 +194,9 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 	defaults := config.Default().Mesh.RateLimit
 	opts.PublisherLimit = bucketOrDefault(opts.PublisherLimit, defaults.Publisher)
 	opts.PeerLimit = bucketOrDefault(opts.PeerLimit, defaults.Peer)
+	if opts.Admits == nil {
+		opts.Admits = func(string) bool { return true }
+	}
 	v := &validator{
 		self:       h.ID(),
 		store:      opts.Store,
@@ -200,6 +207,7 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 		receive:    receive,
 		publishers: newLimiter(opts.PublisherLimit.EventsPerSecond, opts.PublisherLimit.Burst),
 		peers:      newLimiter(opts.PeerLimit.EventsPerSecond, opts.PeerLimit.Burst),
+		admits:     opts.Admits,
 		observe:    opts.Testing.Observe,
 	}
 

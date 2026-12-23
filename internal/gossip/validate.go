@@ -29,6 +29,8 @@ type validator struct {
 	receive    []obieproto.Option
 	publishers *limiter
 	peers      *limiter
+	// admits reports whether events of a publisher are stored and relayed.
+	admits func(publisher string) bool
 	// observe, if set, sees the message ID and outcome of every checked
 	// message (Testing.Observe).
 	observe func(id string, from peer.ID, outcome Outcome)
@@ -62,7 +64,7 @@ func idOf(msg *pubsub.Message) string {
 }
 
 // check runs the checks in order — size, format and field rules,
-// signature, clock, duplicate, rate limits — on data received at now, and
+// signature, clock, admitted publisher, duplicate, rate limits — on data received at now, and
 // stores an accepted event.
 func (v *validator) check(from peer.ID, data []byte, now time.Time) (Outcome, pubsub.ValidationResult) {
 	if len(data) > obieproto.MaxEventSize {
@@ -74,6 +76,14 @@ func (v *validator) check(from peer.ID, data []byte, now time.Time) (Outcome, pu
 		outcome, result := classify(err, data, v.receiveOptions(now.Add(-obieproto.MaxClockSkew)))
 		v.drop(from, outcome, err)
 		return outcome, result
+	}
+
+	// The event is ignored, not rejected: an honest peer that lists more
+	// publishers, or has not read the newest roster yet, may forward it.
+	if !v.admits(ev.Publisher.PeerID) {
+		v.log.Debug("ignoring event: its publisher is not listed", "event", ev.ID, "publisher", ev.Publisher.PeerID,
+			"peer", from.String())
+		return UnlistedPublisher, pubsub.ValidationIgnore
 	}
 
 	// On a store error the event goes on: Put deduplicates again.

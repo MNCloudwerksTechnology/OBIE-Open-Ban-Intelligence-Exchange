@@ -216,7 +216,7 @@ func TestOverviewJustStarted(t *testing.T) {
 	in.mode, in.facts.Peers.Configured = "observe", 0
 	in.facts.Enforce.Mode = "observe"
 	p = buildOverview(in)
-	if !strings.Contains(p.Starting.Items[0].When, "no peer is configured in mesh.bootstrap") ||
+	if !strings.Contains(p.Starting.Items[0].When, "no address of a peer is configured") ||
 		!strings.Contains(p.Starting.Items[3].When, "the firewall blocks nothing") {
 		t.Errorf("starting = %+v", p.Starting.Items)
 	}

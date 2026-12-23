@@ -1,6 +1,6 @@
 {{define "content" -}}
 <h1>Peers</h1>
-<p class="lead">Every peer this node knows — configured in <code>mesh.bootstrap</code> or <code>trust.publishers</code>, or connected — and the weight it carries in decisions. Trust is set in the configuration file. <span data-live hidden>This page updates itself every 5 seconds.</span></p>
+<p class="lead">Every peer this node knows — configured in <code>mesh.bootstrap</code>, <code>trust.publishers</code> or a roster file, or connected — and the weight it carries in decisions. Trust is set in the configuration file. <span data-live hidden>This page updates itself every 5 seconds.</span></p>
 <div class="refresh" data-refresh="{{.Fragment}}">
 {{template "region" .}}
 </div>
@@ -51,7 +51,7 @@
       <td>
         <span class="cell-label">Trust weight</span>
         <span class="weight">{{.Weight}}</span>
-        <span class="cell-note">{{if .Default}}default weight{{else}}trust.publishers{{end}}</span>
+        <span class="cell-note">{{if .Default}}default weight{{else}}configured{{end}}</span>
         {{- if .NoInfluence}}
         <span class="badge">No influence on decisions</span>
         {{- end}}
