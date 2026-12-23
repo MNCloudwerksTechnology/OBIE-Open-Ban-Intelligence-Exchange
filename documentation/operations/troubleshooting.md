@@ -146,9 +146,16 @@ degraded: 0 peers connected`.
   peer ID the other node shows in `obiectl identity`. A wrong peer ID makes
   every connection fail after the handshake. `sudo journalctl -u obied | grep
   'bootstrap peer'` shows the dial errors (`bootstrap peer unreachable`).
-- **Did you restart?** `mesh.bootstrap` is only read at start; a reload
-  logs `configuration changes that need a restart were not applied` with
-  `mesh.bootstrap`.
+- **Did you reload?** The node reads `mesh.bootstrap` and the
+  [roster files](configuration.md#roster) at start and on `sudo systemctl
+  reload obied`. `configuration reload rejected` in the log means that it
+  still uses the previous list.
+- **Is the mesh closed?** With `mesh.membership: closed`, a node refuses
+  every peer it does not list, right after the handshake: the other side
+  connects and loses the connection again and again. On the node that
+  refuses, `obie_peers_refused_total` grows and the log shows `connection
+  refused` with the peer ID to
+  [list](federation.md#run-a-closed-mesh).
 - **Is the node listening where you think?** `sudo journalctl -u obied | grep
   'mesh listening'` shows the addresses. Behind NAT, forward port 4001 and
   give peers the public address.

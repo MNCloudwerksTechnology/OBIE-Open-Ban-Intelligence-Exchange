@@ -59,10 +59,11 @@ an attacker who swaps the peer ID becomes the peer you trust.
 ## Open the mesh port
 
 Allow TCP and UDP port 4001 from the other node in your host firewall.
-Any libp2p peer that reaches the port can connect and gossip; v0.1 does
-not restrict connections to the configured peers. Its verdicts only count
-if you trust it, but it uses your bandwidth and CPU, so open the port only
-to the nodes you federate with. OBIE's own nftables table only drops
+By default any libp2p peer that reaches the port can connect and gossip.
+It receives every verdict you exchange, and uses your bandwidth and CPU,
+although its own verdicts only count if you trust it. So open the port
+only to the nodes you federate with, or [close the
+mesh](#run-a-closed-mesh) to everyone you do not list. OBIE's own nftables table only drops
 blocked addresses and never opens anything.
 
 ## Configure the peer
@@ -80,19 +81,17 @@ trust:
       weight: 0.8
 ```
 
-- `mesh.bootstrap` makes your node dial the peer at start and keep the
-  connection, redialling with a backoff of up to five minutes. It is enough
+- `mesh.bootstrap` makes your node dial the peer and keep the connection, redialling with a backoff of up to five minutes. It is enough
   if one side lists the other, but list each other so either can restart.
   The IPs of bootstrap peers are never blocked.
 - `trust.publishers` is what makes the friend's verdicts count. Its
   `peer_id` must be exactly the one you exchanged.
 
-Check the file and restart; `mesh.bootstrap` is only read at start
-(changes to `trust` alone only need `sudo systemctl reload obied`):
+Check the file and reload the node, which dials the peer at once:
 
 ```sh
 sudo obied --config /etc/obie/obie.yaml --check-config
-sudo systemctl restart obied
+sudo systemctl reload obied
 sudo obiectl peers
 ```
 
@@ -165,14 +164,138 @@ Recommended start:
 `trust` and `decision` take effect on `sudo systemctl reload obied`; every
 decision is re-evaluated at once.
 
+## Run a closed mesh
+
+`mesh.membership` decides who may take part in the mesh through your node:
+
+| | `open` (default) | `closed` |
+|---|---|---|
+| Who may connect | any node that reaches the port | the peers you list |
+| Whose verdicts your node stores and relays | everybody's | those of the peers you list, and its own |
+| Whose verdicts count | those of peers with a weight above 0 | the same |
+| Use it when | you federate with other operators, whose peers you do not know, and want to relay their verdicts | one operator runs every node, or nobody else may learn who is attacked |
+
+Listed are the peers in `mesh.bootstrap`, in `trust.publishers` and in the
+[roster files](configuration.md#roster). One of them is enough, and the
+weight does not matter: list a peer with `weight: 0` to let it in without
+counting its verdicts.
+
+```yaml
+mesh:
+  membership: closed
+```
+
+A reload applies it. Peers that are not listed are disconnected at once and
+refused right after the handshake that proves their peer ID, before they
+receive anything.
+
+Before you close a mesh:
+
+- **List every publisher, not only the peers you connect to.** Verdicts
+  travel over several nodes. In a closed mesh, your node drops the verdict
+  of a publisher it does not list, even if a listed peer forwards it. The
+  peer that forwarded it is not penalised.
+- **Close every node.** Each node decides only for itself: a listed peer
+  whose own mesh is open passes your verdicts on to anyone.
+- **Keep `trust.default_weight: 0`.** Verdicts received before a peer was
+  removed stay in the store until they expire, and count with the default
+  weight.
+- **A stolen key is still a member** until you remove it.
+- The firewall still helps: a refused node costs a handshake.
+
+`obie_peers_refused_total` counts refused connections, and
+`obie_events_received_total{outcome="unlisted_publisher"}` dropped events.
+The log names a refused peer (`connection refused`), at most once every ten
+seconds.
+
+## Manage a fleet with a roster
+
+If a program knows your servers, let it write their list to a file of its
+own instead of editing `/etc/obie/obie.yaml`. Name the file once:
+
+```yaml
+mesh:
+  membership: closed
+roster:
+  files: [/etc/obie/roster.yaml]
+```
+
+Give `addresses` only to the peers that should be dialled, usually a few
+hubs that accept connections. Every node dials every address in its list.
+The other servers connect to the hubs, and need no address and no open port.
+The same file can then go to every node.
+
+Write the file next to the old one, let the user `obie` read it, and rename
+it, so that the node never sees half of it. Then check and reload:
+
+```sh
+sudo install -o root -g obie -m 0640 new-roster.yaml /etc/obie/roster.yaml.new
+sudo mv /etc/obie/roster.yaml.new /etc/obie/roster.yaml
+sudo obied --config /etc/obie/obie.yaml --check-config
+sudo systemctl reload obied
+```
+
+`sudo journalctl -u obied` then shows `configuration reloaded` with the
+number of peers read (`roster_peers`), or `configuration reload rejected`
+with the file and line at fault; the node then keeps its previous list.
+
+### A server joins
+
+Create its key on the server (`sudo obied keygen`, or start it once), read
+its peer ID with `sudo obiectl identity`, and add an entry. Distribute the
+roster to the **hubs first**: they admit the server, and until every node
+has the new list, nodes with the old one ignore its verdicts. A server that
+was refused before retries within five minutes; restarting it connects it
+at once.
+
+### A server leaves
+
+Remove its entry and reload every node. Its connections close at once, its
+new verdicts are dropped, and those it sent earlier stop counting; blocks
+that relied on them are lifted. To withdraw its verdicts on nodes you do not
+control too, send [revocations](../glossary.md#revocation) from the server
+before you remove it, as described [below](#leave-a-federation).
+
+### A server is rebuilt
+
+If you restore `node.key` from its
+[backup](operations.md#back-up-the-node-key), the server keeps its peer ID:
+the roster does not change, or only its address. Never run two servers with
+one key. Without a backup, the server gets a new peer ID: remove the old
+entry and add the new one.
+
+### A key was stolen
+
+The thief can take part under the server's name until you act. In one
+change, remove the entry with the old peer ID and add one with the new peer
+ID and the same name:
+
+```sh
+sudo systemctl stop obied
+sudo obied keygen --force
+sudo systemctl start obied
+sudo obiectl identity
+```
+
+Then distribute the roster to every node at once, not only to the hubs:
+each node trusts the old key until it reloads.
+
+### Choose names
+
+`name` appears in logs, the audit log, the web console and `obiectl` on
+every node that gets the file. Use a neutral label such as `node-0017`, and
+keep the mapping to customers, host names or projects in your inventory.
+Names are never sent to peers, but the file itself is on every server.
+
 ## Leave a federation
 
 To **stop trusting** a peer, remove it from `trust.publishers` (or set its
 `weight: 0`) and reload. Its verdicts stop counting at once, and blocks
 that relied on them are lifted.
 
-To **disconnect**, also remove it from `mesh.bootstrap`, close port 4001
-to it and restart. It can still dial you while the port is open.
+To **disconnect**, also remove it from `mesh.bootstrap` and reload. In an
+open mesh it can still dial you while port 4001 is open to it, so close the
+port too; a [closed mesh](#run-a-closed-mesh) cuts it off with the reload.
 
 To **leave for good**, first withdraw what you published, while you are
 still connected, since [revocations](../glossary.md#revocation) sent later
