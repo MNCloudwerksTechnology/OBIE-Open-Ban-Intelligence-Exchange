@@ -122,6 +122,7 @@ internal/           all non-public code (one package per concern listed above)
   identity/         persistent Ed25519 node key (<state_dir>/node.key); peer ID, signing
   lifecycle/        ordered subsystem start/stop with timeouts; status and readiness
   logging/          slog JSON handler; per-component loggers
+  memory/           what limits fit the memory of the server (ADR 0047)
   mesh/             go-libp2p host, bootstrap peers with backoff, connection gate, peer view
   ops/              /healthz, /readyz and Prometheus /metrics
   peercred/         local user of an admin socket or console connection; who may use them
@@ -310,11 +311,15 @@ Only the packages that exist today are listed in detail; the remaining
   unspecified, broadcast, IPv4-mapped, documentation), `allowlist.cidrs`,
   every interface address and the IPs of `mesh.listen` (a public IP behind
   NAT goes into `allowlist.cidrs`), the IPs named in `mesh.bootstrap` (DNS
-  names resolved; not a peer's other addresses, ADR 0042) and
-  `allowlist.files` (one IP/CIDR per line) — and judges an indicator
+  names resolved; not a peer's other addresses, ADR 0042),
+  `allowlist.files` (one IP/CIDR per line), the addresses of
+  `allowlist.hosts` and the provider sets of `allowlist.sets`, which the
+  daemon resolves and reads again every `allowlist.refresh_interval` and
+  whose last known state it keeps in `<state_dir>/allowlist.json`
+  (ADR 0046) — and judges an indicator
   against it and the stored overrides, first match wins: force-allow
   (overlapping) > built-in/own/bootstrap entry (overlapping) > force-block
-  (exact indicator) > `allowlist.cidrs`/files entry (overlapping) > the
+  (exact indicator) > `allowlist.cidrs`/files/hosts/sets entry (overlapping) > the
   trust-weighted decision. Allow-listed indicators get state `allowed`;
   a force-block needs no verdicts and lasts until its override ends,
   capped at `decision.max_ttl` and refreshed. `obiectl allow|block <ip|cidr>
@@ -380,7 +385,7 @@ Only the packages that exist today are listed in detail; the remaining
   joined with `\n`) into `evidence.log_hash` and dropped — never stored,
   published or logged. Non-public indicators and those that overlap the
   decision engine's current allow-list — own and bootstrap addresses,
-  `allowlist.cidrs` and `allowlist.files`, as of the last start or reload —
+  `allowlist.*`, as it stands now —
   are refused with 422 (ADR 0041). A report on an indicator this node already
   has an active verdict on refreshes it (new ID and expiry, cumulative
   counts); within 60 s of the last verdict a report is coalesced into the
@@ -510,6 +515,8 @@ Only the packages that exist today are listed in detail; the remaining
   buckets), stored verdicts (`store.max_indicators`, the verdict expiring
   first is evicted, never this node's own), admin request bodies (413) and
   HTTP headers, and the time of every HTTP request (ADR 0017).
+  `internal/memory` relates `store.max_indicators` and `node.memory_limit`
+  to the server's memory for the setup and the self-check (ADR 0047).
 - **Quality gate.** `make ci` (gofmt check, `go vet`, golangci-lint,
   race-enabled tests, govulncheck, actionlint on the CI workflows) must pass
   before every commit. Tool versions are pinned in the `Makefile`. The CI

@@ -207,7 +207,7 @@ func protectedProblem(ctl, msg string) problem {
 			"blocks them because of you",
 		next: []string{"nothing needs to be done if this is right; " + ctl + " explain <address> shows the rule that protects it"}}
 	if strings.Contains(msg, "allow-listed") {
-		p.next = append(p.next, "if the address should not be protected, remove it from allowlist.cidrs, or from the file named above, and reload: sudo systemctl reload obied")
+		p.next = append(p.next, "if the address should not be protected, remove it from allowlist.cidrs, or from the file, host or set named above, and reload: sudo systemctl reload obied")
 	}
 	for _, r := range documentationRanges {
 		if strings.Contains(msg, "special-purpose range "+r) {

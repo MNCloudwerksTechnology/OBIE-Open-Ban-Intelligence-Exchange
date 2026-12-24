@@ -92,8 +92,8 @@ capability (needed by the nftables backend) and these directories:
 
 | Directory | Setting | Contents |
 |-----------|---------|----------|
-| `/etc/obie` | `ConfigurationDirectory=obie` | `obie.yaml`, [allow-list](../glossary.md#allow-list) files (read-only for obied) |
-| `/var/lib/obie` | `StateDirectory=obie` (0700) | `FORMAT`, `node.key`, `db/`, `addresses.json`, `blocking.json`; `stop-blocking` if you [stopped blocking with the file](stop-blocking.md#the-stop-file) |
+| `/etc/obie` | `ConfigurationDirectory=obie` | `obie.yaml`, [allow-list](../glossary.md#allow-list) files and [provider sets](configuration.md#provider-sets) (read-only for obied) |
+| `/var/lib/obie` | `StateDirectory=obie` (0700) | `FORMAT`, `node.key`, `db/`, `addresses.json`, `allowlist.json`, `blocking.json`; `stop-blocking` if you [stopped blocking with the file](stop-blocking.md#the-stop-file) |
 | `/run/obie` | `RuntimeDirectory=obie` (0750) | admin socket `obie.sock`; what the node records for its unit |
 | `/var/log/obie` | `LogsDirectory=obie` (0750) | audit log, if configured |
 
@@ -123,6 +123,12 @@ findings are inherent to what obied does:
 | `RootDirectory=`/`RootImage=` | 0.1 | static binary on the host file system |
 | `DeviceAllow=` | 0.1 | `PrivateDevices` default (`char-rtc:r`) |
 | `UMask=` | 0.1 | `UMask=0027`: the `obie` group may read the audit log |
+
+When memory runs out, the kernel ends `obied` before your website or
+database (`OOMScoreAdjust=500`), and it may use at most 80 % of the server's
+memory (`MemoryMax=80%`); systemd starts it again. That is only the backstop:
+the limits in the configuration keep the node far below it
+([memory on a small server](setup.md#memory-on-a-small-server)).
 
 The filter leaves out `@chown`: obied only changes the group of its admin
 socket when `admin.socket_group` differs from the unit's `Group=obie`. If

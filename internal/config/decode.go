@@ -55,7 +55,10 @@ type decoder struct {
 // overflow int64.
 var bigInteger = regexp.MustCompile(`^[-+]?[0-9_]+$`)
 
-var textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+var (
+	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+	timestampType       = reflect.TypeOf(Timestamp{})
+)
 
 func (d *decoder) value(n *yaml.Node, path string, v reflect.Value) {
 	for n.Kind == yaml.AliasNode {
@@ -65,7 +68,9 @@ func (d *decoder) value(n *yaml.Node, path string, v reflect.Value) {
 	name := displayPath(path)
 
 	if reflect.PointerTo(v.Type()).Implements(textUnmarshalerType) {
-		if !d.expectScalar(n, name, "!!str") {
+		// YAML gives an unquoted time a type of its own.
+		isTime := v.Type() == timestampType && n.ShortTag() == "!!timestamp"
+		if !isTime && !d.expectScalar(n, name, "!!str") {
 			return
 		}
 		if err := v.Addr().Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(n.Value)); err != nil {
@@ -196,6 +201,9 @@ func structFields(t reflect.Type) map[string]field {
 		name, opts, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
 		if name == "" {
 			panic(fmt.Sprintf("config: field %s.%s has no yaml tag", t.Name(), t.Field(i).Name))
+		}
+		if name == "-" {
+			continue // not read from the file
 		}
 		fields[name] = field{index: i, required: opts == "required"}
 	}

@@ -27,6 +27,10 @@ const (
 	SourceConfig Source = "config"
 	// SourceFile: a line of one of the allowlist.files.
 	SourceFile Source = "file"
+	// SourceHost: an address of one of the allowlist.hosts.
+	SourceHost Source = "host"
+	// SourceSet: a network of one of the allowlist.sets.
+	SourceSet Source = "set"
 	// SourceOverride: an operator override.
 	SourceOverride Source = "override"
 )
@@ -42,8 +46,11 @@ type Entry struct {
 	Prefix netip.Prefix
 	Source Source
 	// Label describes the entry: the name of a built-in range, the file and
-	// line, or the configured address it was derived from.
+	// line, the configured address or host it was derived from, or the name
+	// of its provider set.
 	Label string
+	// Set is the provider set of an entry of SourceSet.
+	Set SetInfo
 }
 
 // builtin are the ranges no node ever blocks: its own infrastructure and
@@ -90,9 +97,14 @@ func Builtin() []Entry {
 type Allowlist struct {
 	protected []Entry
 	operator  []Entry
-	// files and warnings are what Build loaded and could not determine.
+	// protectedRanges and operatorRanges index them.
+	protectedRanges, operatorRanges Ranges
+	// files and warnings are what Build loaded and could not determine;
+	// hosts and sets are the state of the named entries.
 	files    []FileLoad
 	warnings []Warning
+	hosts    []HostStatus
+	sets     []SetStatus
 	learned  Learned
 }
 
@@ -106,10 +118,13 @@ type FileLoad struct {
 }
 
 // Warning is an address the allow-list should hold but could not
-// determine, so it is not protected until the next reload.
+// determine, so it is not protected: until the next reload, or for a host
+// or a set until the node resolves or reads it.
 type Warning struct {
 	// Source is SourceSelf for the interface addresses, SourceBootstrap for
-	// a bootstrap peer's DNS name; Subject is that bootstrap address.
+	// a bootstrap peer's DNS name, SourceHost and SourceSet for a host name
+	// or provider set with nothing known from earlier; Subject is that
+	// bootstrap address, host or file.
 	Source  Source
 	Subject string
 	Err     error
@@ -127,6 +142,7 @@ func NewAllowlist(entries ...Entry) *Allowlist {
 			a.operator = append(a.operator, e)
 		}
 	}
+	a.protectedRanges, a.operatorRanges = index(a.protected), index(a.operator)
 	return a
 }
 
@@ -158,10 +174,15 @@ func (a *Allowlist) Warnings() []Warning {
 // Overlapping returns every entry that overlaps p, the protected ones
 // first.
 func (a *Allowlist) Overlapping(p netip.Prefix) []Entry {
+	if a == nil {
+		return nil
+	}
 	var out []Entry
-	for _, e := range a.Entries() {
-		if e.Prefix.Overlaps(p) {
-			out = append(out, e)
+	for _, entries := range [][]Entry{a.protected, a.operator} { // not Entries, which copies thousands
+		for i := range entries {
+			if entries[i].Prefix.Overlaps(p) {
+				out = append(out, entries[i])
+			}
 		}
 	}
 	return out
@@ -173,16 +194,16 @@ func (a *Allowlist) MatchProtected(p netip.Prefix) (Entry, bool) {
 	if a == nil {
 		return Entry{}, false
 	}
-	return firstOverlap(a.protected, p)
+	return firstOverlap(a.protected, a.protectedRanges, p)
 }
 
-// MatchOperator returns the first allowlist.cidrs or allowlist.files entry
-// that overlaps p.
+// MatchOperator returns the first entry of allowlist.cidrs, files, hosts or
+// sets, in this order, that overlaps p.
 func (a *Allowlist) MatchOperator(p netip.Prefix) (Entry, bool) {
 	if a == nil {
 		return Entry{}, false
 	}
-	return firstOverlap(a.operator, p)
+	return firstOverlap(a.operator, a.operatorRanges, p)
 }
 
 // Match returns the first entry that overlaps p, protected entries first.
@@ -196,13 +217,20 @@ func (a *Allowlist) Match(p netip.Prefix) (Entry, bool) {
 // firstOverlap returns the first entry overlapping p: an address inside the
 // entry, a range inside it or a range containing it. Blocking a range that
 // contains an allow-listed address would block that address too.
-func firstOverlap(entries []Entry, p netip.Prefix) (Entry, bool) {
-	for _, e := range entries {
-		if e.Prefix.Overlaps(p) {
-			return e, true
-		}
+func firstOverlap(entries []Entry, ranges Ranges, p netip.Prefix) (Entry, bool) {
+	if i := ranges.First(p); i >= 0 {
+		return entries[i], true
 	}
 	return Entry{}, false
+}
+
+// index indexes the ranges of entries.
+func index(entries []Entry) Ranges {
+	prefixes := make([]netip.Prefix, len(entries))
+	for i, e := range entries {
+		prefixes[i] = e.Prefix
+	}
+	return NewRanges(prefixes)
 }
 
 // describe says what an entry is, for explanations.
@@ -219,6 +247,10 @@ func (e Entry) describe() string {
 		what = "allowlist.cidrs entry"
 	case SourceFile:
 		what = "allow-list file entry"
+	case SourceHost:
+		what = "allow-listed host address"
+	case SourceSet:
+		return fmt.Sprintf("provider set %q entry %s (%s)", e.Set.Name, e.Prefix, e.Set.describe())
 	default:
 		what = string(e.Source) + " entry"
 	}

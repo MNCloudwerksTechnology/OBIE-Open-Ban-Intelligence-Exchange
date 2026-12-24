@@ -32,6 +32,10 @@ node:
   # Longest time a graceful shutdown (SIGTERM/SIGINT) may take before obied
   # gives up waiting for its subsystems and exits non-zero (> 0).
   shutdown_timeout: 10s
+  # Memory the node stays within, e.g. 290MiB (at least 210MiB); none for no
+  # limit. Set store.max_indicators to match: on a server with little memory
+  # `obied setup` proposes both, and `obied self-check` checks them.
+  memory_limit: none
 
 admin:
   # Unix socket of the local admin API used by obiectl. Its directory must
@@ -182,6 +186,17 @@ allowlist:
   # They are re-read on SIGHUP; a missing file or an invalid line keeps
   # obied from starting, and a reload with one is rejected.
   files: []
+  # Host names whose current addresses are never blocked, e.g.
+  # [{name: Office, host: office.example.org}]. If a name does not resolve,
+  # its last known addresses stay protected.
+  hosts: []
+  # Absolute paths of provider sets, e.g. [/etc/obie/sets/example-cdn.yaml]:
+  # the networks of a provider with their source and date. The node never
+  # fetches them; a stale or unreadable set is warned about and stays
+  # protected (format: documentation/operations/configuration.md).
+  sets: []
+  # How often the hosts are resolved and the sets read again (>= 30s).
+  refresh_interval: 5m
 
 enforce:
   # Only used in node.mode enforce. dryrun: keep the blocks in memory and

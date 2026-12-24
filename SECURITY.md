@@ -188,8 +188,11 @@ loopback, private (RFC 1918), CGNAT, link-local, ULA, multicast,
 unspecified and documentation ranges, every address of the node's network
 interfaces and those it listens on, and the addresses named for its
 bootstrap peers and roster peers. The operator adds
-`allowlist.cidrs` and `allowlist.files`; `obiectl allow` exempts any
-address at once. Nodes start in observe mode, and with the default
+`allowlist.cidrs`, `allowlist.files`, host names whose addresses change
+(`allowlist.hosts`) and the networks of providers (`allowlist.sets`);
+`obiectl allow` exempts any address at once. A host name that stops resolving
+and a provider list that is stale, damaged or missing keep protecting what
+was last known, with a warning. Nodes start in observe mode, and with the default
 threshold and quorum no single remote peer can block anything. `obied teardown-firewall` or `nft delete table inet
 obie` removes every block, since OBIE only ever touches its own table
 ([locked out](documentation/operations/troubleshooting.md#locked-out)).
@@ -200,9 +203,11 @@ public address behind NAT is not detected as the node's own. A bootstrap
 peer given by DNS name is only protected under the addresses it resolved
 to at the last start or reload, and any peer only under the addresses you
 named: its others, such as an IPv6 address, belong into the allow-list. An
-address the server gets later is protected after a reload. Shared addresses (NAT gateways, proxies,
+address the server gets later is protected after a reload. Whoever controls
+the DNS of a name in `allowlist.hosts`, or writes a file in
+`allowlist.sets`, decides which addresses the node does not block. Shared addresses (NAT gateways, proxies,
 cloud egress) are blocked for everyone behind them. The node refuses to
-report any address on its allow-list, as of the last start or reload, but
+report any address on its allow-list, as currently known, but
 an address it does not know to be yours can still be reported to your
 peers, and blocked on theirs.
 

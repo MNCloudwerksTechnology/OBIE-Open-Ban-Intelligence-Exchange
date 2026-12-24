@@ -528,9 +528,15 @@ by where it comes from, in the order they take precedence:
 - **Configured networks**: the entries of `allowlist.cidrs`.
 - **One group per allow-list file** in `allowlist.files`, each entry with
   its line number.
+- **Host names**: the current addresses of `allowlist.hosts`, and for each
+  name when it last resolved, or a warning that it does not.
+- **One group per [provider set](configuration.md#provider-sets)** in
+  `allowlist.sets`, with the provider's name, the source of the list and its
+  age. A warning says that a set is stale or cannot be read; its networks
+  stay protected.
 
 The first three groups are marked *Protected*: not even an always-block
-override blocks them. Your own entries (`allowlist.cidrs` and the files)
+override blocks them. Your own entries (all other groups)
 are overruled by an always-block override. A group lists up to 1,000
 entries; the lookup finds every one.
 
@@ -562,7 +568,7 @@ your overrides:
 | Answer | Rule |
 |--------|------|
 | *Yes: … is protected by …* | A built-in range, this node's address or a bootstrap peer's address covers it. It is never blocked, not even by an always-block override. |
-| *Yes: the allow-list entry … covers …* | An entry of `allowlist.cidrs` or an allow-list file covers it. Only an always-block override on it, or on a network around it, would overrule the entry. |
+| *Yes: the allow-list entry … covers …* | An entry of `allowlist.cidrs`, an allow-list file, a host name or a provider set covers it; for a set the answer names its source and age. Only an always-block override on it, or on a network around it, would overrule the entry. |
 | *Yes, by your always-allow override on …* | Your always-allow override covers it, until it ends. |
 | *No: your always-block override … blocks …* | Your always-block override on it, or on a network around it, which also overrules your own allow-list entries that cover it. |
 | *No: no allow-list entry or override covers …* | Nothing protects it; the verdicts decide whether it is blocked. |

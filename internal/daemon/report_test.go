@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +19,8 @@ import (
 
 // TestReportsFollowTheAllowlist runs a node and reports addresses the
 // decision side allows: its own, a bootstrap peer's and, after a reload,
-// new entries of allowlist.cidrs and allowlist.files. None is reported; an
+// new entries of allowlist.cidrs and allowlist.files, and a host name's
+// address, which changes while the node runs. None is reported; an
 // entry a reload removes can be reported again.
 func TestReportsFollowTheAllowlist(t *testing.T) {
 	// Unix socket paths are limited to about 100 bytes; t.TempDir can exceed that.
@@ -41,11 +43,21 @@ func TestReportsFollowTheAllowlist(t *testing.T) {
 		cfg.Mesh.Bootstrap = []string{"/dns4/peer.invalid/tcp/4001/p2p/" + self}
 		cfg.Allowlist.CIDRs = cidrs
 		cfg.Allowlist.Files = []string{allowFile}
+		cfg.Allowlist.Hosts = []config.AllowHost{{Name: "Office", Host: "office.invalid"}}
 		return &cfg
 	}
+	officeAddr := atomic.Pointer[netip.Addr]{}
+	office := func(s string) {
+		a := netip.MustParseAddr(s)
+		officeAddr.Store(&a)
+	}
+	office("203.0.113.70")
 	env := sovereignty.Env{
 		InterfaceAddrs: func() ([]netip.Addr, error) { return []netip.Addr{netip.MustParseAddr("203.0.113.5")}, nil },
-		LookupIP: func(context.Context, string, string) ([]netip.Addr, error) {
+		LookupIP: func(_ context.Context, _, host string) ([]netip.Addr, error) {
+			if host == "office.invalid" {
+				return []netip.Addr{*officeAddr.Load()}, nil
+			}
 			return []netip.Addr{netip.MustParseAddr("203.0.113.6")}, nil
 		},
 	}
@@ -60,7 +72,7 @@ func TestReportsFollowTheAllowlist(t *testing.T) {
 		cfg := newConfig("198.51.100.0/28")
 		done <- Run(ctx, cfg, logging.New(logs, slog.LevelInfo), Options{Env: env, Reload: reload,
 			LoadConfig: func() (*config.File, error) { return &config.File{Config: next}, nil },
-			Testing: Testing{AllowDocumentationRanges: true, MetricsListen: "127.0.0.1:0",
+			Testing: Testing{AllowDocumentationRanges: true, AllowlistRefresh: 20 * time.Millisecond, MetricsListen: "127.0.0.1:0",
 				Started: func(Endpoints) { close(started) }}})
 	}()
 	select {
@@ -94,8 +106,20 @@ func TestReportsFollowTheAllowlist(t *testing.T) {
 		"203.0.113.5":  "overlaps this node's own address 203.0.113.5",
 		"203.0.113.6":  "overlaps the bootstrap peer address 203.0.113.6",
 		"198.51.100.1": "overlaps the allow-listed network 198.51.100.0/28",
+		"203.0.113.70": "overlaps the allow-listed network 203.0.113.70/32 (Office, office.invalid)",
 		"192.0.2.10":   "",
 		"192.0.2.129":  "",
+	})
+
+	// The office gets another address: without a reload it is not reported.
+	office("203.0.113.71")
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(logs.String(), "allow-list refreshed"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the allow-list was not refreshed:\n%s", logs.String())
+		}
+	}
+	check("after an address change", map[string]string{
+		"203.0.113.71": "overlaps the allow-listed network 203.0.113.71/32 (Office, office.invalid)",
 	})
 
 	if err := os.WriteFile(allowFile, []byte("192.0.2.128/25\n"), 0o600); err != nil {

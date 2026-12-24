@@ -62,7 +62,7 @@ func (r *consoleRules) Overrides(expired bool) ([]console.Override, error) {
 			continue
 		}
 		if ruling := sovereignty.Judge(o.Indicator, allow, overrides, now); ruling.Rule != sovereignty.RuleForceBlock {
-			beaten := consoleRuling(&ruling)
+			beaten := consoleRuling(&ruling, now)
 			out[i].Overruled = &beaten
 		}
 	}
@@ -81,6 +81,12 @@ func (r *consoleRules) Allowlist() console.Allowlist {
 	}
 	for _, f := range allow.Files() {
 		out.Files = append(out.Files, allowFile(f, r.checkFile(f.Path)))
+	}
+	for _, h := range allow.Hosts() {
+		out.Hosts = append(out.Hosts, console.AllowHost{Name: h.Name, Host: h.Host, Addrs: len(h.Addrs), ResolvedAt: h.ResolvedAt, Err: errText(h.Err)})
+	}
+	for _, s := range allow.Sets() {
+		out.Sets = append(out.Sets, console.AllowSet{Path: s.Path, ProviderSet: consoleSet(s.SetInfo, r.now()), Entries: s.Entries, Err: errText(s.Err)})
 	}
 	for _, w := range allow.Warnings() {
 		out.Warnings = append(out.Warnings, console.AllowWarning{Source: string(w.Source), Subject: w.Subject, Err: w.Err.Error()})
@@ -120,7 +126,7 @@ func (r *consoleRules) Protection(p netip.Prefix) (console.Protection, error) {
 		}
 	}
 	_, err = indicatorOfRange(p)
-	pr := console.Protection{Range: p.Masked(), Ruling: consoleRuling(&ruling), Decidable: err == nil}
+	pr := console.Protection{Range: p.Masked(), Ruling: consoleRuling(&ruling, now), Decidable: err == nil}
 	for _, e := range allow.Overlapping(p) {
 		pr.Overlapping = append(pr.Overlapping, consoleAllowEntry(e))
 	}
@@ -219,9 +225,25 @@ func consoleOverride(o *store.Override) console.Override {
 	return console.Override{Range: p, Action: string(o.Action), Note: o.Note, CreatedAt: o.CreatedAt, ExpiresAt: o.ExpiresAt}
 }
 
+// consoleSet converts a provider set for the console, as it stands at now.
+func consoleSet(s sovereignty.SetInfo, now time.Time) console.ProviderSet {
+	if s.Name == "" {
+		return console.ProviderSet{}
+	}
+	return console.ProviderSet{Name: s.Name, Source: s.Source, UpdatedAt: s.UpdatedAt, Age: now.Sub(s.UpdatedAt), MaxAge: s.MaxAge, Stale: s.Stale(now)}
+}
+
+// errText returns the message of err; empty for nil.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 // consoleAllowEntry converts an allow-list entry for the console.
 func consoleAllowEntry(e sovereignty.Entry) console.AllowEntry {
-	return console.AllowEntry{Range: e.Prefix, Source: string(e.Source), Label: e.Label}
+	return console.AllowEntry{Range: e.Prefix, Source: string(e.Source), Label: e.Label, Set: e.Set.Name, SetSource: e.Set.Source}
 }
 
 // rangeIndicator returns the indicator naming the range p as the engine

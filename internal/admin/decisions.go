@@ -106,18 +106,31 @@ type SovereigntyResponse struct {
 	// Rule is "force_allow", "allowlist" or "force_block".
 	Rule string `json:"rule,omitempty"`
 	// Source is where the rule comes from: "builtin", "self", "bootstrap",
-	// "config", "file" or "override".
+	// "config", "file", "host", "set" or "override".
 	Source string `json:"source,omitempty"`
 	// Match is the allow-listed range or the override's indicator key.
 	Match string `json:"match,omitempty"`
 	// Label describes an allow-list entry, e.g. "loopback" or a file:line.
 	Label string `json:"label,omitempty"`
+	// ProviderSet is the provider set of an entry of source "set".
+	ProviderSet *ProviderSetResponse `json:"provider_set,omitempty"`
 	// OverrideNote is the operator's note on the override.
 	OverrideNote string `json:"override_note,omitempty"`
 	// ExpiresAt is when the override ends; omitted if it does not.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// Note explains the effect in one line.
 	Note string `json:"note"`
+}
+
+// ProviderSetResponse describes a provider set of the allow-list.
+type ProviderSetResponse struct {
+	Name string `json:"name"`
+	// Source is where the list was taken from.
+	Source string `json:"source"`
+	// UpdatedAt is when the list was current; Stale is set if that is
+	// longer ago than the set allows.
+	UpdatedAt time.Time `json:"updated_at"`
+	Stale     bool      `json:"stale"`
 }
 
 // DecisionsResponse is the JSON body of GET /v1/decisions.

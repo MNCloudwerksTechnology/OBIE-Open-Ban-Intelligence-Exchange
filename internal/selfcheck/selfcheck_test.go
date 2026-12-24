@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 )
@@ -375,4 +376,64 @@ func TestCheckAdmin(t *testing.T) {
 
 	h.env.LookupGroup = func(name string) (*user.Group, error) { return nil, errors.New("unknown group") }
 	assertCheck(t, h.run(t, "admin"), Problem, "the group obie-test (admin.socket_group) does not exist", "sudo groupadd --system obie-test")
+}
+
+// TestCheckConfigMemory: limits that do not fit the server are a warning
+// that names fitting ones, and limits that do are not mentioned.
+func TestCheckConfigMemory(t *testing.T) {
+	const small = "limits do not fit this server: with store.max_indicators 1000000 the node can use up to"
+	next := "set node.memory_limit: 290MiB, store.max_indicators: 26000 and enforce.max_entries: 26000, then restart"
+	for _, tt := range []struct {
+		name, node, extra string
+		total             config.Size
+		err               error
+		want              string
+	}{
+		{name: "defaults on 1 GB", total: 967 * config.MiB, want: small},
+		{name: "the proposal on 1 GB", total: 967 * config.MiB, node: "  memory_limit: 290MiB\n",
+			extra: "store: {max_indicators: 26000}\nenforce: {max_entries: 26000}\n"},
+		{name: "too many verdicts for the limit", total: 967 * config.MiB, node: "  memory_limit: 290MiB\n",
+			want: "node.memory_limit 290MiB is too little for store.max_indicators 1000000"},
+		{name: "a large server", total: 16 << 30},
+		{name: "unknown memory", err: errors.New("no /proc")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHost(t, "")
+			h.writeConfigWith(t, tt.node, tt.extra)
+			h.env.Memory = func() (config.Size, error) { return tt.total, tt.err }
+			if tt.want == "" {
+				assertCheck(t, h.run(t, "config"), OK, "is valid")
+				return
+			}
+			assertCheck(t, h.run(t, "config"), Warning, tt.want, next)
+		})
+	}
+	h := newTestHost(t, "")
+	h.env.Memory = func() (config.Size, error) { return 400 * config.MiB, nil }
+	assertCheck(t, h.run(t, "config"), Warning, small, "more memory would be better: a node needs at least 226MiB")
+}
+
+// TestCheckConfigNamedAllowlist: host names and provider sets that cannot
+// be used now, or are out of date, are warnings.
+func TestCheckConfigNamedAllowlist(t *testing.T) {
+	h := newTestHost(t, "")
+	set := filepath.Join(h.dir, "cdn.yaml")
+	extra := "allowlist:\n  hosts: [{name: Office, host: office.example.org}]\n  sets: [" + set + "]\n"
+	h.writeConfig(t, extra)
+	write := func(updated string) {
+		if err := os.WriteFile(set, []byte("name: CDN\nsource: https://cdn.example/ips\nupdated: "+updated+"\ncidrs: [192.0.2.0/24]\n...\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("2026-09-20")
+	assertCheck(t, h.run(t, "config"), OK, "is valid")
+	write("2026-08-01")
+	assertCheck(t, h.run(t, "config"), Warning, "(CDN) was updated 2026-08-01, longer ago than its max_age of 30d", "compare it with its source, https://cdn.example/ips")
+	if err := os.Remove(set); err != nil {
+		t.Fatal(err)
+	}
+	assertCheck(t, h.run(t, "config"), Warning, "cdn.yaml cannot be used", "put a complete file in its place")
+	write("2026-09-20")
+	h.env.Allowlist.LookupIP = func(context.Context, string, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }
+	assertCheck(t, h.run(t, "config"), Warning, "Office (office.example.org) does not resolve: no such host", "getent hosts office.example.org")
 }

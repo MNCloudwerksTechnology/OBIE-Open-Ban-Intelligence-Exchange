@@ -58,6 +58,8 @@ func TestUnitSandbox(t *testing.T) {
 		"ProtectSystem":           "strict",
 		"ProtectHome":             "yes",
 		"PrivateTmp":              "yes",
+		"OOMScoreAdjust":          "500",
+		"MemoryMax":               "80%",
 		"ProtectKernelTunables":   "yes",
 		"ProtectKernelModules":    "yes",
 		"ProtectKernelLogs":       "yes",

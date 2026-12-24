@@ -239,6 +239,36 @@ func TestRestoreAppliesStoredBlocks(t *testing.T) {
 	f.stored(t, func(*store.DB) {})
 }
 
+// TestRestoreKeepsNamedAllowlist: the hosts and provider sets of the
+// allow-list count at boot as the node last knew them, although no name
+// resolves yet and the set has been damaged since.
+func TestRestoreKeepsNamedAllowlist(t *testing.T) {
+	f := newRestoreFixture(t)
+	set := filepath.Join(t.TempDir(), "cdn.yaml")
+	if err := os.WriteFile(set, []byte("name: CDN\nsource: x\nupdated: 2026-12-24\ncidrs: [185.0.7.0/24]\n...\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.cfg.Allowlist.Sets = []string{set}
+	f.cfg.Allowlist.Hosts = []config.AllowHost{{Name: "Office", Host: "office.example.org"}}
+	f.report(t, "185.0.9.9", "185.0.7.7", "185.0.8.8")
+
+	// The node ran and found both.
+	named := sovereignty.NewNamed(f.cfg.Node.StateDir, slog.New(slog.DiscardHandler))
+	env := sovereignty.Env{Named: named, InterfaceAddrs: func() ([]netip.Addr, error) { return nil, nil },
+		LookupIP: func(context.Context, string, string) ([]netip.Addr, error) { return addrs("185.0.8.8"), nil }}
+	if _, err := sovereignty.Build(context.Background(), &f.cfg, env, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	named.Save(f.cfg.Allowlist)
+	if err := os.WriteFile(set, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.restored(t)
+	if want := []string{"185.0.9.9/32"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("restored %v, %v; want %v", got, err, want)
+	}
+}
+
 // TestRestoreNeedsEveryProtectedAddress: without knowing an address it must
 // not block, it blocks nothing.
 func TestRestoreNeedsEveryProtectedAddress(t *testing.T) {
@@ -248,6 +278,12 @@ func TestRestoreNeedsEveryProtectedAddress(t *testing.T) {
 		},
 		"a peer added since": func(f *restoreFixture) {
 			f.cfg.Mesh.Bootstrap = append(f.cfg.Mesh.Bootstrap, "/dns/new.example.org/tcp/4001/p2p/"+restoreFriend)
+		},
+		"an allow-listed host added since": func(f *restoreFixture) {
+			f.cfg.Allowlist.Hosts = []config.AllowHost{{Name: "Office", Host: "office.example.org"}}
+		},
+		"a provider set never read": func(f *restoreFixture) {
+			f.cfg.Allowlist.Sets = []string{"/nonexistent/cdn.yaml"}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
