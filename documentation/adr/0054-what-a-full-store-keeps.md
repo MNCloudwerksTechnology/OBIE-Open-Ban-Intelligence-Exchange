@@ -1,4 +1,4 @@
-# ADR 0052: What a full store keeps
+# ADR 0054: What a full store keeps
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

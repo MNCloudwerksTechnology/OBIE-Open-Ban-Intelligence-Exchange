@@ -47,7 +47,7 @@ largest process, usually the database.
   the unit; the self-check warns where the limits do not fit.
 - At the limit, new verdicts evict those that expire first, also of trusted
   peers. A small server therefore sees the most recent part of a very large
-  federation. *Changed by [ADR 0052](0052-what-a-full-store-keeps.md): it
+  federation. *Changed by [ADR 0054](0054-what-a-full-store-keeps.md): it
   keeps the addresses that enough trusted publishers agree on.*
 - Below about 750 MiB of memory 30 % is less than a node needs. The setup
   then proposes the least it can work with, 226 MiB and 5,000 verdicts.

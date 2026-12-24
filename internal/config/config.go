@@ -151,7 +151,7 @@ type Store struct {
 	// MaxIndicators caps the verdicts held: one per publisher and
 	// indicator. Beyond it a new one replaces one that matters less, or
 	// is refused; this node's own never are, so only they can exceed it
-	// (ADR 0052).
+	// (ADR 0054).
 	MaxIndicators int `yaml:"max_indicators"`
 	// EndedRetention is how long a revoked or expired verdict is kept
 	// after its expiry, so that the blocks it caused can be traced back

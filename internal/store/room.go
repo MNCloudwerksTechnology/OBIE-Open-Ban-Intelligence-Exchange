@@ -10,7 +10,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
 
-// This file decides which verdict makes room in a full store (ADR 0052).
+// This file decides which verdict makes room in a full store (ADR 0054).
 // Which one that is depends on what the verdicts of an indicator amount to
 // together, so the store keeps an index of all of them in memory: a scan of
 // the database for every Put would take too long.

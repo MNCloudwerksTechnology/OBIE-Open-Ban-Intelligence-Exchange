@@ -18,7 +18,7 @@ const maxEvictionsPerPut = 2
 
 // makeRoom reports whether the new record rec fits into the store. Below
 // MaxIndicators records it does. At the cap, a record that is worth less
-// makes room (room.victim, ADR 0052); if there is none, rec is refused.
+// makes room (room.victim, ADR 0054); if there is none, rec is refused.
 // This node's own verdicts never make room, and are stored even if nothing
 // can (ADR 0017).
 func (s *DB) makeRoom(txn *badger.Txn, rec *record, now time.Time, out *outcome) (bool, error) {

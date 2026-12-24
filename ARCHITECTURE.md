@@ -536,7 +536,7 @@ Only the packages that exist today are listed in detail; the remaining
   GossipSub RPCs (64 KiB), events per publisher and per peer (token
   buckets), stored verdicts (`store.max_indicators`; one that matters less
   makes room, never this node's own or, for a new one, a block in place:
-  ADR 0052), admin request bodies (413) and
+  ADR 0054), admin request bodies (413) and
   HTTP headers, and the time of every HTTP request (ADR 0017).
   `internal/memory` relates `store.max_indicators` and `node.memory_limit`
   to the server's memory for the setup and the self-check (ADR 0047).

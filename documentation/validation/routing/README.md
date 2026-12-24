@@ -108,7 +108,7 @@ of the mesh slots.
   8 % of all pairs. *Changed since:* with the publishers the operator
   trusts known to the store, which this scenario leaves out, junk no longer
   replaces their verdicts
-  ([ADR 0052](../../adr/0052-what-a-full-store-keeps.md)).
+  ([ADR 0054](../../adr/0054-what-a-full-store-keeps.md)).
 - **Junk at the per-peer rate through one hub** (C-junk) lowers delivery
   from 0.84 to 0.62 while it lasts. The hub relays the junk to its
   leaves, whose per-peer bucket for the hub then also drops honest
