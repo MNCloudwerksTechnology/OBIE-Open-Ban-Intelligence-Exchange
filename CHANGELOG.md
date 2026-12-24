@@ -173,6 +173,11 @@ All notable changes to OBIE are recorded in this file. The format follows
   while the block of an address in it was in its last five seconds, the address
   could reach the server for up to about six seconds. The console no longer
   shows *Waiting* for such blocks: none waits any more.
+- **No audit record is lost when an erasure meets a log rotation.** If
+  `obiectl erase`, or `node.retention`, rewrote a file that logrotate had just
+  moved, the records written until the node opened the new log were gone, and
+  not counted. The same could happen when the node was reloaded during an
+  erasure. If the disk has no room for an erasure, the message now says so.
 - **A node with many own reports takes new ones faster.** With 50,000 reports
   it took about half as many a second as with none; the work per report no
   longer grows as much with their number

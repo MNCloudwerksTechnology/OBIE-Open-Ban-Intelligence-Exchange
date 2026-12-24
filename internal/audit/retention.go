@@ -44,6 +44,9 @@ const (
 	// is copied while they wait.
 	fewBytes = 64 << 10
 	maxSteps = 8
+	// maxTries is how often an erasure goes through the files moved away if
+	// logrotate moves them on meanwhile.
+	maxTries = 5
 )
 
 // file returns the file in use: the path of the log, or what that links to, so that
@@ -130,7 +133,7 @@ func (l *Log) trim(path string, due, keep time.Time) error {
 		// Compressed in a way the node cannot read, or no audit records: the
 		// time of its last change stands for all of it.
 		info, err := os.Lstat(path)
-		if err != nil || !info.ModTime().Before(due) {
+		if err != nil || !info.ModTime().Before(due) || l.writesTo(info) {
 			return ignoreMissing(err)
 		}
 		return ignoreMissing(os.Remove(path))
@@ -139,12 +142,15 @@ func (l *Log) trim(path string, due, keep time.Time) error {
 		return nil
 	}
 	keeping := false
-	_, err = l.rewrite(path, func(line []byte) bool {
+	_, err = l.rewriteMoved(path, func(line []byte) bool {
 		if e, ok := parseEntry(line); ok {
 			keeping = !e.Time().Before(keep)
 		}
 		return keeping // a line that is no record goes with the one before
-	}, nil)
+	})
+	if errors.Is(err, errMoved) {
+		return nil // the next check finds it where it is now
+	}
 	return err
 }
 
@@ -164,19 +170,24 @@ func (l *Log) firstRecord(path string) (first time.Time, ok bool, err error) {
 	return first, ok, ignoreMissing(err)
 }
 
+// writesTo reports whether info is of the file records are written to, which
+// logrotate may have moved already.
+func (l *Log) writesTo(info fs.FileInfo) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return false
+	}
+	mine, err := l.f.Stat()
+	return err == nil && os.SameFile(info, mine)
+}
+
 // rotate moves the file in use away and starts a new one. Callers hold
 // filesMu.
 func (l *Log) rotate(now time.Time) error {
 	path := l.file()
-	l.mu.Lock()
 	info, err := os.Stat(path)
-	open := l.f != nil
-	if open && err == nil {
-		mine, statErr := l.f.Stat()
-		open = statErr == nil && os.SameFile(info, mine)
-	}
-	l.mu.Unlock()
-	if err != nil || !open || !info.Mode().IsRegular() {
+	if err != nil || !l.writesTo(info) || !info.Mode().IsRegular() {
 		return ignoreMissing(err) // logrotate moved it, and will say so
 	}
 	name := path + "." + now.UTC().Format(rotatedFormat)
@@ -295,9 +306,13 @@ func sizeOf(f *os.File) (int64, error) {
 // only about what the file had at the start: the time it takes does not depend
 // on how fast others append to it. What they do follows as it is.
 //
-// A file in use needs hold, which must keep them from it from then on and may
-// fail. By then nearly all of it is on the disk. A nil hold is not called.
-func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *os.File) error) (removed int, err error) {
+// hold is called once nearly all of the new file is on the disk. If the node
+// writes to the old one, hold says so and keeps mu; records then go to the new
+// one. It may fail. It is not called for a compressed file.
+//
+// The new file only takes the place of the one it was made of: if logrotate
+// moved that one away or emptied it meanwhile, rewrite fails with errMoved.
+func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *os.File) (inUse bool, err error)) (removed int, err error) {
 	src, err := os.Open(path) // #nosec G304 -- the audit log and its siblings.
 	if err != nil {
 		return 0, ignoreMissing(err)
@@ -307,6 +322,7 @@ func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *o
 	if err != nil {
 		return 0, err
 	}
+	defer func() { err = spaceError(path, info.Size(), err) }()
 	at, err := l.size(src)
 	if err != nil {
 		return 0, err
@@ -380,16 +396,17 @@ func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *o
 		if end, err = l.size(src); err != nil {
 			break
 		}
-		if n, err = follow(end); err != nil || hold == nil {
-			break // nobody writes to a file that was moved away
+		if n, err = follow(end); err != nil {
+			break
 		}
 		if err = errors.Join(buf.Flush(), out.Sync()); !another(n, last) {
 			break
 		}
 		last = n
 	}
-	if err == nil && hold != nil {
-		if err = hold(src); err == nil {
+	inUse := false
+	if err == nil && gz == nil {
+		if inUse, err = hold(src); err == nil {
 			var end int64
 			if end, err = sizeOf(src); err == nil {
 				_, err = follow(end)
@@ -408,13 +425,66 @@ func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *o
 	if err := out.Close(); err != nil {
 		return 0, err
 	}
-	if kept == 0 {
+	var newLog *os.File // what records are written to from now on
+	var readErr error
+	if inUse {
+		// Before the old file is gone: if this fails, nothing has changed.
+		if newLog, readErr, err = l.open(tmp); err != nil {
+			return 0, err
+		}
+		defer func() {
+			if err != nil {
+				_ = newLog.Close()
+			}
+		}()
+	}
+	if at, statErr := os.Stat(path); statErr != nil || !os.SameFile(at, info) {
+		return 0, errMoved
+	}
+	if kept == 0 && !inUse {
 		return removed, errors.Join(os.Remove(tmp), os.Remove(path))
 	}
 	if err := errors.Join(os.Chtimes(tmp, time.Time{}, info.ModTime()), os.Rename(tmp, path)); err != nil {
 		return 0, err
 	}
+	if inUse {
+		_ = l.f.Close() // nothing of it is needed any more
+		l.use(newLog, readErr)
+	}
 	return removed, nil
+}
+
+// SpaceError says why a file of the audit log could not be rewritten: its file
+// system has no room for a second copy, or is read-only.
+type SpaceError struct {
+	Path string
+	// Need is the size of the file.
+	Need int64
+	Err  error
+}
+
+// Error names the condition and, after "; ", what to do about it.
+func (e *SpaceError) Error() string {
+	dir := filepath.Dir(e.Path)
+	if errors.Is(e.Err, syscall.EROFS) {
+		return fmt.Sprintf("the file system of %s is read-only; look for disk errors (sudo dmesg) and make it writable again", e.Path)
+	}
+	return fmt.Sprintf("the disk is full: a second copy of %s needs up to %.1f MiB; free up disk space (sudo df -h %s shows how much there is)",
+		e.Path, float64(e.Need)/(1<<20), dir)
+}
+
+// Unwrap returns the error of the operating system.
+func (e *SpaceError) Unwrap() error { return e.Err }
+
+// spaceError makes err, from rewriting the file of size bytes at path, a
+// *SpaceError if it is one.
+func spaceError(path string, size int64, err error) error {
+	for _, no := range []error{syscall.ENOSPC, syscall.EDQUOT, syscall.EROFS} {
+		if errors.Is(err, no) {
+			return &SpaceError{Path: path, Need: size, Err: err}
+		}
+	}
+	return err
 }
 
 // another reports whether a rewrite takes another step after one that copied n
@@ -493,25 +563,41 @@ func (l *Log) Erase(p netip.Prefix) (Erased, error) {
 		}
 		out.Records += n
 	}
+	unread := out.Unread
+	for try := 1; ; try++ {
+		out.Unread = slices.Clone(unread)
+		n, unreadable, err := l.eraseMoved(about)
+		out.Records += n
+		out.Unread = append(out.Unread, unreadable...)
+		// logrotate moves all files on within moments.
+		if !errors.Is(err, errMoved) || try == maxTries {
+			return out, err
+		}
+	}
+}
+
+// eraseMoved removes the matching lines from the files moved away. It returns
+// how many, and the files it could not search.
+func (l *Log) eraseMoved(match func(line []byte) bool) (removed int, unread []string, err error) {
 	files, err := l.rotated()
 	if err != nil {
-		return out, err
+		return 0, nil, err
 	}
 	var errs []error
 	for _, f := range files {
 		if !readable(f) {
-			out.Unread = append(out.Unread, f+": compressed in a way the node cannot read")
+			unread = append(unread, f+": compressed in a way the node cannot read")
 			continue
 		}
-		found, err := contains(f, about)
+		found, err := contains(f, match)
 		if err == nil && found {
 			var n int
-			n, err = l.rewrite(f, func(line []byte) bool { return !about(line) }, nil)
-			out.Records += n
+			n, err = l.rewriteMoved(f, func(line []byte) bool { return !match(line) })
+			removed += n
 		}
 		errs = append(errs, err)
 	}
-	return out, errors.Join(errs...)
+	return removed, unread, errors.Join(errs...)
 }
 
 // errMoved: logrotate moved or emptied the file while it was rewritten.
@@ -522,40 +608,46 @@ var errMoved = errors.New("the audit log was moved meanwhile")
 // logrotate moves the file meanwhile, or copies and empties it, it is one of
 // the files moved away, and the new one is left alone. Callers hold filesMu.
 func (l *Log) rewriteCurrent(path string, keep func(line []byte) bool) (int, error) {
+	n, err := l.rewriteHeld(path, keep, func(inUse bool) error {
+		switch {
+		case inUse:
+			return nil
+		case l.f == nil:
+			return errors.New("the audit log is not open")
+		default:
+			return errMoved
+		}
+	})
+	if errors.Is(err, errMoved) {
+		return 0, nil
+	}
+	return n, err
+}
+
+// rewriteMoved rewrites a file moved away, at path, as rewrite does. The node
+// still writes to it if logrotate has moved it and the node was not told yet;
+// it goes on in the new file then, in the same place. Callers hold filesMu.
+func (l *Log) rewriteMoved(path string, keep func(line []byte) bool) (int, error) {
+	return l.rewriteHeld(path, keep, func(bool) error { return nil })
+}
+
+// rewriteHeld is rewrite with a hold that keeps mu until the file was replaced
+// if the node writes to it. check, called with mu held, may refuse to go on.
+func (l *Log) rewriteHeld(path string, keep func(line []byte) bool, check func(inUse bool) error) (int, error) {
 	held := false
 	defer func() {
 		if held {
 			l.mu.Unlock()
 		}
 	}()
-	n, err := l.rewrite(path, keep, func(src *os.File) error {
+	return l.rewrite(path, keep, func(src *os.File) (bool, error) {
 		l.mu.Lock()
-		held = true
-		if l.f == nil {
-			return errors.New("the audit log is not open")
+		held = sameFile(src, l.f)
+		if !held {
+			defer l.mu.Unlock()
 		}
-		at, err := os.Stat(path)
-		if err != nil {
-			return errors.Join(errMoved, err)
-		}
-		if info, err := src.Stat(); err != nil || !os.SameFile(at, info) || !sameFile(src, l.f) {
-			return errMoved
-		}
-		return nil
+		return held, check(held)
 	})
-	if errors.Is(err, errMoved) {
-		return 0, nil
-	}
-	if err != nil || !held {
-		return 0, err
-	}
-	f, readErr, err := l.open()
-	if err != nil {
-		return n, err // records go on to the file that was erased, and are lost
-	}
-	old := l.f
-	l.use(f, readErr)
-	return n, old.Close()
 }
 
 // contains reports whether a line of the file at path matches.

@@ -241,7 +241,7 @@ func (l *Log) Start(context.Context) error {
 		l.startRetention()
 		return nil
 	}
-	f, readErr, err := l.open()
+	f, readErr, err := l.open(l.path)
 	if err != nil {
 		return err
 	}
@@ -352,12 +352,15 @@ func (l *Log) Reopen() error {
 	if l == nil || l.path == "" {
 		return nil
 	}
-	f, readErr, err := l.open()
+	l.mu.Lock()
+	// With mu held: a rewrite could else replace the file just opened, and
+	// what is written to it would be lost.
+	f, readErr, err := l.open(l.path)
 	if err != nil {
+		l.mu.Unlock()
 		l.log.Error("reopening the audit log failed; writing on to the previous file", "path", l.path, "error", err)
 		return err
 	}
-	l.mu.Lock()
 	old := l.f
 	l.use(f, readErr)
 	l.mu.Unlock()
@@ -370,12 +373,12 @@ func (l *Log) Reopen() error {
 	return nil
 }
 
-// open opens the file for appending, and for reading back too if the
+// open opens the file at path for appending, and for reading back too if the
 // node may read it (ADR 0025); readErr says why it cannot, nil if it can.
-func (l *Log) open() (f *os.File, readErr error, err error) {
-	f, err = os.OpenFile(l.path, os.O_RDWR|os.O_APPEND|os.O_CREATE, fileMode) // #nosec G304 -- the operator chooses audit.path.
+func (l *Log) open(path string) (f *os.File, readErr error, err error) {
+	f, err = os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, fileMode) // #nosec G304 -- the operator chooses audit.path.
 	if errors.Is(err, fs.ErrPermission) {
-		f, err = os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, fileMode) // #nosec G304 -- as above.
+		f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, fileMode) // #nosec G304 -- as above.
 		readErr = ErrWriteOnly
 	}
 	if err != nil {
