@@ -7,9 +7,9 @@ to OBIE? Start with [What is OBIE?](introduction.md)
 ## Allow-list
 
 The list of addresses your node never blocks, whatever its peers report.
-It holds the [protected addresses](#protected-addresses) and every network
-you add yourself (`allowlist.cidrs`), such as your office, your VPN or
-your monitoring.
+It holds the [protected addresses](#protected-addresses) and every network,
+host name or provider's list of networks you add yourself (`allowlist.*`),
+such as your office, your VPN or your payment service.
 
 ## Bootstrap peer
 

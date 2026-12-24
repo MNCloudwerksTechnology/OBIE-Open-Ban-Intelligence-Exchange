@@ -308,11 +308,13 @@ Only the packages that exist today are listed in detail; the remaining
   built-in ranges (loopback, RFC 1918, CGNAT, link-local, ULA, multicast,
   unspecified, broadcast, IPv4-mapped, documentation), `allowlist.cidrs`,
   the IPs of `mesh.listen` (all interface addresses for an unspecified
-  one; a public IP behind NAT goes into `allowlist.cidrs`), the `mesh.bootstrap` peers' IPs (DNS names resolved) and
-  `allowlist.files` (one IP/CIDR per line) — and judges an indicator
+  one; a public IP behind NAT goes into `allowlist.cidrs`), the `mesh.bootstrap` peers' IPs (DNS names resolved),
+  `allowlist.files` (one IP/CIDR per line), the addresses of `allowlist.hosts` and the provider sets of
+  `allowlist.sets`, which the daemon resolves and reads again every `allowlist.refresh_interval` and
+  whose last known state it keeps in `<state_dir>/allowlist.json` (ADR 0042) — and judges an indicator
   against it and the stored overrides, first match wins: force-allow
   (overlapping) > built-in/own/bootstrap entry (overlapping) > force-block
-  (exact indicator) > `allowlist.cidrs`/files entry (overlapping) > the
+  (exact indicator) > `allowlist.cidrs`/files/hosts/sets entry (overlapping) > the
   trust-weighted decision. Allow-listed indicators get state `allowed`;
   a force-block needs no verdicts and lasts until its override ends,
   capped at `decision.max_ttl` and refreshed. `obiectl allow|block <ip|cidr>

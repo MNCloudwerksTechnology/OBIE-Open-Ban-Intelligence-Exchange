@@ -20,7 +20,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 )
 
-// ResolveTimeout bounds resolving the DNS names of the bootstrap peers.
+// ResolveTimeout bounds resolving a DNS name for the allow-list.
 const ResolveTimeout = 5 * time.Second
 
 // maxFileLine bounds a line of an allow-list file.
@@ -36,6 +36,10 @@ type Env struct {
 	// built-in entries, so that multi-node tests can block documentation
 	// addresses. Production nodes never set it.
 	OmitDocumentationRanges bool
+	// Named remembers the last known addresses of allowlist.hosts and
+	// allowlist.sets from one Build or Refresh to the next; nil remembers
+	// nothing.
+	Named *Named
 }
 
 func (e Env) withDefaults() Env {
@@ -44,6 +48,9 @@ func (e Env) withDefaults() Env {
 	}
 	if e.LookupIP == nil {
 		e.LookupIP = net.DefaultResolver.LookupNetIP
+	}
+	if e.Named == nil {
+		e.Named = NewNamed("", slog.New(slog.DiscardHandler))
 	}
 	return e
 }
@@ -68,8 +75,11 @@ func interfaceAddrs() ([]netip.Addr, error) {
 // allowlist.cidrs, the node's own addresses (from mesh.listen, with every
 // interface address for an unspecified listen address), the IPs of the
 // mesh.bootstrap peers — which include those
-// with an address in a roster file — and the entries of allowlist.files. A file that
-// cannot be read or holds an invalid line is an error. Interface addresses
+// with an address in a roster file — the entries of allowlist.files, and
+// those of allowlist.hosts and allowlist.sets. An allow-list file that
+// cannot be read or holds an invalid line is an error; a host name that does
+// not resolve and a provider set that cannot be used keep what env.Named
+// knows of them. Interface addresses
 // and bootstrap names that cannot be determined are logged, skipped and
 // kept as the allow-list's Warnings.
 func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (*Allowlist, error) {
@@ -96,8 +106,10 @@ func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (
 	}
 	self, selfWarnings := selfEntries(cfg.Mesh.Listen, env, log)
 	bootstrap, bootstrapWarnings := bootstrapEntries(ctx, cfg.Mesh.Bootstrap, env, log)
-	a := NewAllowlist(slices.Concat(entries, self, bootstrap)...)
-	a.files, a.warnings = files, slices.Concat(selfWarnings, bootstrapWarnings)
+	found := env.Named.load(ctx, cfg.Allowlist, env)
+	a := NewAllowlist(slices.Concat(entries, self, bootstrap, found.entries)...)
+	a.files, a.warnings = files, slices.Concat(selfWarnings, bootstrapWarnings, found.warnings)
+	a.hosts, a.sets = found.hosts, found.sets
 	return a, nil
 }
 
@@ -248,33 +260,46 @@ func selfEntries(listen []string, env Env, log *slog.Logger) ([]Entry, []Warning
 // maxLookups bounds the DNS names resolved at once.
 const maxLookups = 64
 
-// bootstrapEntries returns the IPs of the bootstrap peers, resolving DNS
-// names, and a warning for every name that did not resolve. The names are
-// resolved at the same time, so that many of them do not hold up a reload.
-func bootstrapEntries(ctx context.Context, bootstrap []string, env Env, log *slog.Logger) ([]Entry, []Warning) {
-	type lookup struct {
-		addrs []netip.Addr
-		err   error
-	}
-	lookups := map[[2]string]*lookup{}
+// lookupAnswer is what a name resolved to, or why it did not.
+type lookupAnswer struct {
+	addrs []netip.Addr
+	err   error
+}
+
+// lookupAll resolves names, each a lookup network and a host name, at the
+// same time, so that many of them do not hold up a reload.
+func lookupAll(ctx context.Context, env Env, names [][2]string) map[[2]string]*lookupAnswer {
+	answers := make(map[[2]string]*lookupAnswer, len(names))
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, maxLookups)
-	for _, s := range bootstrap {
-		network, host, ok := multiaddrDNS(s)
-		if !ok || lookups[[2]string{network, host}] != nil {
+	for _, name := range names {
+		if answers[name] != nil {
 			continue
 		}
-		l := &lookup{}
-		lookups[[2]string{network, host}] = l
+		l := &lookupAnswer{}
+		answers[name] = l
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			rctx, cancel := context.WithTimeout(ctx, ResolveTimeout)
 			defer cancel()
-			l.addrs, l.err = env.LookupIP(rctx, network, host)
+			l.addrs, l.err = env.LookupIP(rctx, name[0], name[1])
 		})
 	}
 	wg.Wait()
+	return answers
+}
+
+// bootstrapEntries returns the IPs of the bootstrap peers, resolving DNS
+// names, and a warning for every name that did not resolve.
+func bootstrapEntries(ctx context.Context, bootstrap []string, env Env, log *slog.Logger) ([]Entry, []Warning) {
+	var names [][2]string
+	for _, s := range bootstrap {
+		if network, host, ok := multiaddrDNS(s); ok {
+			names = append(names, [2]string{network, host})
+		}
+	}
+	lookups := lookupAll(ctx, env, names)
 
 	var out []Entry
 	var warnings []Warning

@@ -58,6 +58,14 @@ type allowGroup struct {
 	Empty string
 	// File is the state of an allow-list file; nil for other groups.
 	File *fileView
+	// Notes are the state of the host names or of the provider set.
+	Notes []groupNote
+}
+
+// groupNote is a remark on a group, a warning if Warning is set.
+type groupNote struct {
+	Warning bool
+	Text    string
 }
 
 // classRow is a class of built-in ranges.
@@ -158,6 +166,12 @@ func buildAllowlist(in allowlistInput) allowlistPage {
 	}
 	for i := range in.allow.Files {
 		p.Groups = append(p.Groups, fileGroup(&in.allow.Files[i], in.allow.Entries, i, stamp(in.allow.LoadedAt)))
+	}
+	if len(in.allow.Hosts) > 0 {
+		p.Groups = append(p.Groups, hostGroup(in.allow.Hosts, in.allow.Entries))
+	}
+	for i := range in.allow.Sets {
+		p.Groups = append(p.Groups, setGroup(&in.allow.Sets[i], in.allow.Entries, i))
 	}
 	return p
 }
@@ -274,9 +288,105 @@ func fileGroup(f *AllowFile, entries []AllowEntry, i int, loadedAt timestamp) al
 	return g
 }
 
+// hostGroup is the group of the allowlist.hosts: their addresses, and when
+// each name last resolved.
+func hostGroup(hosts []AllowHost, entries []AllowEntry) allowGroup {
+	g := allowGroup{ID: "hosts", Title: "Host names", Empty: "None: no host name has resolved yet.",
+		Text: "The current addresses of the host names in allowlist.hosts, resolved again every allowlist.refresh_interval."}
+	var mine []AllowEntry
+	for _, e := range entries {
+		if e.Source == "host" {
+			mine = append(mine, e)
+		}
+	}
+	g.Rows, g.More = allowRows(mine, "")
+	for _, h := range hosts {
+		n := groupNote{Text: fmt.Sprintf("%s (%s): %s, resolved at %s.", h.Name, h.Host, plural(h.Addrs, "address", "addresses"),
+			stamp(h.ResolvedAt).Text)}
+		switch {
+		case h.Err != "" && h.Addrs == 0:
+			n = groupNote{Warning: true, Text: fmt.Sprintf("%s (%s) has not resolved yet and is not protected: %s.", h.Name, h.Host, h.Err)}
+		case h.Err != "":
+			n = groupNote{Warning: true, Text: fmt.Sprintf("%s (%s) does not resolve now: %s. The %s known since %s stay protected.",
+				h.Name, h.Host, h.Err, plural(h.Addrs, "address", "addresses"), stamp(h.ResolvedAt).Text)}
+		}
+		g.Notes = append(g.Notes, n)
+	}
+	return g
+}
+
+// setGroup is the group of the i-th provider set s: its networks, its
+// source and its age.
+func setGroup(s *AllowSet, entries []AllowEntry, i int) allowGroup {
+	name := s.Name
+	if name == "" {
+		name = s.Path
+	}
+	g := allowGroup{ID: "set-" + strconv.Itoa(i+1), Title: "Provider set " + name, Empty: "None: the set could not be read yet.",
+		Text: "The networks of a provider, from the file " + s.Path + " of allowlist.sets, read again every allowlist.refresh_interval."}
+	var mine []AllowEntry
+	for _, e := range entries {
+		if e.Source == "set" && e.Set == s.Name && e.SetSource == s.Source {
+			mine = append(mine, e)
+		}
+	}
+	g.Rows, g.More = allowRows(mine, "")
+	if s.Err != "" {
+		text := "The file cannot be used now: " + s.Err + ". "
+		if s.Entries > 0 {
+			text += "The networks last read from it stay protected."
+		} else {
+			text += "It protects nothing until it can be read."
+		}
+		g.Notes = append(g.Notes, groupNote{Warning: true, Text: text})
+	}
+	if s.Entries > 0 {
+		g.Notes = append(g.Notes, groupNote{Warning: s.Stale, Text: plural(s.Entries, "network", "networks") + " " + setText(&s.ProviderSet) + "."})
+	}
+	return g
+}
+
+// setText says where the list of a provider set comes from and how old it
+// is.
+func setText(s *ProviderSet) string {
+	text := fmt.Sprintf("from %s, updated %s (%s)", s.Source, stamp(s.UpdatedAt).Text, ageText(s.Age))
+	if s.Stale && s.Age > 0 {
+		text += fmt.Sprintf("; older than its max_age of %s, still protected", daysText(s.MaxAge))
+	} else if s.Stale {
+		text += "; its date cannot be right, still protected"
+	}
+	return text
+}
+
+// daysText writes d in days if it is a whole number of them.
+func daysText(d time.Duration) string {
+	if d%(24*time.Hour) == 0 {
+		return plural(int(d/(24*time.Hour)), "day", "days")
+	}
+	return humanDuration(d)
+}
+
+// ageText says how long ago something was, in days.
+func ageText(age time.Duration) string {
+	switch days := int(age / (24 * time.Hour)); {
+	case days < 0:
+		return "in the future"
+	case days == 0:
+		return "less than a day ago"
+	default:
+		return plural(days, "day", "days") + " ago"
+	}
+}
+
 // warningText says which address the allow-list could not determine.
 func warningText(w AllowWarning) string {
-	if w.Source == "bootstrap" {
+	switch w.Source {
+	case "host":
+		return fmt.Sprintf("%s did not resolve: %s. It is not protected until it does; the node tries again by itself.", w.Subject, w.Err)
+	case "set":
+		return fmt.Sprintf("The provider set %s cannot be used: %s. It protects nothing until it can be read; the node tries again "+
+			"by itself.", w.Subject, w.Err)
+	case "bootstrap":
 		return fmt.Sprintf("The bootstrap peer %s did not resolve: %s. Its addresses are not protected until a reload "+
 			"resolves them.", w.Subject, w.Err)
 	}

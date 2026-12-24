@@ -46,10 +46,17 @@ const (
 )
 
 // waitForShutdown blocks until ctx is canceled, reloading the configuration
-// with rl whenever reload fires (the audit log is reopened first).
+// with rl whenever reload fires (the audit log is reopened first), and
+// refreshing the hosts and provider sets of the allow-list in between.
 func waitForShutdown(ctx context.Context, reload <-chan struct{}, rl *reloader) {
 	for {
+		var refresh <-chan time.Time
+		if wait, ok := rl.refreshAfter(); ok {
+			refresh = time.After(wait)
+		}
 		select {
+		case <-refresh:
+			rl.refreshAllowlist(ctx)
 		case <-ctx.Done():
 			return
 		case <-reload:
@@ -90,6 +97,9 @@ type Testing struct {
 	// ConsoleListen replaces console.listen, at start and on every reload,
 	// e.g. with "127.0.0.1:0".
 	ConsoleListen string
+	// AllowlistRefresh replaces allowlist.refresh_interval, whose least
+	// value is too long for a test.
+	AllowlistRefresh time.Duration
 	// Console, if set, is called with the node's web console before it
 	// starts, e.g. to read the address it listens on.
 	Console func(*console.Console)
@@ -150,6 +160,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	}
 	env := opts.Env
 	env.OmitDocumentationRanges = env.OmitDocumentationRanges || opts.Testing.AllowDocumentationRanges
+	env.Named = sovereignty.NewNamed(cfg.Node.StateDir, logs.Logger(sovereigntyComponent))
 	allow, err := sovereignty.Build(ctx, cfg, env, logs.Logger(sovereigntyComponent))
 	if err != nil {
 		return fmt.Errorf("allow-list: %w", err)
@@ -337,9 +348,10 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		opts.Testing.Started(Endpoints{Mesh: multiaddrStrings(m.ListenAddrs()), Metrics: opsServer.Addr().String()})
 	}
 
-	rl := &reloader{running: running, self: id.PeerID(), load: opts.LoadConfig, env: env,
+	rl := &reloader{running: running, refreshEvery: opts.Testing.AllowlistRefresh, self: id.PeerID(), load: opts.LoadConfig, env: env,
 		engine: engine, blocking: control, mesh: m, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
 		console: func(c config.Console) { con.Apply(consoleConfig(c, opts.Testing)) }}
+	rl.keepAllowlist(allow, cfg.Allowlist)
 	waitForShutdown(ctx, opts.Reload, rl)
 	log.Info("shutdown requested", "timeout", cfg.Node.ShutdownTimeout.String())
 	closeControl()

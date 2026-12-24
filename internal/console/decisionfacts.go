@@ -170,7 +170,7 @@ type Ruling struct {
 	// force_allow, allowlist or force_block.
 	Effect, Rule string
 	// Source is where an allow-list entry comes from (builtin, self,
-	// bootstrap, config, file) or "override"; Protected is set for the
+	// bootstrap, config, file, host, set) or "override"; Protected is set for the
 	// built-in, own and bootstrap entries, which even a force-block cannot
 	// overrule.
 	Source    string
@@ -178,6 +178,8 @@ type Ruling struct {
 	// Match is the allow-listed range or the override's indicator key;
 	// Label describes an allow-list entry, Note an override.
 	Match, Label, Note string
+	// Set is the provider set of an entry that comes from one.
+	Set ProviderSet
 	// ExpiresAt is when an override ends; zero if it does not.
 	ExpiresAt time.Time
 	// Reason explains the ruling in one line.

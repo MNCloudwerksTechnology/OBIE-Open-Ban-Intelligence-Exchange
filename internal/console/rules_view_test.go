@@ -305,3 +305,51 @@ func TestConfigurationPageLoads(t *testing.T) {
 		t.Errorf("without rules:\n%s", page)
 	}
 }
+
+// TestAllowlistPageNamed: host names and provider sets have groups that say
+// what they protect, where a set comes from, how old it is and what is
+// wrong with it.
+func TestAllowlistPageNamed(t *testing.T) {
+	c, b := signedInBrowser(t)
+	src := rulesNode(c)
+	const day = 24 * time.Hour
+	cdn := ProviderSet{Name: "Example CDN", Source: "https://cdn.example.com/ips", UpdatedAt: ruleNow.Add(-3 * day), Age: 3 * day, MaxAge: 30 * day}
+	pay := ProviderSet{Name: "Payments", Source: "https://pay.example.com/<ips>", UpdatedAt: ruleNow.Add(-40 * day), Age: 40 * day, MaxAge: 30 * day, Stale: true}
+	src.allow.Entries = append(src.allow.Entries,
+		AllowEntry{Range: netip.MustParsePrefix("185.0.5.1/32"), Source: "host", Label: "Office, office.example.org"},
+		AllowEntry{Range: netip.MustParsePrefix("185.1.0.0/24"), Source: "set", Label: cdn.Name, Set: cdn.Name, SetSource: cdn.Source},
+		AllowEntry{Range: netip.MustParsePrefix("185.2.0.0/24"), Source: "set", Label: pay.Name, Set: pay.Name, SetSource: pay.Source})
+	src.allow.Hosts = []AllowHost{{Name: "Office", Host: "office.example.org", Addrs: 1, ResolvedAt: ruleNow.Add(-time.Minute)},
+		{Name: "Branch", Host: "branch.example.org", Addrs: 1, ResolvedAt: ruleNow.Add(-time.Hour), Err: "server misbehaving"},
+		{Name: "Depot", Host: "depot.example.org", Err: "no such host"}}
+	src.allow.Sets = []AllowSet{{Path: "/etc/obie/cdn.yaml", ProviderSet: cdn, Entries: 1, Err: "the file is cut off"},
+		{Path: "/etc/obie/pay.yaml", ProviderSet: pay, Entries: 1}, {Path: "/etc/obie/new.yaml", Err: "no such file"}}
+	src.allow.Warnings = append(src.allow.Warnings, AllowWarning{Source: "host", Subject: "Depot (depot.example.org)", Err: "no such host"},
+		AllowWarning{Source: "set", Subject: "/etc/obie/new.yaml", Err: "no such file"})
+	_, page := b.get("/allowlist")
+	wantAll(t, "the allow-list view", page,
+		`Depot (depot.example.org) did not resolve: no such host.`,
+		`The provider set /etc/obie/new.yaml cannot be used: no such file.`,
+		`<h2 id="group-hosts">Host names</h2>`,
+		`<p class="callout">Office (office.example.org): 1 address, resolved at 2026-09-28 11:59:00 UTC.</p>`,
+		`<p class="callout" data-level="warning">Branch (branch.example.org) does not resolve now: server misbehaving. The 1 address known since 2026-09-28 11:00:00 UTC`,
+		`<p class="callout" data-level="warning">Depot (depot.example.org) has not resolved yet and is not protected: no such host.</p>`,
+		`Office, office.example.org`,
+		`<h2 id="group-set-1">Provider set Example CDN</h2>`,
+		`<p class="callout" data-level="warning">The file cannot be used now: the file is cut off. The networks last read from it stay protected.</p>`,
+		`<p class="callout">1 network from https://cdn.example.com/ips, updated 2026-09-25 12:00:00 UTC (3 days ago).</p>`,
+		`<h2 id="group-set-2">Provider set Payments</h2>`,
+		`<p class="callout" data-level="warning">1 network from https://pay.example.com/&lt;ips&gt;, updated 2026-08-19 12:00:00 UTC (40 days ago); older than its max_age of 30 days, still protected.</p>`,
+		`<h2 id="group-set-3">Provider set /etc/obie/new.yaml</h2>`,
+		`It protects nothing until it can be read.`)
+}
+
+// TestRulingNamesTheProviderSet: a decision says which set protects the
+// address, with its source and age.
+func TestRulingNamesTheProviderSet(t *testing.T) {
+	v := newRulingView(&Ruling{Effect: "allow", Rule: "allowlist", Source: "set", Match: "185.1.0.0/24", Label: "Example CDN",
+		Set: ProviderSet{Name: "Example CDN", Source: "https://cdn.example.com/ips", UpdatedAt: ruleNow, Age: time.Hour, MaxAge: time.Hour}})
+	if want := "Example CDN, from https://cdn.example.com/ips, updated 2026-09-28 12:00:00 UTC (less than a day ago)"; v.Set != want || v.Label != "" {
+		t.Errorf("set = %q, label = %q", v.Set, v.Label)
+	}
+}

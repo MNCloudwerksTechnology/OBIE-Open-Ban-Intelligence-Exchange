@@ -275,3 +275,31 @@ func TestObiectlExplainAgainstInProcessDaemon(t *testing.T) {
 		t.Fatalf("obied exit code = %d:\n%s", code, stderr.String())
 	}
 }
+
+// TestWriteExplanationProviderSet: an address a provider set protects is
+// explained with the set's name, source and age.
+func TestWriteExplanationProviderSet(t *testing.T) {
+	for _, tt := range []struct {
+		updated time.Time
+		stale   bool
+		want    string
+	}{
+		{explainAt.Add(-3 * time.Hour), false, "updated 2026-09-28T09:00:00Z (less than a day ago)\n"},
+		{explainAt.Add(-25 * time.Hour), false, "updated 2026-09-27T11:00:00Z (1 day ago)\n"},
+		{explainAt.Add(-40 * 24 * time.Hour), true, "updated 2026-08-19T12:00:00Z (40 days ago); older than its max_age, still protected\n"},
+		{explainAt.Add(40 * 24 * time.Hour), true, "updated 2026-11-07T12:00:00Z (in the future); its date cannot be right, still protected\n"},
+	} {
+		d := explained
+		d.State = admin.StateAllowed
+		d.Sovereignty = &admin.SovereigntyResponse{Applied: true, Effect: "allow", Rule: "allowlist", Source: "set", Match: "203.0.113.0/24",
+			Label: "Example CDN", ProviderSet: &admin.ProviderSetResponse{Name: "Example CDN", Source: "https://cdn.example.com/ips",
+				UpdatedAt: tt.updated, Stale: tt.stale}}
+		var out bytes.Buffer
+		if err := writeExplanation(&out, &d); err != nil {
+			t.Fatal(err)
+		}
+		if want := "Provider set:          Example CDN, from https://cdn.example.com/ips, " + tt.want; !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out.String())
+		}
+	}
+}

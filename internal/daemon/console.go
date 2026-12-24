@@ -315,7 +315,7 @@ func (d *consoleDecisions) Explain(p netip.Prefix) (console.Explanation, error) 
 		Range: p, State: string(dec.State), Score: dec.Score, Threshold: dec.Threshold,
 		Contributors: dec.Contributors, Quorum: dec.Quorum, Autoblock: dec.Autoblock, LocalAutoblock: policy.LocalAutoblock,
 		Reason: dec.Reason, ExpiresAt: dec.ExpiresAt, EvaluatedAt: dec.EvaluatedAt,
-		Verdicts: make([]console.Contribution, len(dec.Publishers)), Ruling: consoleRuling(&dec.Sovereignty),
+		Verdicts: make([]console.Contribution, len(dec.Publishers)), Ruling: consoleRuling(&dec.Sovereignty, dec.EvaluatedAt),
 		Firewall: consoleCoverage(snap.Lookup(p)),
 	}
 	for i, c := range dec.Publishers {
@@ -420,9 +420,9 @@ func consoleCoverage(c enforce.Coverage) console.Coverage {
 }
 
 // consoleRuling converts what the allow-list and the overrides do.
-func consoleRuling(r *sovereignty.Ruling) console.Ruling {
+func consoleRuling(r *sovereignty.Ruling, now time.Time) console.Ruling {
 	return console.Ruling{Effect: string(r.Effect), Rule: string(r.Rule), Source: string(r.Source), Protected: r.Source.Protected(),
-		Match: r.Match, Label: r.Label, Note: r.Note, ExpiresAt: r.ExpiresAt, Reason: r.Reason}
+		Match: r.Match, Label: r.Label, Set: consoleSet(r.Set, now), Note: r.Note, ExpiresAt: r.ExpiresAt, Reason: r.Reason}
 }
 
 // consoleVerdicts reads the verdicts for the console's verdicts view: a

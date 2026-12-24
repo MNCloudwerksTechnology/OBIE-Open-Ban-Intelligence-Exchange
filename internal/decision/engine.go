@@ -49,6 +49,9 @@ const (
 	CauseSnapshot = "snapshot"
 	// CauseReload: the configuration was reloaded.
 	CauseReload = "reload"
+	// CauseAllowlist: a host name or a provider set of the allow-list
+	// covers other addresses than before.
+	CauseAllowlist = "allowlist"
 )
 
 // Change is an entry of the block change stream.
@@ -60,7 +63,7 @@ type Change struct {
 	// its State is StateNone and Reason says why.
 	Decision Decision
 	// Cause is what triggered the evaluation: a store.Reason, CauseStartup,
-	// CauseRefresh, CauseSnapshot or CauseReload.
+	// CauseRefresh, CauseSnapshot, CauseReload or CauseAllowlist.
 	Cause string
 	// Contributors are the verdicts that count in the block, by publisher:
 	// those of the new decision for ChangeAdded and ChangeUpdated, those of
@@ -365,7 +368,22 @@ func (e *Engine) Reload(p Policy, allow *sovereignty.Allowlist) {
 	e.reevaluateAll(slices.Compact(keys), func(string) string { return CauseReload })
 }
 
-// Allowlist returns the effective allow-list, which Reload replaces.
+// SetAllowlist replaces the allow-list and re-decides what overlaps one of
+// the changed ranges, notifying block changes with CauseAllowlist.
+func (e *Engine) SetAllowlist(allow *sovereignty.Allowlist, changed []netip.Prefix) {
+	e.workMu.Lock()
+	defer e.workMu.Unlock()
+	e.rulesMu.Lock()
+	e.rules.Allowlist = allow
+	e.rulesMu.Unlock()
+	if keys := e.overlapping(changed); len(keys) > 0 {
+		slices.Sort(keys)
+		e.reevaluateAll(slices.Compact(keys), func(string) string { return CauseAllowlist })
+	}
+}
+
+// Allowlist returns the effective allow-list, which Reload and SetAllowlist
+// replace.
 func (e *Engine) Allowlist() *sovereignty.Allowlist {
 	_, r := e.current()
 	return r.Allowlist
@@ -445,9 +463,10 @@ func (e *Engine) overlapping(ranges []netip.Prefix) []string {
 	if len(ranges) == 0 {
 		return nil
 	}
+	index := sovereignty.NewRanges(ranges)
 	overlaps := func(ind obieproto.Indicator) bool {
 		p, err := sovereignty.PrefixOf(ind)
-		return err == nil && slices.ContainsFunc(ranges, p.Overlaps)
+		return err == nil && index.Overlaps(p)
 	}
 	var keys []string
 	_, r := e.current()
@@ -459,7 +478,7 @@ func (e *Engine) overlapping(ranges []netip.Prefix) []string {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	for i := range e.kept.items {
-		if k := &e.kept.items[i]; k.prefix.IsValid() && slices.ContainsFunc(ranges, k.prefix.Overlaps) {
+		if k := &e.kept.items[i]; k.prefix.IsValid() && index.Overlaps(k.prefix) {
 			keys = append(keys, k.key)
 		}
 	}

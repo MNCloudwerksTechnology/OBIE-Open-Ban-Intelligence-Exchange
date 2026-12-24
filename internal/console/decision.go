@@ -99,6 +99,8 @@ type rulingView struct {
 	// and Note describe the entry or the override.
 	Match, Label, Note string
 	Expires            timestamp
+	// Set names the provider set of the entry, with its source and age.
+	Set string
 }
 
 // firewallView is where the firewall stands on an explained range.
@@ -272,6 +274,9 @@ func newVerdictView(c *Contribution, self string, names map[string]string) verdi
 // newRulingView describes what the allow-list and the overrides do.
 func newRulingView(r *Ruling) rulingView {
 	v := rulingView{Match: r.Match, Label: r.Label, Note: r.Note, Expires: stamp(r.ExpiresAt)}
+	if r.Set.Name != "" {
+		v.Label, v.Set = "", r.Set.Name+", "+setText(&r.Set)
+	}
 	switch {
 	case r.Rule == ruleAllowlist && r.Protected:
 		v.Rule, v.Text = "Protected address", "A protected allow-list entry ("+sourceText(r.Source)+
@@ -304,6 +309,10 @@ func sourceText(source string) string {
 		return "allowlist.cidrs"
 	case "file":
 		return "allowlist.files"
+	case "host":
+		return "allowlist.hosts"
+	case "set":
+		return "allowlist.sets"
 	default:
 		return source
 	}

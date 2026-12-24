@@ -86,6 +86,10 @@
     <dt>Entry</dt>
     <dd>{{.}}</dd>
     {{- end}}
+    {{- with .Ruling.Set}}
+    <dt>Provider set</dt>
+    <dd>{{.}}</dd>
+    {{- end}}
     {{- with .Ruling.Note}}
     <dt>Override note</dt>
     <dd>{{.}}</dd>

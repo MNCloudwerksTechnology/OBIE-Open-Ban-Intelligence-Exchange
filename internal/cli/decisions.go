@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"text/tabwriter"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 )
@@ -82,6 +83,9 @@ func writeExplanation(w io.Writer, d *admin.DecisionResponse) error {
 	_, _ = fmt.Fprintf(tw, "Local autoblock:\t%s\n", yesNo(d.LocalAutoblock))
 	if s := d.Sovereignty; s != nil {
 		_, _ = fmt.Fprintf(tw, "Allow-list/overrides:\t%s\n", sovereigntyText(s))
+		if p := s.ProviderSet; p != nil {
+			_, _ = fmt.Fprintf(tw, "Provider set:\t%s\n", providerSetText(p, d.EvaluatedAt))
+		}
 		if s.OverrideNote != "" {
 			_, _ = fmt.Fprintf(tw, "Override note:\t%s\n", s.OverrideNote)
 		}
@@ -105,6 +109,28 @@ func writeExplanation(w io.Writer, d *admin.DecisionResponse) error {
 			orDash(p.Protocol), orDash(p.Reason), formatTime(p.IssuedAt), formatTime(p.ExpiresAt))
 	}
 	return tw.Flush()
+}
+
+// providerSetText names a provider set with its source and its age at now.
+func providerSetText(p *admin.ProviderSetResponse, now time.Time) string {
+	days := int(now.Sub(p.UpdatedAt) / (24 * time.Hour))
+	age := fmt.Sprintf("%d days ago", days)
+	switch {
+	case days == 1:
+		age = "1 day ago"
+	case days == 0:
+		age = "less than a day ago"
+	case days < 0:
+		age = "in the future"
+	}
+	s := fmt.Sprintf("%s, from %s, updated %s (%s)", p.Name, p.Source, formatTime(p.UpdatedAt), age)
+	switch {
+	case p.Stale && days < 0:
+		s += "; its date cannot be right, still protected"
+	case p.Stale:
+		s += "; older than its max_age, still protected"
+	}
+	return s
 }
 
 // sovereigntyText says how the allow-list and overrides affect a decision.
