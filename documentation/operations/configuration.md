@@ -59,7 +59,7 @@ parsed and compared with the built-in default.
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
 | `mesh.listen` | `[/ip4/0.0.0.0/tcp/4001, /ip4/0.0.0.0/udp/4001/quic-v1, /ip6/::/tcp/4001, /ip6/::/udp/4001/quic-v1]` | restart | libp2p multiaddrs to listen on (TCP and QUIC on port 4001). They must not contain `/p2p/<peer-id>`. Open these ports in your firewall for the peers you federate with. |
-| `mesh.bootstrap` | `[]` | restart | Peers to connect to and keep connected, each a transport address ending in the peer's ID, e.g. `/dns4/obie.example.org/tcp/4001/p2p/12D3KooW…`. The IPs of these peers are never blocked. See [Federation](federation.md). |
+| `mesh.bootstrap` | `[]` | restart | Peers to connect to and keep connected, each a transport address ending in the peer's ID, e.g. `/dns4/obie.example.org/tcp/4001/p2p/12D3KooW…`. Only the addresses named here are never blocked (a DNS name: those it resolves to at start and at every reload), not the peer's other ones: if you name its IPv4 address, add its IPv6 address to `allowlist.cidrs`. See [Federation](federation.md). |
 | `mesh.rate_limit.publisher.events_per_second` | `10` | restart | Events accepted per second, on average, that were signed by one publisher. Greater than 0. |
 | `mesh.rate_limit.publisher.burst` | `50` | restart | Events one publisher may send at once. At least 1. |
 | `mesh.rate_limit.peer.events_per_second` | `50` | restart | Events accepted per second, on average, that one directly connected peer forwards (for every publisher together). Keep it well above the publisher limit. Greater than 0. |
@@ -109,10 +109,18 @@ federation is described in [Federation](federation.md#choose-trust-weights-and-q
 
 Always allowed, whatever the configuration: loopback, private (RFC 1918),
 CGNAT (100.64.0.0/10), link-local, ULA (fc00::/7), multicast, unspecified
-and documentation ranges, this node's listen and interface addresses and
-the IPs of the `mesh.bootstrap` peers. `obiectl allow` beats everything;
-`obiectl block` beats the entries above but never the built-in, own or
-bootstrap addresses.
+and documentation ranges, every address of this server's network interfaces
+and those in `mesh.listen`, and the addresses named in `mesh.bootstrap`.
+`obiectl allow` beats everything; `obiectl block` beats the entries above
+but never the built-in, own or bootstrap addresses.
+
+- **An address the server gets later** is protected once you reload the node
+  (`sudo systemctl reload obied`) or restart it: the node reads the interface
+  addresses and resolves the names only then.
+- **A peer's other addresses are not protected**, such as the IPv6 address of
+  a peer you named by its IPv4 address, or one it uses for other services.
+  The node does not take them from the peer, because a peer could then
+  choose what you never block. Add them to `allowlist.cidrs`.
 
 ## enforce
 

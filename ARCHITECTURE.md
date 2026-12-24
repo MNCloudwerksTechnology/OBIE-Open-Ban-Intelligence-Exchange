@@ -296,8 +296,9 @@ Only the packages that exist today are listed in detail; the remaining
 - **Sovereignty.** `internal/sovereignty` builds the effective allow-list —
   built-in ranges (loopback, RFC 1918, CGNAT, link-local, ULA, multicast,
   unspecified, broadcast, IPv4-mapped, documentation), `allowlist.cidrs`,
-  the IPs of `mesh.listen` (all interface addresses for an unspecified
-  one; a public IP behind NAT goes into `allowlist.cidrs`), the `mesh.bootstrap` peers' IPs (DNS names resolved) and
+  every interface address and the IPs of `mesh.listen` (a public IP behind
+  NAT goes into `allowlist.cidrs`), the IPs named in `mesh.bootstrap` (DNS
+  names resolved; not a peer's other addresses, ADR 0038) and
   `allowlist.files` (one IP/CIDR per line) — and judges an indicator
   against it and the stored overrides, first match wins: force-allow
   (overlapping) > built-in/own/bootstrap entry (overlapping) > force-block

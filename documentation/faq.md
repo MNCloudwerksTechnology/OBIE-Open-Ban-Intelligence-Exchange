@@ -18,7 +18,7 @@ Not on its own: with the default settings, no single
   [quorum](glossary.md#quorum). With the recommended weight of 0.8, at least
   three peers have to agree, and nodes you have not listed count for nothing.
 - **Some addresses can never be blocked.** Your node's own addresses, the
-  peers you told it to connect to and internal networks are
+  peer addresses you told it to connect to and internal networks are
   [protected addresses](glossary.md#protected-addresses): no verdict and no
   [override](glossary.md#override) can block them.
 - **Your [allow-list](glossary.md#allow-list) beats every peer.** Before

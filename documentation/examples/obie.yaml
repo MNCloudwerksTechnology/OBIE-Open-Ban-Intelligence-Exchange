@@ -127,8 +127,10 @@ allowlist:
   # Addresses that are never blocked, whatever the mesh reports. Built in,
   # always: loopback, private (RFC 1918), CGNAT (100.64.0.0/10), link-local,
   # ULA (fc00::/7), multicast, unspecified and the documentation ranges;
-  # also this node's own listen/interface addresses and the IPs of the
-  # mesh.bootstrap peers. An indicator overlapping an allow-listed range is
+  # also every interface address of this server, whatever mesh.listen says,
+  # and the addresses named in mesh.bootstrap (a peer's other addresses, e.g.
+  # its IPv6 one, are not: list them below). All are read at start and on
+  # every reload. An indicator overlapping an allow-listed range is
   # "allowed" regardless of its score. An operator force-block override
   # (`obiectl block`) beats the entries below, but never the built-in,
   # own or bootstrap addresses. `obiectl allow` beats everything. `obiectl

@@ -174,8 +174,9 @@ monitoring system, a DNS resolver, the upstream gateway, a CDN or a peer.
 
 **v0.1 mitigation.** Always allowed and beyond even a force-block:
 loopback, private (RFC 1918), CGNAT, link-local, ULA, multicast,
-unspecified and documentation ranges, the node's own listen and interface
-addresses, and the IPs of its bootstrap peers. The operator adds
+unspecified and documentation ranges, every address of the node's network
+interfaces and those it listens on, and the addresses named for its
+bootstrap peers. The operator adds
 `allowlist.cidrs` and `allowlist.files`; `obiectl allow` exempts any
 address at once. Nodes start in observe mode, and with the default
 threshold and quorum no single remote peer can block anything. `obied teardown-firewall` or `nft delete table inet
@@ -186,7 +187,9 @@ obie` removes every block, since OBIE only ever touches its own table
 that is not in the built-in ranges or your allow-list can be blocked. A
 public address behind NAT is not detected as the node's own. A bootstrap
 peer given by DNS name is only protected under the addresses it resolved
-to at the last start or reload. Shared addresses (NAT gateways, proxies,
+to at the last start or reload, and any peer only under the addresses you
+named: its others, such as an IPv6 address, belong into the allow-list. An
+address the server gets later is protected after a reload. Shared addresses (NAT gateways, proxies,
 cloud egress) are blocked for everyone behind them. `obiectl report` and
 the Fail2Ban action refuse only addresses in `allowlist.cidrs` as loaded
 at start, so an address in `allowlist.files` or added with a reload can

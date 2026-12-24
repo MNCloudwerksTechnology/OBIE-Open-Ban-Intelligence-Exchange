@@ -107,9 +107,8 @@ type FileLoad struct {
 // Warning is an address the allow-list should hold but could not
 // determine, so it is not protected until the next reload.
 type Warning struct {
-	// Source is SourceSelf for the interface addresses of an unspecified
-	// listen address, SourceBootstrap for a bootstrap peer's DNS name;
-	// Subject is that listen or bootstrap address.
+	// Source is SourceSelf for the interface addresses, SourceBootstrap for
+	// a bootstrap peer's DNS name; Subject is that bootstrap address.
 	Source  Source
 	Subject string
 	Err     error

@@ -68,7 +68,8 @@ func TestBuild(t *testing.T) {
 		{"185.0.1.1", SourceFile, file + ":2"},
 		{"185.0.2.7", SourceFile, file + ":4"},
 		{"2a01:1::1", SourceFile, file + ":5"},
-		{"185.0.0.10", SourceSelf, "interface address, /ip4/0.0.0.0/tcp/4001"},
+		{"185.0.0.10", SourceSelf, "interface address"},
+		{"2a01::10", SourceSelf, "interface address"},
 		{"2a01::99", SourceSelf, "/ip6/2a01::99/udp/4001/quic-v1"},
 		{"185.0.0.20", SourceBootstrap, cfg.Mesh.Bootstrap[0]},
 		{"185.0.0.30", SourceBootstrap, cfg.Mesh.Bootstrap[1]},
@@ -80,8 +81,7 @@ func TestBuild(t *testing.T) {
 			t.Errorf("%s: %+v, %v; want %s %q", tt.addr, e, ok, tt.source, tt.label)
 		}
 	}
-	// The IPv6 interface address is not listed: only 0.0.0.0 was unspecified.
-	for _, s := range []string{"2a01::10", "185.0.2.8", "185.0.0.31"} {
+	for _, s := range []string{"185.0.2.8", "185.0.0.31"} {
 		if e, ok := a.Match(netip.MustParsePrefix(addrPrefix(s))); ok {
 			t.Errorf("%s allow-listed by %+v", s, e)
 		}
@@ -94,6 +94,34 @@ func TestBuild(t *testing.T) {
 	w := a.Warnings()
 	if len(w) != 1 || w[0].Source != SourceBootstrap || w[0].Subject != cfg.Mesh.Bootstrap[2] || w[0].Err == nil {
 		t.Errorf("Warnings = %+v", w)
+	}
+}
+
+// TestBuildProtectsEveryInterfaceAddress: whatever mesh.listen names, the
+// addresses of every interface are the node's own (WP-4110).
+func TestBuildProtectsEveryInterfaceAddress(t *testing.T) {
+	for name, listen := range map[string][]string{
+		"one IPv4 address":     {"/ip4/185.0.0.10/tcp/4001"},
+		"another IPv4 address": {"/ip4/185.0.0.11/tcp/4001"},
+		"one IPv6 address":     {"/ip6/2a01::10/udp/4001/quic-v1"},
+		"any IPv4 address":     {"/ip4/0.0.0.0/tcp/4001"},
+		"any IPv6 address":     {"/ip6/::/tcp/4001"},
+		"loopback":             {"/ip4/127.0.0.1/tcp/4001"},
+		"the default":          config.Default().Mesh.Listen,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Mesh.Listen = listen
+			a, err := Build(context.Background(), &cfg, fakeEnv(), discardLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []string{"185.0.0.10/32", "2a01::10/128", "2a01::/64"} {
+				if e, ok := a.MatchProtected(netip.MustParsePrefix(s)); !ok || e.Source != SourceSelf {
+					t.Errorf("%s: %+v, %v; want it protected as the node's own", s, e, ok)
+				}
+			}
+		})
 	}
 }
 
@@ -145,7 +173,7 @@ func TestBuildErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("interface failure: %v", err)
 	}
-	if w := a.Warnings(); len(w) != 1 || w[0].Source != SourceSelf || w[0].Subject != cfg.Mesh.Listen[0] || w[0].Err.Error() != "boom" {
+	if w := a.Warnings(); len(w) != 1 || w[0].Source != SourceSelf || w[0].Subject != "" || w[0].Err.Error() != "boom" {
 		t.Errorf("Warnings = %+v", w)
 	}
 }
