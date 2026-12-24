@@ -95,6 +95,10 @@ All notable changes to OBIE are recorded in this file. The format follows
   ID whoever owns the key, and still refuses a key others can read. No
   message suggests giving the key to root any more, which kept the service
   from starting.
+- **The setup assistant's hint for other directories can be copied.** For
+  a state directory or audit log outside `/var/lib/obie` and `/var/log/obie`
+  it prints commands that create them and write a valid drop-in; before, the
+  printed setting was one that systemd rejects.
 
 ## [0.1.0] - 2026-10-01
 

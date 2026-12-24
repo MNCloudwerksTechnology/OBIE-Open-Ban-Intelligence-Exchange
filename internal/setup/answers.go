@@ -203,26 +203,57 @@ func (a *Answers) AddAllow(p netip.Prefix) {
 	}
 }
 
+// serviceDropIn is the drop-in file of the shipped unit that Notes writes; a
+// name of its own leaves what `systemctl edit obied` wrote alone.
+const serviceDropIn = "/etc/systemd/system/obied.service.d/obie-directories.conf"
+
 // Notes are what the operator must do besides writing the file for the
-// shipped systemd unit to work with these answers: it lets obied write
-// only to ServiceStateDir and ServiceLogsDir.
+// shipped systemd unit to work with these answers: it lets obied write only
+// to ServiceStateDir and ServiceLogsDir. The commands can be copied as they
+// are.
 func (a Answers) Notes() []string {
-	var notes []string
-	if a.StateDir != ServiceStateDir {
-		notes = append(notes, fmt.Sprintf(
-			"The shipped service lets obied write only to %s. For the state directory %s, create it and allow it:\n"+
-				"  sudo install -d -o obie -g obie -m 0700 %s\n"+
-				"  sudo systemctl edit obied    # add: [Service] ReadWritePaths=%s",
-			ServiceStateDir, a.StateDir, a.StateDir, a.StateDir))
+	var dirs, create, allow []string
+	add := func(what, dir, mode string) {
+		if dir == ServiceStateDir || dir == ServiceLogsDir || slices.Contains(dirs, dir) {
+			return
+		}
+		dirs = append(dirs, dir)
+		create = append(create, fmt.Sprintf("  sudo install -d -o obie -g obie -m %s %s    # %s", mode, config.QuotePath(dir), what))
+		if !within(dir, ServiceStateDir) && !within(dir, ServiceLogsDir) {
+			allow = append(allow, config.QuotePath("ReadWritePaths="+systemdQuote(dir)))
+		}
 	}
-	if dir := filepath.Dir(a.AuditLog); a.AuditLog != "" && dir != ServiceLogsDir {
-		notes = append(notes, fmt.Sprintf(
-			"The shipped service lets obied write logs only to %s. For the audit log %s, create its directory and allow it:\n"+
-				"  sudo install -d -o obie -g obie -m 0750 %s\n"+
-				"  sudo systemctl edit obied    # add: [Service] ReadWritePaths=%s",
-			ServiceLogsDir, a.AuditLog, dir, dir))
+	add("the state directory", a.StateDir, "0700")
+	if a.AuditLog != "" {
+		add("for the audit log", filepath.Dir(a.AuditLog), "0750")
 	}
-	return notes
+	if len(dirs) == 0 {
+		return nil
+	}
+	lines := append([]string{fmt.Sprintf("The shipped service runs as the user obie and may write only to %s and %s.\n"+
+		"Before you start the node, give it %s, which must hold nothing else:", ServiceStateDir, ServiceLogsDir, strings.Join(dirs, " and "))}, create...)
+	if len(allow) > 0 {
+		lines = append(lines,
+			"  sudo install -d "+filepath.Dir(serviceDropIn),
+			"  printf '%s\\n' '[Service]' "+strings.Join(allow, " ")+" | sudo tee "+serviceDropIn,
+			"  sudo systemctl daemon-reload")
+	}
+	return []string{strings.Join(lines, "\n")}
+}
+
+// within reports whether the clean absolute path dir is parent or below it.
+func within(dir, parent string) bool {
+	return dir == parent || strings.HasPrefix(dir, parent+"/")
+}
+
+// systemdQuote writes path as one word of a systemd setting such as
+// ReadWritePaths=, where % starts a specifier and blanks separate words.
+func systemdQuote(path string) string {
+	path = strings.ReplaceAll(path, "%", "%%")
+	if !strings.ContainsFunc(path, func(r rune) bool { return r <= ' ' || r == '"' || r == '\'' || r == '\\' }) {
+		return path
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(path) + `"`
 }
 
 // Protects reports whether a node configured with these answers never

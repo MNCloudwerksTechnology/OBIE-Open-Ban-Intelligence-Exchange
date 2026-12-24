@@ -115,17 +115,56 @@ func TestAddPeerAndAllow(t *testing.T) {
 }
 
 func TestNotes(t *testing.T) {
-	if notes := Defaults().Notes(); len(notes) != 0 {
-		t.Errorf("default answers need notes: %q", notes)
-	}
-	if notes := (Answers{StateDir: ServiceStateDir}).Notes(); len(notes) != 0 {
-		t.Errorf("no audit log needs notes: %q", notes)
-	}
-	a := Answers{StateDir: "/srv/obie", AuditLog: "/srv/log/audit.jsonl"}
-	notes := a.Notes()
-	if len(notes) != 2 || !strings.Contains(notes[0], "ReadWritePaths=/srv/obie") ||
-		!strings.Contains(notes[1], "sudo install -d -o obie -g obie -m 0750 /srv/log") {
-		t.Errorf("notes = %q", notes)
+	const dropIn = "  sudo install -d /etc/systemd/system/obied.service.d\n"
+	const reload = " | sudo tee /etc/systemd/system/obied.service.d/obie-directories.conf\n  sudo systemctl daemon-reload"
+	for _, tt := range []struct {
+		name, stateDir, auditLog string
+		want                     []string // the commands, in order; none: no note
+	}{
+		{"defaults", ServiceStateDir, DefaultAuditLog, nil},
+		{"no audit log", ServiceStateDir, "", nil},
+		{"both", "/srv/obie", "/srv/log/audit.jsonl", []string{
+			"-m 0700 /srv/obie ", "-m 0750 /srv/log ", dropIn +
+				"  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie ReadWritePaths=/srv/log" + reload}},
+		{"state directory", "/srv/obie", DefaultAuditLog, []string{
+			"-m 0700 /srv/obie ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie" + reload}},
+		{"log directory", ServiceStateDir, "/srv/log/audit.jsonl", []string{
+			"-m 0750 /srv/log ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/log" + reload}},
+		// The state directory stays closed to the group.
+		{"one directory for both", "/srv/obie", "/srv/obie/audit.jsonl", []string{
+			"-m 0700 /srv/obie ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie" + reload}},
+		{"log in the state directory", ServiceStateDir, ServiceStateDir + "/audit.jsonl", nil},
+		{"below the service's own", ServiceStateDir + "/a", ServiceLogsDir + "/b/audit.jsonl", []string{
+			"-m 0700 /var/lib/obie/a ", "-m 0750 /var/log/obie/b "}},
+		{"quoted for shell and systemd", `/srv/o'b 100%`, "", []string{
+			`-m 0700 '/srv/o'\''b 100%' `, `'[Service]' 'ReadWritePaths="/srv/o'\''b 100%%"' | sudo tee `}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			notes := (Answers{StateDir: tt.stateDir, AuditLog: tt.auditLog}).Notes()
+			if len(tt.want) == 0 {
+				if len(notes) != 0 {
+					t.Errorf("notes = %q, want none", notes)
+				}
+				return
+			}
+			if len(notes) != 1 {
+				t.Fatalf("notes = %q, want one", notes)
+			}
+			rest := notes[0]
+			for _, want := range tt.want {
+				_, after, ok := strings.Cut(rest, want)
+				if !ok {
+					t.Fatalf("note lacks %q in its place:\n%s", want, notes[0])
+				}
+				rest = after
+			}
+			if got := strings.Count(notes[0], "install -d -o obie"); got != strings.Count(strings.Join(tt.want, ""), "-m 07") {
+				t.Errorf("%d directories to create:\n%s", got, notes[0])
+			}
+			if strings.Contains(notes[0], "[Service] ReadWritePaths") {
+				t.Errorf("the section and its setting share a line, which systemd rejects:\n%s", notes[0])
+			}
+		})
 	}
 }
 

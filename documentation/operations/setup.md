@@ -106,7 +106,9 @@ warning. A wrong answer exits with status 2 and names the flag.
 
 The shipped service lets `obied` write only to `/var/lib/obie` and
 `/var/log/obie`. For other directories the assistant prints the commands
-that create them and allow them to the service.
+that create them and allow them to the service, in a drop-in file of the
+unit (`/etc/systemd/system/obied.service.d/obie-directories.conf`). Copy
+them as they are before you start the node.
 
 ## Check the node
 
