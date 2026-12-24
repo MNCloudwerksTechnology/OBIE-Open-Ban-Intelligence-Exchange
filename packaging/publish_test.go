@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
+	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
 
 // fakeForge is a minimal release API of GitHub or Gitea: one repository with
@@ -241,7 +242,7 @@ func TestPublishRelease(t *testing.T) {
 			}
 			// Without a release key, the release says that it is not signed.
 			body, _ := created["body"].(string)
-			for _, want := range []string{"This release is not signed", "registry.example/acme/obie@" + digestA} {
+			for _, want := range []string{"This release is not signed", "sends `" + obieproto.Spec + "` and accepts `" + obieproto.Spec + "`", "registry.example/acme/obie@" + digestA} {
 				if !strings.Contains(body, want) {
 					t.Errorf("the release's text does not contain %q:\n%s", want, body)
 				}

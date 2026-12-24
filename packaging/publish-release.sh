@@ -56,7 +56,13 @@ else
 	draft=false
 	origin="**This release is not signed.** \`sha256sum -c --ignore-missing SHA256SUMS\` shows that a download is complete, not where it comes from."
 fi
-text=$(jq -n -r --arg image "$IMAGE" --arg version "${TAG#v}" --arg digest "$IMAGE_DIGEST" --arg origin "$origin" --arg docs "$docs" \
+# The one version the node speaks (documentation/spec/obie-0.1.md, section 12).
+protocol=$(sed -n 's/^const Spec = "\(.*\)"$/\1/p' "$here/../pkg/obieproto/event.go")
+[ -n "$protocol" ] || {
+	echo "publish-release: pkg/obieproto does not say which protocol version it speaks" >&2
+	exit 1
+}
+text=$(jq -n -r --arg protocol "$protocol" --arg image "$IMAGE" --arg version "${TAG#v}" --arg digest "$IMAGE_DIGEST" --arg origin "$origin" --arg docs "$docs" \
 	'"Static linux/amd64 and linux/arm64 builds of obied and obiectl with install.sh, the systemd units, the example configuration and the Fail2Ban action, filters and jails; a CycloneDX SBOM per binary.
 
 Container image for linux/amd64 and linux/arm64, with a list of its components that includes the base image:
@@ -67,6 +73,8 @@ Container image for linux/amd64 and linux/arm64, with a list of its components t
 ```
 
 \($origin)
+
+**Protocol:** this release sends `\($protocol)` and accepts `\($protocol)`, no other version. No end is planned for `\($protocol)`: before a release stops accepting a version, the notes of an earlier release say so and name it.
 
 [Install and upgrade](\($docs)/install.md)."')
 
