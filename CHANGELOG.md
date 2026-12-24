@@ -125,7 +125,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   a new verdict that finds no room is refused. The new metric
   `obie_store_trusted_losses_total` and a warning tell when verdicts of
   trusted publishers are lost for lack of room
-  ([ADR 0050](documentation/adr/0050-what-a-full-store-keeps.md)).
+  ([ADR 0052](documentation/adr/0052-what-a-full-store-keeps.md)).
 - **`enforce.max_entries reached` no longer fills the log.** It appears at
   once and then at most every ten minutes.
 - **Fail2Ban bans with very long log lines are reported.** The Fail2Ban

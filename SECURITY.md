@@ -169,7 +169,7 @@ timeouts. The admin API is a Unix socket, reachable only locally.
 verdicts. New keys bypass the per-publisher limit, so a patient attacker
 with many connections can fill what room trusted publishers leave, but
 never push out a verdict of theirs
-([ADR 0050](documentation/adr/0050-what-a-full-store-keeps.md)). A trusted
+([ADR 0052](documentation/adr/0052-what-a-full-store-keeps.md)). A trusted
 publisher that floods the store cannot lift blocks that others agree on. It
 can keep new verdicts out while the store is full: those nobody else
 confirmed for an hour, and where it alone is enough for a block, until its

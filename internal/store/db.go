@@ -48,7 +48,7 @@ type Options struct {
 	Now func() time.Time
 	// MaxIndicators caps the verdict records, one per publisher and
 	// indicator. Beyond it a new one replaces the one that matters least, or
-	// is refused (ADR 0050); only Self's own can exceed it.
+	// is refused (ADR 0052); only Self's own can exceed it.
 	MaxIndicators int
 	// Self is this node's peer ID: its verdicts are never evicted, and
 	// always kept once they ended. Empty protects none.

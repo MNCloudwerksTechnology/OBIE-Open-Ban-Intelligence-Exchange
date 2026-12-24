@@ -302,7 +302,7 @@ Saving 100,000 new blocks at once takes 0.2 s. `go test -bench . -run '^$'
 
 A store that holds `store.max_indicators` verdicts keeps those that blocks
 need and takes a new one only in place of one that matters less
-([ADR 0050](../adr/0050-what-a-full-store-keeps.md)). Measured on the test
+([ADR 0052](../adr/0052-what-a-full-store-keeps.md)). Measured on the test
 machine above on 2026-12-24 with 1,000,000 verdicts on disk, half of them two
 each on an address and half alone:
 
