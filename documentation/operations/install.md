@@ -90,7 +90,7 @@ capability (needed by the nftables backend) and these directories:
 | Directory | Setting | Contents |
 |-----------|---------|----------|
 | `/etc/obie` | `ConfigurationDirectory=obie` | `obie.yaml`, [allow-list](../glossary.md#allow-list) files (read-only for obied) |
-| `/var/lib/obie` | `StateDirectory=obie` (0700) | `FORMAT`, `node.key`, `db/`, `addresses.json` |
+| `/var/lib/obie` | `StateDirectory=obie` (0700) | `FORMAT`, `node.key`, `db/`, `addresses.json`, `blocking.json`; `stop-blocking` if you [stopped blocking with the file](stop-blocking.md#the-stop-file) |
 | `/run/obie` | `RuntimeDirectory=obie` (0750) | admin socket `obie.sock` |
 | `/var/log/obie` | `LogsDirectory=obie` (0750) | audit log, if configured |
 

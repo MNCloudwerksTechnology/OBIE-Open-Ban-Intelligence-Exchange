@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
@@ -24,6 +25,10 @@ import (
 // cannot all be told before the network is up, so no block was restored.
 var ErrUnknownAddresses = errors.New("not every protected address is known yet")
 
+// ErrStopped means that the operator stopped blocking, or that a trial ended
+// with the restart (ADR 0040), so there is nothing to restore.
+var ErrStopped = errors.New("blocking is stopped")
+
 // saveLearned keeps what building allow found out about the host and the
 // bootstrap peers for RestoreFirewall at the next boot.
 func saveLearned(stateDir string, allow *sovereignty.Allowlist, log *slog.Logger) {
@@ -38,7 +43,7 @@ func saveLearned(stateDir string, allow *sovereignty.Allowlist, log *slog.Logger
 // node does, with the operator's overrides and allow-list, but asks no
 // network: for the addresses of this host and of peers given by name it
 // uses what the node recorded, and restores nothing if one is missing
-// (ADR 0039). It is meant to run before the network starts. Without a
+// (ADR 0041). It is meant to run before the network starts. Without a
 // stored block to restore, in observe mode and with a backend that does
 // not outlive the process it does nothing.
 func RestoreFirewall(ctx context.Context, cfg *config.Config, logs *logging.Factory, testing Testing) (applied int, err error) {
@@ -60,6 +65,12 @@ func restore(ctx context.Context, cfg *config.Config, logs *logging.Factory, tes
 	if err := statedir.Check(cfg.Node.StateDir, version.Version); err != nil {
 		return 0, fmt.Errorf("state directory: %w", err)
 	}
+	// The switch above node.mode, as the node will find it when it starts;
+	// it changes nothing before its Start.
+	mode := blocking.New(blocking.Options{Dir: cfg.Node.StateDir, Configured: cfg.Node.Mode}, logs.Logger(blockingComponent)).Mode()
+	if mode != config.ModeEnforce {
+		return 0, ErrStopped
+	}
 	id, err := identity.Load(cfg.Node.StateDir)
 	if err != nil {
 		return 0, fmt.Errorf("node identity: %w", err)
@@ -79,7 +90,7 @@ func restore(ctx context.Context, cfg *config.Config, logs *logging.Factory, tes
 	}()
 	engine := decision.New(db, decision.NewPolicy(id.PeerID(), cfg.Trust, cfg.Decision), logs.Logger(decision.Name),
 		decision.Options{Allowlist: allow})
-	gate := enforce.NewGate(cfg.Node.Mode, func() {}, logs.Logger(enforceComponent))
+	gate := enforce.NewGate(mode, func() {}, logs.Logger(enforceComponent))
 	engine.Subscribe(gate.Handle)
 	if err := engine.Start(ctx); err != nil {
 		return 0, fmt.Errorf("decision engine: %w", err)

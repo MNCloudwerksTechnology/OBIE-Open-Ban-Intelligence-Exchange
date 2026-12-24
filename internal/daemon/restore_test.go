@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
@@ -254,5 +255,40 @@ func TestReloadTellsTheStoreAndRecordsAddresses(t *testing.T) {
 	}
 	if learned != 1 || !slices.Equal(rec.trusted, []string{restoreFriend}) {
 		t.Errorf("%d recorded, trusted %v; want 1 and the new publisher", learned, rec.trusted)
+	}
+}
+
+// TestRestoreRespectsTheEmergencyStop: what keeps the node from blocking
+// after a restart keeps its blocks out at boot, too (ADR 0040).
+func TestRestoreRespectsTheEmergencyStop(t *testing.T) {
+	past, future := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	for name, tt := range map[string]struct {
+		file, content string
+		stopped       bool
+	}{
+		"stop file":                         {blocking.StopFileName, "", true},
+		"stop file that ended":              {blocking.StopFileName, "until: " + past + "\n", false},
+		"stop by command":                   {blocking.FileName, `{"stop": {"at": "` + past + `", "origin": "admin-api"}}`, true},
+		"stop with a time limit":            {blocking.FileName, `{"stop": {"at": "` + past + `", "origin": "admin-api", "until": "` + future + `"}}`, true},
+		"stop whose time limit passed":      {blocking.FileName, `{"stop": {"at": "` + past + `", "origin": "admin-api", "until": "` + past + `"}}`, false},
+		"trial, which ends with the reboot": {blocking.FileName, `{"trial": {"at": "` + past + `", "origin": "admin-api", "until": "` + future + `"}}`, true},
+		"state that cannot be read":         {blocking.FileName, "{", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRestoreFixture(t)
+			f.report(t, "185.0.9.9")
+			path := filepath.Join(f.cfg.Node.StateDir, tt.file)
+			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := f.restored(t)
+			if tt.stopped && !errors.Is(err, ErrStopped) || !tt.stopped && (err != nil || len(got) != 1) {
+				t.Errorf("restored %v, %v; want stopped %v", got, err, tt.stopped)
+			}
+			// The node finds the state as it was and records the change.
+			if data, err := os.ReadFile(path); err != nil || string(data) != tt.content { // #nosec G304 -- test file.
+				t.Errorf("%s = %q, %v; want it untouched", tt.file, data, err)
+			}
+		})
 	}
 }

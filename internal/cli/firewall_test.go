@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
 	"github.com/MNCloudwerksTechnology/obie/internal/logging"
 )
 
@@ -151,6 +152,7 @@ func TestRestoreFirewall(t *testing.T) {
 		{"observe mode", "enforce:\n  backend: nftables\n", nil, ExitOK, 0, "nothing to restore"},
 		{"dryrun backend", "node:\n  mode: enforce\nenforce:\n  backend: dryrun\n", nil, ExitOK, 0, "nothing to restore"},
 		{"invalid configuration", "trust:\n  default_weight: 8\n", nil, ExitInvalidConfig, 0, "is invalid"},
+		{"stopped", enforcing, daemon.ErrStopped, ExitOK, 1, "blocking is stopped until you release it"},
 		{"failure", enforcing, errors.New("store: boom"), ExitFailure, 1, "the stored blocks were not restored: store: boom"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

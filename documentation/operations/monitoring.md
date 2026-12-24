@@ -22,7 +22,9 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
 | `obie_build_info` | gauge | `version` | Always 1; the build version. |
-| `obie_node_mode` | gauge | `mode` (`observe`, `enforce`) | 1 for the current `node.mode`. |
+| `obie_node_mode` | gauge | `mode` (`observe`, `enforce`) | 1 for the mode in effect: `node.mode`, or the one an emergency stop or a trial replaces it with. |
+| `obie_blocking_state` | gauge | `state` (`normal`, `stopped`, `trial`) | 1 for whether `node.mode` decides, blocking is stopped or it is [on trial](stop-blocking.md). |
+| `obie_blocking_last_change_timestamp_seconds` | gauge | `action` (the audit action, e.g. `blocking-stopped`), `origin` (`admin-api`, `stop-file`, `time-limit`, `trial`, `restart`, `reload`, `state-file`) | When a stop, release, trial or confirmation last happened this way; no series before the first. The note is in `obiectl status` and the audit log. |
 | `obie_peers_connected` | gauge | | Connected mesh peers. |
 | `obie_peers_configured` | gauge | | Peers this [node](../glossary.md#node) dials: those in `mesh.bootstrap` and those with an address in a [roster file](configuration.md#roster). |
 | `obie_peers_refused_total` | counter | `direction` (`inbound`, `outbound`), `reason` (`not_listed`) | Connections refused; `not_listed`: the mesh is [closed](federation.md#run-a-closed-mesh) and the peer is not listed. |
@@ -108,6 +110,8 @@ changes:
 | `peer-connected` / `peer-disconnected` | The mesh connected to a peer, or lost its last connection to it. |
 | `config-reloaded` | A reload (SIGHUP, also logrotate's) took effect; a rejected reload is not recorded. |
 | `mode-changed` | A reload switched `node.mode`. |
+| `blocking-stopped` / `blocking-released` | An [emergency stop](stop-blocking.md) began or ended. |
+| `blocking-trial-started` / `blocking-trial-confirmed` / `blocking-trial-ended` | A [trial](stop-blocking.md#blocking-on-trial) began, was confirmed, or ended without a confirmation. |
 
 Records follow the Elastic Common Schema (nested objects):
 
@@ -117,11 +121,11 @@ Records follow the Elastic Common Schema (nested objects):
 
 - `source.ip` is set for single addresses; ranges are only in
   `obie.indicator` (e.g. `cidr:203.0.113.0/24`). Records about no address
-  (peers, reloads, mode changes) have neither, and no `rule.name`.
+  (peers, reloads, mode changes, stops and trials) have neither, and no `rule.name`.
 - `rule.name` is `consensus`, `local_autoblock`, `allowlist`,
   `force_allow`, `force_block`, `local_report` or `revocation`.
 - `obie.score`, `obie.threshold` and `obie.publishers` (contributing
-  publishers) are set for decisions; `obie.mode` is the `node.mode` at the
+  publishers) are set for decisions; `obie.mode` is the mode in effect at the
   time; `obie.cause` says what triggered a decision change (`verdict`,
   `revoke`, `expiry`, `evict`, `override`, `refresh`, `reload`).
 - `obie.contributors` names the verdicts that count in a block, on every
@@ -147,8 +151,10 @@ Records follow the Elastic Common Schema (nested objects):
   socket) or `console` (the [web console](console.md#act-from-the-console))
   — and `user.id` and `user.name` name the local user who carried it out:
   the UID from the socket's peer credentials, and its name if the host
-  knows it. Only `override-set`, `override-removed`, `local-report` and
-  `revocation` have them:
+  knows it. Only `override-set`, `override-removed`, `local-report`,
+  `revocation` and the `blocking-…` actions have them; those of a stop or
+  trial that no operator changed name the cause as `obie.origin`, e.g.
+  `stop-file` or `time-limit`, and no user:
 
   ```json
   {"@timestamp":"2026-09-28T12:00:00.123Z","event":{"kind":"event","module":"obie","dataset":"obie.audit","action":"override-set","outcome":"success","reason":"operator force_block override set"},"source":{"ip":"192.0.2.99"},"rule":{"name":"force_block"},"user":{"id":"1000","name":"alice"},"obie":{"indicator":"ipv4:192.0.2.99","mode":"enforce","expires_at":"2026-09-28T13:00:00.123Z","note":"scanner","origin":"console"}}

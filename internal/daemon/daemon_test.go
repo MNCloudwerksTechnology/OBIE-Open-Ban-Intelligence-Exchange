@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/audit"
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/console"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
@@ -62,14 +64,15 @@ var noHost = sovereignty.Env{
 }
 
 type reloadFixture struct {
-	st     *store.DB
-	engine *decision.Engine
-	gate   *enforce.Gate
-	mesh   *fakeMesh
-	rl     *reloader
-	next   *config.Config
-	err    error
-	logs   *syncBuffer
+	st       *store.DB
+	engine   *decision.Engine
+	gate     *enforce.Gate
+	blocking *blocking.Control
+	mesh     *fakeMesh
+	rl       *reloader
+	next     *config.Config
+	err      error
+	logs     *syncBuffer
 }
 
 // syncBuffer is a bytes.Buffer safe for the engine's worker to log into
@@ -98,6 +101,8 @@ func newReloadFixture(t *testing.T) *reloadFixture {
 	log := slog.New(slog.NewJSONHandler(f.logs, nil))
 	f.engine = decision.New(f.st, decision.NewPolicy(self, running.Trust, running.Decision), log, decision.Options{RefreshInterval: time.Hour})
 	f.gate = enforce.NewGate(running.Node.Mode, nil, log)
+	f.blocking = blocking.New(blocking.Options{Dir: t.TempDir(), Configured: running.Node.Mode, Apply: f.gate.SetModeUntil,
+		Withdraw: func(context.Context) error { return nil }, Audit: func(audit.Record) {}}, log)
 	f.engine.Subscribe(f.gate.Handle)
 	if err := f.engine.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -105,7 +110,7 @@ func newReloadFixture(t *testing.T) *reloadFixture {
 	t.Cleanup(func() { _ = f.engine.Stop(context.Background()) })
 	next := config.Default()
 	f.next = &next
-	f.rl = &reloader{running: &config.File{Config: &running}, self: self, env: noHost, engine: f.engine, gate: f.gate, mesh: f.mesh,
+	f.rl = &reloader{running: &config.File{Config: &running}, self: self, env: noHost, engine: f.engine, blocking: f.blocking, mesh: f.mesh,
 		log: log, load: func() (*config.File, error) {
 			if f.err != nil {
 				return nil, f.err
@@ -175,6 +180,40 @@ func TestReloadApplies(t *testing.T) {
 	}
 	if got := f.engine.Decisions(decision.StateBlock); len(got) != 0 {
 		t.Errorf("blocks after reload: %+v", got)
+	}
+}
+
+// TestReloadWhileStopped: a reload changes node.mode, but not that blocking
+// is stopped; the release then does what the new node.mode says.
+func TestReloadWhileStopped(t *testing.T) {
+	f := newReloadFixture(t)
+	f.rl.audit = audit.New("", audit.Options{Mode: func() string { return string(f.gate.Mode()) }}, slog.New(slog.DiscardHandler))
+	if _, err := f.blocking.StopBlocking(context.Background(), 0, "why"); err != nil {
+		t.Fatal(err)
+	}
+	f.err = errors.New("invalid configuration: decision.quorum")
+	if err := f.rl.reload(context.Background()); err == nil {
+		t.Fatal("reload succeeded")
+	}
+	f.err = nil
+	f.next.Node.Mode = config.ModeEnforce
+	for range 2 { // the second changes nothing
+		if err := f.rl.reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := f.blocking.Status(); f.gate.Mode() != config.ModeObserve || s.State != blocking.StateStopped || s.ConfiguredMode != config.ModeEnforce {
+		t.Errorf("mode %s, status %+v", f.gate.Mode(), s)
+	}
+	changes := f.rl.audit.Since(0, 10, func(e *audit.Entry) bool { return e.Event.Action == audit.ActionModeChanged }).Entries
+	if len(changes) != 1 || !strings.Contains(changes[0].Event.Reason, "blocking is stopped, so nothing is applied") {
+		t.Errorf("audit = %+v", changes)
+	}
+	if _, err := f.blocking.Release(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if f.gate.Mode() != config.ModeEnforce {
+		t.Errorf("mode after the release: %s", f.gate.Mode())
 	}
 }
 

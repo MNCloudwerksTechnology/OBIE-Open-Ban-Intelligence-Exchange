@@ -1,5 +1,5 @@
 // Package systemd_test checks that the systemd units keep the sandbox and the
-// order at boot the release promises (ADR 0017, ADR 0039). `make check-unit`
+// order at boot the release promises (ADR 0017, ADR 0041). `make check-unit`
 // additionally runs systemd-analyze on them.
 package systemd_test
 

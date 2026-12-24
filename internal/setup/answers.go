@@ -51,6 +51,10 @@ type Answers struct {
 	Mode config.Mode
 	// Allow are the networks never to block: allowlist.cidrs.
 	Allow []netip.Prefix
+	// Forward is enforce.nftables.forward: blocks cover the traffic this
+	// server passes on too, such as that to ports published by containers.
+	// It selects the nftables backend in observe mode as well.
+	Forward bool
 }
 
 // Peer is a node this node connects to and whose verdicts it trusts.

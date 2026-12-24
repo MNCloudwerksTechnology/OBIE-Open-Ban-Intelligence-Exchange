@@ -98,11 +98,21 @@ func Render(a Answers, path string) ([]byte, error) {
 		}
 	}
 
-	if a.Mode == config.ModeEnforce {
+	if a.Mode == config.ModeEnforce || a.Forward {
 		w("\nenforce:\n")
+		if a.Mode == config.ModeObserve {
+			w("  # Used once node.mode is enforce; in observe mode nothing is blocked.\n")
+		}
 		w("  # Block through the nftables table inet obie, and nothing else; the\n")
 		w("  # shipped service grants the one capability it needs (CAP_NET_ADMIN).\n")
 		w("  backend: %s\n", config.BackendNFTables)
+	}
+	if a.Forward {
+		w("  nftables:\n")
+		w("    # Block the traffic this server passes on too: that is how requests reach\n")
+		w("    # the ports containers publish. A container then gets no answer from a\n")
+		w("    # blocked address either.\n")
+		w("    forward: true\n")
 	}
 
 	w("\naudit:\n")

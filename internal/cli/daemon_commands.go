@@ -92,17 +92,19 @@ for example to check a backup of the key.`,
 			description: `Writes the configuration of this node after asking a few questions:
 where it keeps its state and audit log, which peers it connects to and
 how much it trusts them, whether it starts in observe mode, and which
-addresses it must never block. Every question offers a safe default. An
+addresses it must never block. If containers publish ports on this server,
+it also proposes to protect those. Every question offers a safe default. An
 existing configuration file is only replaced after you agree; the old one
 is kept as a backup. With --non-interactive the answers come from the
-flags, and the same answers always write the same file.`,
+flags, and the same answers always write the same file; only
+--protect-published auto depends on what this server runs.`,
 			examples: []example{
 				{"Answer the questions and write /etc/obie/obie.yaml:", "sudo obied setup"},
 				{"Write it without questions, with one peer and your office network:",
 					"sudo obied setup --non-interactive --peer /dns4/obie.friend.example/tcp/4001/p2p/" + peerIDExample +
 						",name=friend,weight=0.8 --allow 198.51.100.0/24"},
 			},
-			values: map[string][]string{"mode": {"observe", "enforce"}},
+			values: map[string][]string{"mode": {"observe", "enforce"}, "protect-published": {protectAuto, protectYes, protectNo}},
 		}, run: offline(runSetup)},
 		{commandHelp: commandHelp{
 			name: "run", group: groupManage,
@@ -170,7 +172,8 @@ need it by hand only to test that.
 It decides as the node would, with your overrides and allow-list, and
 never blocks a protected address: what it cannot look up without a
 network, it takes from the node's last start. If an address is missing
-there, it restores nothing and says so. In observe mode it does nothing.
+there, it restores nothing and says so. In observe mode, and while blocking
+is stopped (obiectl stop-blocking), it does nothing.
 It refuses to run while the node does, which keeps the blocks itself.`,
 			examples: []example{
 				{"Restore the blocks by hand, with the node stopped and the rights of its service:",

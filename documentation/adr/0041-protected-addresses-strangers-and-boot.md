@@ -1,4 +1,4 @@
-# ADR 0039: Whom a node protects, what strangers may store, and blocks at boot
+# ADR 0041: Whom a node protects, what strangers may store, and blocks at boot
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
@@ -86,6 +86,8 @@ an address yet.
   runs the decision engine, the gate and one pass of the reconciler, then
   exits. Overrides, expiries, the allow-list and `enforce.max_entries` count
   as always, and there is no second copy of the blocks that could be stale.
+- **The emergency stop and the end of a trial** (ADR 0040) keep the blocks
+  out: the command asks the same switch as the node, without changing it.
 - **Protected addresses without a network.** Interface addresses and those
   that the names of peers resolve to are unknown this early. The node
   records them in `<state_dir>/addresses.json` whenever it builds its

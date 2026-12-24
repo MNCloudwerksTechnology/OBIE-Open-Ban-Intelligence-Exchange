@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -121,7 +122,7 @@ func runTeardownFirewall(args []string, stdout, stderr io.Writer) int {
 
 // runRestoreFirewall puts the blocks the stopped node has stored into the
 // table inet obie, as the unit obied-restore.service does before the network
-// starts (ADR 0039). SIGTERM, delivered as ctx, ends it.
+// starts (ADR 0041). SIGTERM, delivered as ctx, ends it.
 func runRestoreFirewall(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	const program = "obied restore-firewall"
 	fs := newFlagSet(program)
@@ -143,6 +144,10 @@ func runRestoreFirewall(ctx context.Context, args []string, stdout, stderr io.Wr
 	// What goes well is one line, not one per block.
 	level, _ := logging.ParseLevel(cfg.Log.Level)
 	n, err := restoreFirewall(ctx, cfg, logging.New(stderr, max(level, slog.LevelWarn)))
+	if errors.Is(err, daemon.ErrStopped) {
+		_, _ = fmt.Fprintf(stderr, "%s: nothing to restore: blocking is stopped until you release it: sudo obiectl release-blocking\n", program)
+		return ExitOK
+	}
 	if err != nil {
 		restoreProblem(err).write(stderr, program)
 		return ExitFailure
