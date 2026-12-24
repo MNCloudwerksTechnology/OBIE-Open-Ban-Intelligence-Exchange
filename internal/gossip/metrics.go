@@ -29,10 +29,13 @@ const (
 	RateLimited Outcome = "rate_limited"
 	// TooLarge: the message exceeds obieproto.MaxEventSize.
 	TooLarge Outcome = "too_large"
+	// UnlistedPublisher: the event is valid, but the mesh is closed and its
+	// publisher is not listed.
+	UnlistedPublisher Outcome = "unlisted_publisher"
 )
 
 // Outcomes lists every Outcome, e.g. to initialize counters.
-var Outcomes = [...]Outcome{Accepted, InvalidSignature, InvalidSchema, Expired, Duplicate, RateLimited, TooLarge}
+var Outcomes = [...]Outcome{Accepted, InvalidSignature, InvalidSchema, Expired, Duplicate, RateLimited, TooLarge, UnlistedPublisher}
 
 // Metrics observes the outcome of every message received from a peer,
 // with the peer that sent it; the node's own publications are not
@@ -88,7 +91,7 @@ var (
 	ignoresTotal = prometheus.NewCounter(prometheus.CounterOpts{
 		Namespace: "obie",
 		Name:      "gossip_ignores_total",
-		Help:      "Messages from peers that the validator ignored: duplicates known to the store, rate-limited, slightly expired or future-dated events.",
+		Help:      "Messages from peers that the validator ignored: duplicates known to the store, rate-limited, slightly expired or future-dated events, those of publishers a closed mesh does not list.",
 	})
 	graftsTotal = prometheus.NewCounter(prometheus.CounterOpts{
 		Namespace: "obie",

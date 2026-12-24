@@ -291,9 +291,9 @@ to every verdict on it, and *All its verdicts in the verdict view* to the
 peer's verdicts in the [verdicts view](#the-verdicts-view), also the
 revoked and expired ones.
 
-Trust is configured, not set in the console: change `trust.publishers` or
-`trust.default_weight` in `/etc/obie/obie.yaml` and reload `obied`; the
-view follows. Adding a bootstrap peer needs a restart.
+Trust is configured, not set in the console: change `trust.publishers`,
+`trust.default_weight`, `mesh.bootstrap` or a [roster
+file](configuration.md#roster) and reload `obied`; the view follows.
 
 ## The decisions view
 

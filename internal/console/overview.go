@@ -331,7 +331,7 @@ func (o *overview) waiting(owner string) (value, note string, waiting bool) {
 
 func (o *overview) peersNumber() keyNumber {
 	p := o.facts.Peers
-	note, empty := "no peer is configured in mesh.bootstrap", "no peer is configured in mesh.bootstrap"
+	note, empty := "no peer to connect to is configured", "no peer to connect to is configured"
 	if p.Configured > 0 {
 		note = fmt.Sprintf("%d of %d configured connected", p.Bootstrap, p.Configured)
 		empty = "connecting to " + plural(p.Configured, "configured peer", "configured peers")
@@ -457,8 +457,8 @@ func (o *overview) starting() *starting {
 			"connect within a minute. If none has connected after %d minutes, this page says so.",
 			plural(p.Configured, "configured peer", "configured peers"), int(startupGrace.Minutes()))})
 	} else if p.Connected == 0 {
-		s.Items = append(s.Items, startingItem{"Peers", "None will connect by themselves: no peer is configured in " +
-			"mesh.bootstrap. Other nodes that list this one can still connect to it."})
+		s.Items = append(s.Items, startingItem{"Peers", "None will connect by themselves: no address of a peer " +
+			"is configured. Other nodes that list this one can still connect to it."})
 	}
 	if o.noData() {
 		blocks := "The firewall applies each block within seconds of the decision."
@@ -564,7 +564,7 @@ func (o *overview) meshConditions() []condition {
 	case p.Configured == 0:
 		out = append(out, condition{Warning: true,
 			Title: "No peer is configured, so this node hears only its own reports.",
-			Next:  "Add the peers of your mesh to mesh.bootstrap and restart obied; the federation guide explains how."})
+			Next:  "Add the peers of your mesh to mesh.bootstrap and reload obied; the federation guide explains how."})
 	default:
 		title := fmt.Sprintf("No peer is connected: none of the %s configured peers answers.", count(p.Configured))
 		if p.Configured == 1 {

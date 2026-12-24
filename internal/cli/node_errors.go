@@ -27,7 +27,13 @@ const configReference = "every setting is described in /etc/obie/obie.yaml.examp
 func configProblem(path string, err error) problem {
 	check := "check the file again: sudo obied --check-config" + config.PathFlag(path)
 	var cfgErr *config.Error
+	var rosterErr *config.RosterError
 	switch {
+	case errors.As(err, &rosterErr):
+		return problem{id: "roster-file-unreadable", what: fmt.Sprintf("cannot use a roster file: %v", err),
+			why: "the node reads every file in roster.files at start and on every reload",
+			next: []string{"create the file, or let the user obie read it, or remove it from roster.files in " + path + "; then " +
+				check}}
 	case errors.As(err, &cfgErr):
 		p := problem{id: "config-invalid", what: fmt.Sprintf("the configuration %s is invalid:", path),
 			next: []string{"fix these settings, then " + check, configReference}}
@@ -50,8 +56,11 @@ func configProblem(path string, err error) problem {
 }
 
 // configMistake writes one mistake in a configuration file as
-// "file:line: setting: message", the form editors and grep understand.
+// "file:line: setting: message", with the roster file if it is in one, the form editors and grep understand.
 func configMistake(path string, p config.Problem) string {
+	if p.File != "" {
+		path = p.File
+	}
 	if p.Line > 0 {
 		return fmt.Sprintf("%s:%d: %s: %s", path, p.Line, p.Path, p.Message)
 	}

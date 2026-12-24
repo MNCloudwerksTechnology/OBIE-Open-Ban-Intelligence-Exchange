@@ -48,6 +48,14 @@ func TestValidateRules(t *testing.T) {
 		{"bootstrap invalid peer id", func(c *Config) { c.Mesh.Bootstrap = []string{"/ip4/192.0.2.1/tcp/4001/p2p/not-a-peer"} }, "mesh.bootstrap[0]", "invalid multiaddr"},
 		{"bootstrap garbage", func(c *Config) { c.Mesh.Bootstrap = []string{"seed.example.org:4001"} }, "mesh.bootstrap[0]", "invalid multiaddr"},
 
+		// mesh.membership and roster.files
+		{"membership closed", func(c *Config) { c.Mesh.Membership = MembershipClosed }, "", ""},
+		{"membership unknown", func(c *Config) { c.Mesh.Membership = "private" }, "mesh.membership", `must be one of ["open" "closed"], got "private"`},
+		{"membership empty", func(c *Config) { c.Mesh.Membership = "" }, "mesh.membership", "must be one of"},
+		{"roster files", func(c *Config) { c.Roster.Files = []string{"/etc/obie/a.yaml", "/etc/obie/b.yaml"} }, "", ""},
+		{"roster file relative", func(c *Config) { c.Roster.Files = []string{"roster.yaml"} }, "roster.files[0]", "absolute path"},
+		{"roster file twice", func(c *Config) { c.Roster.Files = []string{"/a.yaml", "/a.yaml"} }, "roster.files[1]", "duplicate roster file /a.yaml"},
+
 		// mesh.rate_limit
 		{"rate limit fractional rate", func(c *Config) { c.Mesh.RateLimit.Publisher.EventsPerSecond = 0.5 }, "", ""},
 		{"rate limit burst 1", func(c *Config) { c.Mesh.RateLimit.Peer.Burst = 1 }, "", ""},

@@ -120,8 +120,8 @@ func sleep(ctx context.Context, d time.Duration) bool {
 // watchConnections logs and reports peers connecting and disconnecting,
 // counts the connected peers, pings new peers, records when configured
 // peers were last seen, and forwards connectedness changes of bootstrap
-// peers to changed.
-func (m *Mesh) watchConnections(ctx context.Context, h host.Host, sub event.Subscription, changed map[peer.ID]chan struct{}) {
+// peers to their dialers.
+func (m *Mesh) watchConnections(ctx context.Context, h host.Host, sub event.Subscription) {
 	defer func() { _ = sub.Close() }()
 	for {
 		var e event.EvtPeerConnectednessChanged
@@ -146,9 +146,9 @@ func (m *Mesh) watchConnections(ctx context.Context, h host.Host, sub event.Subs
 			m.reportConnection(e.Peer, false)
 		}
 		peersConnected.Set(float64(len(h.Network().Peers())))
-		if ch, ok := changed[e.Peer]; ok {
+		if d := m.dialerOf(e.Peer); d != nil {
 			select {
-			case ch <- struct{}{}:
+			case d.changed <- struct{}{}:
 			default: // a change is already pending
 			}
 		}

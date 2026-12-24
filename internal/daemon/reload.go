@@ -12,20 +12,27 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
+	"github.com/MNCloudwerksTechnology/obie/internal/mesh"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 )
 
-// trustSetter is the mesh's part in a reload.
-type trustSetter interface {
-	SetTrust(config.Trust) error
+// peerSetter is the mesh's part in a reload.
+type peerSetter interface {
+	SetPeers(mesh.Peering) error
 }
 
-// reloader applies a new configuration to the running node: the trust
-// weights, the decision settings, the allow-list, the mode and the web
-// console, exactly the settings config.Settings marks reload. Everything
+// peeringOf returns what cfg says about the node's peers.
+func peeringOf(cfg *config.Config) mesh.Peering {
+	return mesh.Peering{Bootstrap: cfg.Mesh.Bootstrap, Trust: cfg.Trust, Membership: cfg.Mesh.Membership}
+}
+
+// reloader applies a new configuration to the running node: the peers with
+// their addresses and trust weights, the decision settings, the
+// allow-list, the mode and the web console, exactly the settings config.Settings marks reload. Everything
 // else needs a restart.
 type reloader struct {
-	// running is the configuration in effect, with the keys its file set;
+	// running is the configuration in effect, with the keys its file set
+	// and its roster files as they were read;
 	// only reload replaces it, never changing the one it replaces.
 	running  *config.File
 	self     string
@@ -33,7 +40,7 @@ type reloader struct {
 	env      sovereignty.Env
 	engine   *decision.Engine
 	blocking *blocking.Control
-	mesh     trustSetter
+	mesh     peerSetter
 	// audit is reopened on every reload and records reloads and mode
 	// changes; nil records nothing.
 	audit *audit.Log
@@ -44,9 +51,9 @@ type reloader struct {
 	log   *slog.Logger
 }
 
-// reload reopens the audit log, then reads the configuration, applies it
-// and records it in the audit log. If the configuration or an allow-list
-// file is invalid, it logs why and changes nothing.
+// reload reopens the audit log, then reads the configuration with
+// its roster files, applies it and records it in the audit log. If the
+// configuration, a roster file or an allow-list file is invalid, it logs why and changes nothing.
 func (r *reloader) reload(ctx context.Context) error {
 	_ = r.audit.Reopen() // a failure is logged and keeps the open file
 	r.log.Info("reloading the configuration")
@@ -54,17 +61,17 @@ func (r *reloader) reload(ctx context.Context) error {
 	if err != nil {
 		return r.reject(err)
 	}
-	next := file.Config
-	// The mesh keeps its listen addresses and bootstrap peers until a
-	// restart, so the allow-list protects those, not the new ones.
+	next := file.Effective()
+	// The mesh keeps its listen addresses until a restart, so the
+	// allow-list protects those, not the new ones.
 	allowCfg := *next
-	allowCfg.Mesh = r.running.Config.Mesh
+	allowCfg.Mesh.Listen = r.running.Config.Mesh.Listen
 	allow, err := sovereignty.Build(ctx, &allowCfg, r.env, r.log)
 	if err != nil {
 		return r.reject(fmt.Errorf("allow-list: %w", err))
 	}
-	// SetTrust is the only step that can fail; it comes first.
-	if err := r.mesh.SetTrust(next.Trust); err != nil {
+	// SetPeers is the only step that can fail; it comes first.
+	if err := r.mesh.SetPeers(peeringOf(next)); err != nil {
 		return r.reject(err)
 	}
 	r.engine.Reload(decision.NewPolicy(r.self, next.Trust, next.Decision), allow)
@@ -81,18 +88,28 @@ func (r *reloader) reload(ctx context.Context) error {
 		r.console(next.Console)
 	}
 
-	keys := config.ChangedOnRestart(r.running.Config, next)
+	keys := config.ChangedOnRestart(r.running.Config, file.Config)
 	if len(keys) > 0 {
 		r.log.Warn("configuration changes that need a restart were not applied", "keys", keys,
 			"next", "restart the node to apply them: sudo systemctl restart obied")
 	}
-	applied := config.ChangedOnReload(r.running.Config, next)
+	applied := r.running.ChangedOnReload(file)
 	r.running = r.running.Reload(file)
 	r.loads.reloaded(r.running, keys)
 	r.audit.Write(audit.ConfigReloaded(file.Path, applied, keys))
 	r.log.Info("configuration reloaded", "mode", next.Node.Mode, "allowlist_entries", len(allow.Entries()),
-		"publishers", len(next.Trust.Publishers), "console_enabled", next.Console.Enabled)
+		"publishers", len(next.Trust.Publishers), "roster_peers", rosterPeers(file), "roster_overruled", file.Overruled(),
+		"membership", next.Mesh.Membership, "console_enabled", next.Console.Enabled)
 	return nil
+}
+
+// rosterPeers counts the peers the roster files of file list.
+func rosterPeers(file *config.File) int {
+	n := 0
+	for _, r := range file.Rosters() {
+		n += r.Peers
+	}
+	return n
 }
 
 func (r *reloader) reject(err error) error {
