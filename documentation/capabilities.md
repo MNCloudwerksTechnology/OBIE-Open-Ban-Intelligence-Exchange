@@ -82,7 +82,9 @@ a date. **No plan yet** means nobody has planned it.
   It uses it only in enforce mode
   ([service sandbox](operations/install.md#the-service-sandbox)).
 - **Only you control it.** Root and the members of the group `obie` may
-  use `obiectl` and sign in to the web console. The Fail2Ban action runs as
+  use `obiectl` and sign in to the web console. A group of your choice, for
+  example for your monitoring, may look but change nothing
+  ([automation](operations/automation.md#read-only-access)). The Fail2Ban action runs as
   root, like Fail2Ban itself.
 
 ### Network

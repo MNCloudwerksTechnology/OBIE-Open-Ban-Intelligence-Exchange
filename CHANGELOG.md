@@ -57,6 +57,20 @@ All notable changes to OBIE are recorded in this file. The format follows
   `obiectl explain`, the console and `obie_enforcer_dropped_packets_total` show
   it; `obiectl summary` sums up a period without naming anyone
   ([ADR 0044](documentation/adr/0044-counting-what-blocks-drop.md)).
+- **A stable interface for programs.** The calls of the admin API are now
+  stable and described for machines
+  (`documentation/spec/admin-api-1.openapi.json`). `obiectl reload --json` and
+  the call behind it answer with what applies, what waits for a restart and a
+  digest of the configuration, or with every problem of the configuration,
+  roster and allow-list files. The status has that digest, when the
+  configuration was loaded, the last rejected reload and the settings that
+  wait for a restart; `obie_config_last_reload_success` and
+  `obie_config_last_reload_timestamp_seconds` show the last reload
+  ([Automation](documentation/operations/automation.md),
+  [ADR 0046](documentation/adr/0046-stable-admin-api-and-read-only-access.md)).
+- **Read-only access.** Members of the optional `admin.read_only_group` can
+  read everything through the admin socket but the web console's token, and
+  change nothing. The rights of `admin.socket_group` are unchanged.
 
 ### Changed
 

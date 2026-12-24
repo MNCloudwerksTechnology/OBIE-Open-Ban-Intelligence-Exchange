@@ -62,3 +62,5 @@ could still see the blocks of the old mode.
 - The answer is internal like the rest of the admin API. A stable,
   machine-readable form can add to it
   ([#4032](https://openproject.niew.dev/work_packages/4032)).
+- *Amended by [ADR 0046](0046-stable-admin-api-and-read-only-access.md)
+  (2026-12-24): the answer is stable, and a rejection is JSON.*

@@ -76,7 +76,8 @@ sudo systemctl restart obied    # everything else
 `systemctl reload` fails if the node rejects the file, and the node keeps
 running with its previous configuration. To see the outcome, use
 `sudo obiectl reload` instead: it reloads as well and prints what changed,
-which keys wait for a restart, or every problem.
+which keys wait for a restart, or every problem. For a program that manages
+nodes, see [Automation](automation.md).
 
 Each command returns when it is done, so a script can go on at once and can
 rely on the exit status: after a start or restart the node is ready, after a
