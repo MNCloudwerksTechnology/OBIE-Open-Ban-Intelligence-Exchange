@@ -16,8 +16,8 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/mocknet"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
-	"github.com/MNCloudwerksTechnology/obie/test/sim/internal/mocknet"
 )
 
 // world is one run of a scenario in one variant with one seed. It runs
