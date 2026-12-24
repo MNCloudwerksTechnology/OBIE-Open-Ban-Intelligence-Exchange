@@ -206,6 +206,42 @@ func TestLatestVerdictWins(t *testing.T) {
 	mustPut(t, db, first, false)
 }
 
+// TestFirstReports: a repeated report keeps the time of the first one, until
+// the publisher's verdict ended in between.
+func TestFirstReports(t *testing.T) {
+	clk := newClock()
+	db := newMemDB(t, clk)
+	ind := ipv4("203.0.113.7")
+	start := clk.Now()
+	want := func(when string, at map[string]time.Time) {
+		t.Helper()
+		got, err := db.FirstReports(ind.Key(), clk.Now())
+		if err != nil || len(got) != len(at) {
+			t.Fatalf("%s: %v, %v; want %v", when, got, err, at)
+		}
+		for p, first := range at {
+			if !got[p].Equal(first) {
+				t.Errorf("%s: %s first reported at %v, want %v", when, p, got[p], first)
+			}
+		}
+	}
+	mustPut(t, db, verdict(pubA, ind, start, time.Hour), true)
+	clk.Advance(10 * time.Minute)
+	mustPut(t, db, verdict(pubB, ind, clk.Now(), time.Hour), true)
+	clk.Advance(10 * time.Minute)
+	mustPut(t, db, verdict(pubA, ind, clk.Now(), time.Hour), true)
+	clk.Advance(10 * time.Minute)
+	last := verdict(pubA, ind, clk.Now(), time.Hour)
+	mustPut(t, db, last, true)
+	want("after two repetitions", map[string]time.Time{pubA: start, pubB: start.Add(10 * time.Minute)})
+	mustPut(t, db, revoke(pubA, last, clk.Now()), true)
+	want("after a revocation", map[string]time.Time{pubB: start.Add(10 * time.Minute)})
+	clk.Advance(2 * time.Hour) // B's expired
+	mustPut(t, db, verdict(pubA, ind, clk.Now(), time.Hour), true)
+	mustPut(t, db, verdict(pubB, ind, clk.Now(), time.Hour), true)
+	want("after they ended", map[string]time.Time{pubA: clk.Now(), pubB: clk.Now()})
+}
+
 func TestSameSecondTieBreaksOnID(t *testing.T) {
 	clk := newClock()
 	db := newMemDB(t, clk)

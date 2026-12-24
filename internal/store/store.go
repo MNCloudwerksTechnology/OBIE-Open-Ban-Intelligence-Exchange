@@ -67,6 +67,11 @@ type Store interface {
 	// obieproto.Indicator.Key) that are active at now, at most one per
 	// publisher, ordered by publisher.
 	ActiveVerdicts(indicatorKey string, now time.Time) ([]*obieproto.Event, error)
+	// FirstReports returns when each publisher of an active verdict on the
+	// indicator first reported it, by publisher: when it issued the first of
+	// its verdicts that followed each other while active, since a repeated
+	// report replaces the verdict before.
+	FirstReports(indicatorKey string, now time.Time) (map[string]time.Time, error)
 	// ListIndicators returns the indicators with at least one active verdict
 	// at now that match filter, ordered by key, one page at a time.
 	ListIndicators(now time.Time, filter Filter, page Page) (IndicatorPage, error)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/expr"
+	"github.com/google/nftables/userdata"
 	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 
@@ -25,9 +26,19 @@ import (
 type Backend struct {
 	log  *slog.Logger
 	opts Options
+
+	// families and perEntry are what the last matches and entries read of
+	// the counters, reading what the last List did. created is set from the
+	// creation of the table to the next List. old is set if the last table
+	// matches refused is one of an earlier version.
+	families [2]enforce.Count
+	perEntry bool
+	reading  enforce.Reading
+	created  bool
+	old      bool
 }
 
-var _ enforce.Enforcer = (*Backend)(nil)
+var _ enforce.Meter = (*Backend)(nil)
 
 // New returns the backend; it touches nothing before Setup.
 func New(opts Options, log *slog.Logger) *Backend {
@@ -68,9 +79,21 @@ func (b *Backend) chains(t *nftables.Table) []*nftables.Chain {
 	return out
 }
 
-// newSet returns the set of f.
+// newSet returns the set of f, whose elements each count what they drop
+// (ADR 0040). A kernel before Linux 5.8 ignores that.
 func newSet(t *nftables.Table, f family) *nftables.Set {
-	return &nftables.Set{Table: t, Name: f.set, KeyType: f.keyType, Interval: true, HasTimeout: true}
+	return &nftables.Set{Table: t, Name: f.set, KeyType: f.keyType, Interval: true, HasTimeout: true, Counter: true}
+}
+
+// ruleNote is the comment of obied's rules. It tells a table whose sets
+// count per entry from one of an earlier obied: the kernel's description of
+// a set, as far as the library reads it, does not.
+const ruleNote = "obie: counts per entry"
+
+// newRule is the rule in chain c that drops what the set of f holds.
+func newRule(t *nftables.Table, c *nftables.Chain, f family, setID uint32) *nftables.Rule {
+	return &nftables.Rule{Table: t, Chain: c, Exprs: ruleExprs(f, setID),
+		UserData: userdata.AppendString(nil, userdata.TypeComment, ruleNote)}
 }
 
 // ruleExprs is `<ip|ip6> saddr @<set> counter drop`.
@@ -102,7 +125,8 @@ func (b *Backend) Setup(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if ok {
+		switch {
+		case ok:
 			_, err := b.entries(conn, existing)
 			if err == nil {
 				b.log.Info("nftables: reusing table inet " + Table)
@@ -112,7 +136,9 @@ func (b *Backend) Setup(ctx context.Context) error {
 				return err
 			}
 			b.log.Warn("nftables: table inet "+Table+" holds elements obied did not add; replacing it", "error", err)
-		} else {
+		case b.old:
+			b.log.Info("nftables: table inet " + Table + " is one of an earlier version, without counts per entry; replacing it")
+		default:
 			b.log.Warn("nftables: table inet " + Table + " has an unexpected structure; replacing it")
 		}
 		conn.DelTable(existing)
@@ -128,19 +154,23 @@ func (b *Backend) Setup(ctx context.Context) error {
 	for _, c := range b.chains(t) {
 		conn.AddChain(c)
 		for i, f := range families {
-			conn.AddRule(&nftables.Rule{Table: t, Chain: c, Exprs: ruleExprs(f, sets[i].ID)})
+			conn.AddRule(newRule(t, c, f, sets[i].ID))
 		}
 	}
 	if err := flush(conn); err != nil {
 		return fmt.Errorf("create table inet %s: %w", Table, err)
 	}
+	b.created = true
 	b.log.Info("nftables: table inet "+Table+" created", "forward", b.opts.Forward)
 	return nil
 }
 
 // matches reports whether t has exactly the sets, chains and rules Setup
-// creates.
+// creates, and reads the rules' counters. If only the mark of the counts
+// per entry is missing, it sets b.old.
 func (b *Backend) matches(conn *nftables.Conn, t *nftables.Table) (bool, error) {
+	b.old, b.families = false, [2]enforce.Count{}
+	unmarked := false
 	if t.Flags != 0 { // e.g. dormant: its chains filter nothing
 		return false, nil
 	}
@@ -191,9 +221,24 @@ func (b *Backend) matches(conn *nftables.Conn, t *nftables.Table) (bool, error) 
 			if !reflect.DeepEqual(normalize(rules[j].Exprs), normalize(ruleExprs(f, 0))) {
 				return false, nil
 			}
+			if note, _ := userdata.GetString(rules[j].UserData, userdata.TypeComment); note != ruleNote {
+				unmarked = true
+			}
+			b.families[j] = b.families[j].Plus(ruleCount(rules[j]))
 		}
 	}
-	return true, nil
+	b.old = unmarked
+	return !unmarked, nil
+}
+
+// ruleCount returns what the rule r counted.
+func ruleCount(r *nftables.Rule) enforce.Count {
+	for _, e := range r.Exprs {
+		if c, ok := e.(*expr.Counter); ok {
+			return enforce.Count{Packets: c.Packets, Bytes: c.Bytes}
+		}
+	}
+	return enforce.Count{}
 }
 
 func sameChain(a, b *nftables.Chain) bool {
@@ -246,13 +291,25 @@ func (b *Backend) List(ctx context.Context) ([]enforce.Entry, error) {
 	if errors.Is(err, errForeign) {
 		return nil, fmt.Errorf("%w: %w", ErrDrift, err)
 	}
+	if err == nil {
+		b.reading = enforce.Reading{New: b.created || b.reading.New, IPv4: b.families[0], IPv6: b.families[1], PerEntry: b.perEntry}
+		b.created = false
+	}
 	return entries, err
+}
+
+// Reading returns what the last List read of the counters.
+func (b *Backend) Reading() enforce.Reading {
+	r := b.reading
+	b.reading.New = false
+	return r
 }
 
 // entries reads the entries of both sets of t.
 func (b *Backend) entries(conn *nftables.Conn, t *nftables.Table) ([]enforce.Entry, error) {
 	now := b.opts.Now()
 	var out []enforce.Entry
+	b.perEntry = true
 	for _, f := range families {
 		elems, err := conn.GetSetElements(newSet(t, f))
 		if err != nil {
@@ -261,6 +318,11 @@ func (b *Backend) entries(conn *nftables.Conn, t *nftables.Table) ([]enforce.Ent
 		mapped := make([]element, len(elems))
 		for i, el := range elems {
 			mapped[i] = element{key: el.Key, end: el.IntervalEnd, comment: el.Comment, timeout: el.Timeout, expires: el.Expires}
+			if el.Counter != nil {
+				mapped[i].dropped = enforce.Count{Packets: el.Counter.Packets, Bytes: el.Counter.Bytes}
+			} else if !el.IntervalEnd {
+				b.perEntry = false
+			}
 		}
 		entries, err := fromElements(mapped, now, now.Add(never))
 		if err != nil {

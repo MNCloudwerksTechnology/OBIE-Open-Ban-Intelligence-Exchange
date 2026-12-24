@@ -53,6 +53,9 @@ func (*memStore) Get(string) (*obieproto.Event, error) { return nil, store.ErrNo
 func (*memStore) ActiveVerdicts(string, time.Time) ([]*obieproto.Event, error) {
 	return nil, nil
 }
+func (*memStore) FirstReports(string, time.Time) (map[string]time.Time, error) {
+	return nil, nil
+}
 func (*memStore) ListIndicators(time.Time, store.Filter, store.Page) (store.IndicatorPage, error) {
 	return store.IndicatorPage{}, nil
 }

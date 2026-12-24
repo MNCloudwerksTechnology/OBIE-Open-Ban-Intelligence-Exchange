@@ -149,6 +149,58 @@ type Decision struct {
 	// Reason explains the state in one line.
 	Reason      string
 	EvaluatedAt time.Time
+	// First is the first report that counts in the decision; for a
+	// force-block without one, the operator's.
+	First Report
+}
+
+// Report says who reported an indicator, and when.
+type Report struct {
+	By Reporter
+	// At is when the report was issued, by its publisher's clock; zero for
+	// none and for the operator's override.
+	At time.Time
+}
+
+// Reporter is who reported an indicator, seen from this node.
+type Reporter uint8
+
+// Reporters.
+const (
+	ReportedByNone Reporter = iota
+	// ReportedByNode is this node.
+	ReportedByNode
+	// ReportedByPeer is another node.
+	ReportedByPeer
+	// ReportedByOperator is the operator of this node, by a force-block.
+	ReportedByOperator
+)
+
+// firstReport returns the earliest report of the publishers that count in
+// d; first holds when each began to report, if not with its present
+// verdict. Of two at the same second, it is this node's.
+func firstReport(d *Decision, first map[string]time.Time) Report {
+	var r Report
+	for i := range d.Publishers {
+		c := &d.Publishers[i]
+		if !c.Contributes {
+			continue
+		}
+		at := c.IssuedAt
+		if f, ok := first[c.PeerID]; ok && f.Before(at) {
+			at = f.UTC()
+		}
+		if r.By == ReportedByNone || at.Before(r.At) || (at.Equal(r.At) && c.Local) {
+			r = Report{By: ReportedByPeer, At: at}
+			if c.Local {
+				r.By = ReportedByNode
+			}
+		}
+	}
+	if r.By == ReportedByNone && d.State == StateBlock {
+		r.By = ReportedByOperator
+	}
+	return r
 }
 
 // GroupTally is how a group of publishers counts in a decision: once,
