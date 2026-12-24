@@ -95,9 +95,13 @@ how much it trusts them, whether it starts in observe mode, and which
 addresses it must never block. If containers publish ports on this server,
 it also proposes to protect those. Every question offers a safe default. An
 existing configuration file is only replaced after you agree; the old one
-is kept as a backup. With --non-interactive the answers come from the
-flags, and the same answers always write the same file; only
---protect-published auto depends on what this server runs.`,
+is kept as a backup. Its values are the suggestions then, and settings the
+assistant does not ask about are kept: run it again to add a peer.
+
+With --non-interactive the answers come from the flags, and the same
+answers always write the same file; only --protect-published auto depends
+on what this server runs. Nothing is taken over from an existing file: the
+assistant names the settings that --force takes away.`,
 			examples: []example{
 				{"Answer the questions and write /etc/obie/obie.yaml:", "sudo obied setup"},
 				{"Write it without questions, with one peer and your office network:",

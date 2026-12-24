@@ -110,6 +110,11 @@ All notable changes to OBIE are recorded in this file. The format follows
   `admin.socket_group` the service may not use, each with the next step. The
   `obied failed` log line points to the self-check only for causes it can
   name.
+- **Running `obied setup` again keeps your configuration.** The values of a
+  valid configuration are the suggestions, its peers stay unless you remove
+  them, and settings the assistant does not ask about are kept. The summary
+  names what your answers take away; `--non-interactive` names every setting
+  that `--force` takes away.
 
 ## [0.1.0] - 2026-10-01
 

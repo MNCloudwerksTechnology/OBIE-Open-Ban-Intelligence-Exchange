@@ -55,6 +55,22 @@ type Answers struct {
 	// server passes on too, such as that to ports published by containers.
 	// It selects the nftables backend in observe mode as well.
 	Forward bool
+	// Backend is enforce.backend of the configuration that is replaced;
+	// empty selects nftables where a backend is written at all.
+	Backend config.Backend
+	// Kept are the settings of the configuration that is replaced which the
+	// assistant does not ask about, in the order of the reference.
+	Kept []Kept
+	// covered are the networks that files named by the replaced configuration
+	// protect: its allow-list files and the peers of its roster files.
+	covered []sovereignty.Entry
+}
+
+// Kept is a setting taken over from the configuration that is replaced.
+type Kept struct {
+	Key string
+	// YAML is its value, on one line.
+	YAML string
 }
 
 // Peer is a node this node connects to and whose verdicts it trusts.
@@ -64,6 +80,20 @@ type Peer struct {
 	PeerID  string
 	Name    string
 	Weight  float64
+	// More are further addresses of the peer. A peer of a configuration that
+	// is replaced may have several, or none: then Address is empty, and the
+	// node only trusts it.
+	More []string
+	// Untrusted is set for such a peer without an entry in trust.publishers.
+	Untrusted bool
+}
+
+// Addresses are all addresses of the peer.
+func (p Peer) Addresses() []string {
+	if p.Address == "" {
+		return nil
+	}
+	return append([]string{p.Address}, p.More...)
 }
 
 // Defaults returns the answers the assistant suggests: the default state
@@ -266,12 +296,22 @@ func (a Answers) Protects(addr netip.Addr) bool {
 		entries = append(entries, sovereignty.Entry{Prefix: p, Source: sovereignty.SourceConfig})
 	}
 	for _, p := range a.Peers {
-		if m, err := ma.NewMultiaddr(p.Address); err == nil {
+		entries = append(entries, peerEntries(p.Addresses())...)
+	}
+	entries = append(entries, a.covered...)
+	_, ok := sovereignty.NewAllowlist(entries...).Match(netip.PrefixFrom(addr, addr.BitLen()))
+	return ok
+}
+
+// peerEntries are the literal IP addresses among the addresses of peers.
+func peerEntries(addrs []string) []sovereignty.Entry {
+	var entries []sovereignty.Entry
+	for _, addr := range addrs {
+		if m, err := ma.NewMultiaddr(addr); err == nil {
 			if ip, err := netip.ParseAddr(hostOf(m)); err == nil {
 				entries = append(entries, sovereignty.Entry{Prefix: netip.PrefixFrom(ip, ip.BitLen()), Source: sovereignty.SourceBootstrap})
 			}
 		}
 	}
-	_, ok := sovereignty.NewAllowlist(entries...).Match(netip.PrefixFrom(addr, addr.BitLen()))
-	return ok
+	return entries
 }

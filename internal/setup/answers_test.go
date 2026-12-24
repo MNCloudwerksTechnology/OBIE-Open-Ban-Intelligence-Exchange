@@ -3,6 +3,7 @@ package setup
 import (
 	"errors"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestParsePeer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got, err := ParsePeer(tt.spec)
-		if err != nil || got != tt.want {
+		if err != nil || !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("ParsePeer(%q) = %+v, %v; want %+v", tt.spec, got, err, tt.want)
 		}
 	}

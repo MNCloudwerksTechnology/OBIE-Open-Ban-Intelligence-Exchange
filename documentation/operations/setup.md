@@ -56,6 +56,24 @@ if the file is still the unchanged example that `install.sh` installed. A
 replaced file is kept as `/etc/obie/obie.yaml.bak` (or `.bak.1`, `.bak.2`,
 … if that name is taken).
 
+### Run it again to change something
+
+Run the assistant again to add a peer or a network. With a configuration of
+your own, the suggestions are the values it has now, so Enter keeps them:
+
+- It shows the peers the node has and asks whether to keep them; then you
+  add more. Enter the address of a peer the node knows already, and it takes
+  the place of the old one, with the same name and trust weight suggested.
+- If your answer to the last question leaves out networks that the file
+  protects now, the assistant asks before it removes them.
+- Settings it does not ask about are kept, such as `decision.quorum` or
+  `metrics.listen`. The summary lists them. A setting that has its default
+  value is left out of the new file, and so are comments; the backup has them.
+- The summary names everything your answers take away or change.
+
+A configuration that is not valid gives no suggestions: the assistant says
+why and starts from the defaults.
+
 When it has written the file, the assistant tells you what to do next:
 start the node, run the self-check and open the
 [tutorial](../getting-started.md#6-connect-fail2ban) where it goes on with
@@ -100,7 +118,9 @@ sudo obied setup --non-interactive \
 | `--config <file>` | the file to write | `/etc/obie/obie.yaml` |
 
 Without `--force`, an existing file is left alone and the assistant exits
-with status 1. The address of your SSH session is not added on its own in
+with status 1. The flags alone make the file, whatever the existing one
+holds: the assistant names every setting that replacing it takes away or
+changes, when it refuses and again before it replaces. The address of your SSH session is not added on its own in
 this mode: pass it with `--allow`, or the assistant ends with a lockout
 warning. A wrong answer exits with status 2 and names the flag.
 

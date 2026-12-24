@@ -492,13 +492,11 @@ Exchange them over a channel where you know who you are talking to. Open
 port 4001, TCP and UDP, for the peer in your firewall
 ([how](operations/federation.md#open-the-mesh-port)).
 
-Run the setup assistant again. Press Enter at every question, except
-three: paste the peer's address at `Peer address`, name the peer
-`friend`, and answer `y` to replace the file. Coming back to this step
-after step 10? Then also answer `n` at question 4 and `y` when the
-assistant asks whether to start in
-[enforce mode](glossary.md#enforce-mode) anyway, or the node goes back to
-observe mode.
+Run the setup assistant again. It suggests what your configuration says
+now and keeps the rest. Press Enter at every question, except three: paste
+the peer's address at `Peer address`, name the peer `friend`, and answer
+`y` to replace the file. Come back to this step for every further peer:
+the assistant then shows the peers you have, and Enter keeps them.
 
 ```sh
 sudo obied setup
