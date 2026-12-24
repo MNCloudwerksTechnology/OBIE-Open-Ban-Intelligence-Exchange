@@ -92,7 +92,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   keeps and accepts, also per address, and `mesh.relay_peers` how many get
   every event at once; before, both were fixed at a few dozen
   ([Size a hub](documentation/operations/federation.md#size-a-hub),
-  [ADR 0052](documentation/adr/0052-hub-capacity.md)). The defaults are
+  [ADR 0055](documentation/adr/0055-hub-capacity.md)). The defaults are
   unchanged. `obie_peers_refused_total` counts refusals by every limit;
   `obie_peers_trimmed_total` and `obie_gossip_unsent_total` are new.
 

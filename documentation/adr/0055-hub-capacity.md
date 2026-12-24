@@ -1,4 +1,4 @@
-# ADR 0052: The capacity of a hub is configured
+# ADR 0055: The capacity of a hub is configured
 
 - **Status:** Accepted; replaces the fixed marks of
   [ADR 0007](0007-mesh-host-and-bootstrap.md)

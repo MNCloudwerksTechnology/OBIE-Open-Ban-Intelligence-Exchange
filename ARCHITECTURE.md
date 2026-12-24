@@ -260,7 +260,7 @@ Only the packages that exist today are listed in detail; the remaining
   and a resource manager (`limits.go`). Their limits are go-libp2p's own with
   water marks 32/128, unless `mesh.connections` sets them for a hub; with
   `mesh.relay_peers` the hub then sends every event to all its peers
-  (ADR 0052). It
+  (ADR 0055). It
   is ready once it listens; zero connected peers is a valid, degraded state
   shown in the status detail, never "not ready". Every `mesh.bootstrap` peer
   is dialed at start, or once a reload adds it, and redialed whenever it is disconnected, with

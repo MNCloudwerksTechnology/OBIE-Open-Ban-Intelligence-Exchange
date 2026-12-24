@@ -174,7 +174,7 @@ signature check. Token buckets limit the events accepted per publisher
 them are dropped and not relayed. libp2p's resource manager bounds
 connections and streams, and the connection manager trims them back when
 there are more than 128. A hub can be set to accept more
-([ADR 0052](documentation/adr/0052-hub-capacity.md)). Events expire from the store with their TTL, and
+([ADR 0055](documentation/adr/0055-hub-capacity.md)). Events expire from the store with their TTL, and
 what the store keeps for publishers without a trust weight is bounded for
 all of them together, whatever they sign: verdicts, ended verdicts and
 withdrawals of verdicts it has not seen. They cannot take the room of a
