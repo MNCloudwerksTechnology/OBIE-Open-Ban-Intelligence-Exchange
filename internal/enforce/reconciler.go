@@ -363,6 +363,22 @@ func (r *Reconciler) backoff(n int) time.Duration {
 func (r *Reconciler) Reconcile(ctx context.Context) error {
 	r.enfMu.Lock()
 	defer r.enfMu.Unlock()
+	return r.reconcile(ctx)
+}
+
+// Settle is Reconcile for a caller that needs the outcome, such as a reload
+// call: it runs at once, also while the loop waits for a retry, and gives up
+// waiting for a pass in progress when ctx ends.
+func (r *Reconciler) Settle(ctx context.Context) error {
+	if err := r.lock(ctx); err != nil {
+		return err
+	}
+	defer r.enfMu.Unlock()
+	return r.reconcile(ctx)
+}
+
+// reconcile is Reconcile for callers that hold enfMu.
+func (r *Reconciler) reconcile(ctx context.Context) error {
 	mode := r.gate.Mode()
 	if mode != config.ModeEnforce {
 		return r.observe(ctx)
@@ -406,6 +422,18 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 // again, instead of with the next pass, which may be a retry later. It
 // waits for a backend call in progress, at most until ctx ends.
 func (r *Reconciler) Withdraw(ctx context.Context) error {
+	if err := r.lock(ctx); err != nil {
+		return err
+	}
+	defer r.enfMu.Unlock()
+	if r.gate.Mode() == config.ModeEnforce {
+		return nil
+	}
+	return r.observe(ctx)
+}
+
+// lock takes enfMu, waiting at most until ctx ends.
+func (r *Reconciler) lock(ctx context.Context) error {
 	for !r.enfMu.TryLock() {
 		select {
 		case <-ctx.Done():
@@ -413,11 +441,7 @@ func (r *Reconciler) Withdraw(ctx context.Context) error {
 		case <-time.After(lockPoll):
 		}
 	}
-	defer r.enfMu.Unlock()
-	if r.gate.Mode() == config.ModeEnforce {
-		return nil
-	}
-	return r.observe(ctx)
+	return nil
 }
 
 // observe withdraws the entries once after the switch to observe mode (or

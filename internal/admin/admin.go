@@ -157,6 +157,9 @@ type Info struct {
 	// Console reports the web console and replaces its token; the console
 	// endpoints answer 503 when nil.
 	Console ConsoleService
+	// Reload reloads the configuration and returns once it applies, or an
+	// ErrReloadRejected; the endpoint answers 503 when nil.
+	Reload func(context.Context) (ReloadResponse, error)
 	// Now returns the current time; time.Now when nil.
 	Now func() time.Time
 }
@@ -218,6 +221,7 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	handleVerdicts(mux, info, log)
 	handleEnforced(mux, info, log)
 	handleConsole(mux, info, log)
+	handleReload(mux, info, log)
 	return mux
 }
 

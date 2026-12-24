@@ -42,6 +42,8 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Roster files.** `roster.files` lists peers with name, trust weight and
   addresses in files of their own; an incomplete or invalid file rejects the
   reload as a whole.
+- **`obiectl reload`** reloads the configuration and prints which settings
+  changed, which need a restart, or every problem of a rejected file.
 
 ### Changed
 
@@ -115,6 +117,11 @@ All notable changes to OBIE are recorded in this file. The format follows
   them, and settings the assistant does not ask about are kept. The summary
   names what your answers take away; `--non-interactive` names every setting
   that `--force` takes away.
+- **`systemctl start`, `restart` and `reload` tell the real result.** Start
+  and restart return when the node is ready and fail if it cannot start. A
+  reload returns when the new configuration applies, also in the firewall,
+  and fails if the node rejects it. After the update, restart the node once:
+  the old program does not know the reload call yet.
 
 ## [0.1.0] - 2026-10-01
 

@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
@@ -26,16 +25,6 @@ var teardownFirewall = func(ctx context.Context) (removed bool, err error) {
 // removes the directory after ExecStopPost, so every start writes it anew.
 const teardownRecord = "teardown-on-stop"
 
-// teardownRecordPath returns the path of the record; empty when the process
-// does not run in a systemd unit with a RuntimeDirectory=.
-func teardownRecordPath() string {
-	dir, _, _ := strings.Cut(os.Getenv("RUNTIME_DIRECTORY"), ":")
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, teardownRecord)
-}
-
 // teardownOnStop reports whether a node running cfg wants its table removed
 // when it stops.
 func teardownOnStop(cfg *config.Config) bool {
@@ -44,7 +33,7 @@ func teardownOnStop(cfg *config.Config) bool {
 
 // recordTeardown writes the record of a node that starts with cfg.
 func recordTeardown(cfg *config.Config, log *slog.Logger) {
-	path := teardownRecordPath()
+	path := runtimePath(teardownRecord)
 	if path == "" {
 		return
 	}
@@ -58,7 +47,7 @@ func recordTeardown(cfg *config.Config, log *slog.Logger) {
 // recordedTeardown returns what the node that ran last recorded; ok is false
 // if there is no record.
 func recordedTeardown() (teardown, ok bool) {
-	path := teardownRecordPath()
+	path := runtimePath(teardownRecord)
 	if path == "" {
 		return false, false
 	}

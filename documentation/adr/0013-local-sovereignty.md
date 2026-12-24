@@ -83,6 +83,8 @@ any address — without restarting the node for every change.
   allow-list overrules is stored, but the response carries a warning.
   `GET /v1/status` reports the current mode; `obiectl status` prints it
   first and in capitals.
+- *Amended by [ADR 0043](0043-service-readiness-and-reload-result.md): the
+  reload call of the admin API does the same and answers.*
 - **Reload on SIGHUP:** `obied` re-reads its configuration file and builds
   a new allow-list (with the running `mesh.listen` and `mesh.bootstrap`,
   which the mesh keeps until a restart). If either is invalid, the error is logged and the

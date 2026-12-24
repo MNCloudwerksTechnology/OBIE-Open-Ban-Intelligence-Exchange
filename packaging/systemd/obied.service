@@ -19,17 +19,23 @@ After=network-online.target nftables.service
 Wants=network-online.target
 
 [Service]
-Type=exec
+# obied reports when every part of it runs, so that systemctl start and
+# restart return with a working node, or fail.
+Type=notify
 User=obie
 Group=obie
 ExecStartPre=/usr/local/bin/obied --config /etc/obie/obie.yaml --check-config
 ExecStart=/usr/local/bin/obied --config /etc/obie/obie.yaml
-ExecReload=/bin/kill -HUP $MAINPID
+# Returns once the new configuration applies and fails if the node rejects
+# it. SIGHUP reloads as well, without an answer.
+ExecReload=/usr/local/bin/obiectl --timeout 60s reload
 # Removes the table inet obie only if the node was started with
 # enforce.nftables.teardown_on_stop, which it records in RUNTIME_DIRECTORY.
 ExecStopPost=-/usr/local/bin/obied teardown-firewall --on-stop --config /etc/obie/obie.yaml
 Restart=on-failure
 RestartSec=5s
+# Opening a large event store takes a while on a slow disk.
+TimeoutStartSec=5min
 # obied stops within node.shutdown_timeout (10s by default).
 TimeoutStopSec=30s
 

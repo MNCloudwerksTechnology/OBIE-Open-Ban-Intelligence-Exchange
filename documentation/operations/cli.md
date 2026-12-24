@@ -304,6 +304,7 @@ obiectl [global flags] <command> [flags] [arguments]
 | Decide | [`unoverride`](#obiectl-unoverride) | remove your override of an address or range |
 | Report | [`report`](#obiectl-report) | publish a signed verdict on an attacking address or range |
 | Report | [`revoke`](#obiectl-revoke) | withdraw a verdict this node published |
+| Manage | [`reload`](#obiectl-reload) | reload the configuration and say whether the node accepted it |
 | Manage | [`stop-blocking`](#obiectl-stop-blocking) | emergency stop: remove every block now and block nothing until released |
 | Manage | [`release-blocking`](#obiectl-release-blocking) | end the emergency stop: do what node.mode says again |
 | Manage | [`try-blocking`](#obiectl-try-blocking) | block on trial: without your confirmation it ends by itself |
@@ -721,6 +722,30 @@ sudo obiectl revoke 203.0.113.7
 
 # Withdraw one verdict by its event ID
 sudo obiectl revoke --reason incident_closed 1b4e28ba-2fa1-41d2-883f-0016d3cca427
+```
+
+### obiectl reload
+
+Reload the configuration and say whether the node accepted it.
+
+```text
+obiectl reload
+```
+
+Lets the node read its configuration file again, with the roster and
+allow-list files it names, and returns once the new settings apply, also in
+the firewall. It then lists the settings that changed, and those that need a
+restart. If a file has a mistake, the node keeps the configuration it runs
+with; the command lists every problem and exits with status 1.
+
+sudo systemctl reload obied runs this command. SIGHUP reloads too, but gives
+no answer.
+
+Examples:
+
+```sh
+# Apply a changed configuration
+sudo obiectl reload
 ```
 
 ### obiectl stop-blocking

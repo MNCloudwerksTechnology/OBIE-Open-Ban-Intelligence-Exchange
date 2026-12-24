@@ -202,7 +202,7 @@ func (t *tool) writeOverview(b *strings.Builder) {
 func (t *tool) writeCommandHelp(b *strings.Builder, c commandHelp, fs *flag.FlagSet) {
 	fmt.Fprintf(b, "%s %s: %s\n\nUsage:\n", t.name, c.name, c.summary)
 	for _, u := range c.usage {
-		fmt.Fprintf(b, "  %s %s %s\n", t.name, c.name, u)
+		fmt.Fprintf(b, "  %s\n", strings.TrimSpace(t.name+" "+c.name+" "+u))
 	}
 	fmt.Fprintf(b, "\n%s\n", strings.TrimSpace(c.description))
 	if hasFlags(fs) {

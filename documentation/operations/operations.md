@@ -73,9 +73,14 @@ sudo systemctl reload obied     # node.mode, trust, decision, allowlist (with ex
 sudo systemctl restart obied    # everything else
 ```
 
-A reload with an invalid file is rejected and logged, and the node keeps
-running with its previous configuration. Keys that need a restart are
-logged as `configuration changes that need a restart were not applied`.
+`systemctl reload` fails if the node rejects the file, and the node keeps
+running with its previous configuration. To see the outcome, use
+`sudo obiectl reload` instead: it reloads as well and prints what changed,
+which keys wait for a restart, or every problem.
+
+Each command returns when it is done, so a script can go on at once and can
+rely on the exit status: after a start or restart the node is ready, after a
+reload the new configuration applies.
 
 ## Override the mesh
 

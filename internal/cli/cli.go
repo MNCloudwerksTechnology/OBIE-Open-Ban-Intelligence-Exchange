@@ -152,6 +152,7 @@ func runNode(ctx context.Context, reload <-chan struct{}, program string, args [
 	log := logs.Logger(daemon.Component)
 	log.Info("configuration loaded", "path", *configPath, "mode", cfg.Node.Mode)
 	recordTeardown(cfg, log)
+	recordSocket(cfg, log)
 	opts := daemon.Options{Reload: reload, File: file, LoadConfig: func() (*config.File, error) { return config.LoadFile(*configPath) }}
 	if err := daemon.Run(ctx, cfg, logs, opts); err != nil {
 		log.Error("obied failed", "error", err, "next", startNext(err, *configPath))

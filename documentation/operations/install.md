@@ -76,8 +76,11 @@ sudo usermod -aG obie "$USER"      # obiectl for your user (log in again)
 obiectl status
 ```
 
-`systemctl reload obied` sends SIGHUP (re-reads the configuration, reopens
-the audit log). Logs go to the journal (`journalctl -u obied`); for the
+`systemctl start` and `restart` return once every part of the node runs, and
+fail if it cannot start. `systemctl reload obied` runs `obiectl reload`: the
+node re-reads its configuration and reopens the audit log. It returns when
+the new configuration applies and fails if the node rejects it or cannot
+reach the firewall; the reason is in the journal. Logs go to the journal (`journalctl -u obied`); for the
 decision audit log set `audit.path: /var/log/obie/audit.jsonl` — the unit
 creates `/var/log/obie` for it.
 
@@ -90,7 +93,7 @@ capability (needed by the nftables backend) and these directories:
 |-----------|---------|----------|
 | `/etc/obie` | `ConfigurationDirectory=obie` | `obie.yaml`, [allow-list](../glossary.md#allow-list) files (read-only for obied) |
 | `/var/lib/obie` | `StateDirectory=obie` (0700) | `FORMAT`, `node.key`, `db/`, `blocking.json`; `stop-blocking` if you [stopped blocking with the file](stop-blocking.md#the-stop-file) |
-| `/run/obie` | `RuntimeDirectory=obie` (0750) | admin socket `obie.sock` |
+| `/run/obie` | `RuntimeDirectory=obie` (0750) | admin socket `obie.sock`; what the node records for its unit |
 | `/var/log/obie` | `LogsDirectory=obie` (0750) | audit log, if configured |
 
 Everything else is read-only or hidden (`ProtectSystem=strict`,
