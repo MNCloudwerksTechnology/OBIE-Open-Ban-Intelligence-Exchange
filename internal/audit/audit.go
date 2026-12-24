@@ -3,7 +3,7 @@
 // so Loki, Elasticsearch, Splunk and other SIEMs ingest it as is. The file
 // is only ever appended to and is reopened on SIGHUP, so logrotate can
 // move it away (ADR 0015); with node.retention the node does so itself
-// (ADR 0050). The last records are also kept in memory, with
+// (ADR 0051). The last records are also kept in memory, with
 // or without a file, and both can be read back newest first for the
 // console's activity timeline (ADR 0025).
 package audit
@@ -60,7 +60,7 @@ const (
 	// ActionRevocation: this node revoked one of its verdicts.
 	ActionRevocation Action = "revocation"
 	// ActionAddressErased: the operator erased an address from the node; the
-	// record does not name it (ADR 0050).
+	// record does not name it (ADR 0051).
 	ActionAddressErased Action = "address-erased"
 	// ActionPeerConnected: the mesh connected to a peer.
 	ActionPeerConnected Action = "peer-connected"
@@ -209,7 +209,7 @@ type Options struct {
 	// Now is the clock of @timestamp; time.Now when nil.
 	Now func() time.Time
 	// MaxAge is the most time a record is kept, in memory, in the file and in
-	// the files it was moved to (node.retention); 0 for no limit (ADR 0050).
+	// the files it was moved to (node.retention); 0 for no limit (ADR 0051).
 	MaxAge time.Duration
 }
 

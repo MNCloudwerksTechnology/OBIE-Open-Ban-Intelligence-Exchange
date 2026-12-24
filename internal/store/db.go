@@ -63,7 +63,7 @@ type Options struct {
 	// MaxAge is the most time the store keeps what it holds of an address:
 	// an event, a verdict and an ended one from when they were issued, and
 	// an override from when it expired (node.retention); 0 for no limit. An
-	// override in effect is kept (ADR 0050).
+	// override in effect is kept (ADR 0051).
 	MaxAge time.Duration
 	// Trusted are the peer IDs of the publishers whose verdicts count for
 	// the operator; see SetTrusted. What the store keeps for all others is
@@ -135,7 +135,7 @@ type DB struct {
 	endedFull   atomic.Bool
 	// guests bounds what is kept for publishers besides that (ADR 0042).
 	guests guests
-	// queue names the events that wait to be sent (ADR 0049).
+	// queue names the events that wait to be sent (ADR 0050).
 	queue outgoing
 
 	// statfs asks about the disk and syncDB brings the database onto it;

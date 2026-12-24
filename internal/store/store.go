@@ -60,7 +60,7 @@ type Store interface {
 	// peers. If it is accepted, it waits until Sent, across restarts, unless
 	// it expires. The peers get only what they need: a verdict that replaces
 	// a waiting one takes its place, and one withdrawn before any peer could
-	// know of it is not sent, nor is its revocation (ADR 0049).
+	// know of it is not sent, nor is its revocation (ADR 0050).
 	PutOutgoing(ev *obieproto.Event) (accepted bool, err error)
 	// NextOutgoing returns the event to be sent next, or ErrNotFound if none
 	// waits: revocations first, then verdicts, each in the order they were

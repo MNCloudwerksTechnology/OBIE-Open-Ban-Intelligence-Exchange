@@ -16,7 +16,7 @@ import (
 const OutgoingPath = "/v1/outgoing"
 
 // OutgoingStatus counts this node's events that wait to be sent to its
-// peers, which accept only so many a second (ADR 0049).
+// peers, which accept only so many a second (ADR 0050).
 type OutgoingStatus struct {
 	// Withdrawals are revocations, which are sent first; Reports verdicts.
 	Withdrawals int `json:"withdrawals"`

@@ -90,7 +90,7 @@ func settle(t *testing.T, from, to *node, held ...*obieproto.Event) {
 
 // TestHeldUntilAPeerJoins: events published while no peer is on the topic
 // count on the node at once, wait, and reach the first peer that joins; a
-// verdict withdrawn meanwhile never leaves the node (ADR 0049).
+// verdict withdrawn meanwhile never leaves the node (ADR 0050).
 func TestHeldUntilAPeerJoins(t *testing.T) {
 	a := newNode(t)
 	v, withdrawn := a.verdict(t, time.Now(), 3600), a.verdict(t, time.Now(), 3600)

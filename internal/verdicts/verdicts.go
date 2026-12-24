@@ -409,7 +409,7 @@ func (s *Service) own(now time.Time, page store.Page) ([]*obieproto.Event, strin
 // Erase withdraws this node's active verdicts on the indicators whose keys
 // match, runs erase and returns how many it withdrew. It forgets the counts
 // of repeated reports on them. Nothing is reported meanwhile, and the log
-// names no address (ADR 0050).
+// names no address (ADR 0051).
 func (s *Service) Erase(ctx context.Context, match func(indicatorKey string) bool, erase func() error) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

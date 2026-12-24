@@ -15,7 +15,7 @@ import (
 )
 
 // This file keeps which of this node's events wait to be sent to the peers
-// (ADR 0049). A peer ignores what exceeds its rate limit and never takes it
+// (ADR 0050). A peer ignores what exceeds its rate limit and never takes it
 // later, so the node sends no faster than peers accept, and what waits
 // meanwhile is on disk. The events themselves are stored like any other;
 // an entry of the queue only names one.
@@ -39,7 +39,7 @@ type queued struct {
 	// Fresh is set for a verdict that replaces none a peer may still count,
 	// so if it is withdrawn before it was sent, no peer needs to know.
 	Fresh bool `json:"fresh,omitempty"`
-	// Erase is set if the event is to be erased once it was sent (ADR 0050).
+	// Erase is set if the event is to be erased once it was sent (ADR 0051).
 	Erase bool `json:"erase,omitempty"`
 
 	lane lane

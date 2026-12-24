@@ -42,7 +42,7 @@ func (l *Log) keep(e *Entry) {
 
 // kept returns the records in memory numbered from and above, newest
 // first, and how many of the records numbered above after are no longer
-// kept; nil stands for one that was forgotten (ADR 0050). The caller holds
+// kept; nil stands for one that was forgotten (ADR 0051). The caller holds
 // mu.
 func (l *Log) kept(after uint64) (entries []*Entry, lost int) {
 	oldest := uint64(1)

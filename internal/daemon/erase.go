@@ -22,7 +22,7 @@ import (
 // eraserComponent is the logger name of the eraser.
 const eraserComponent = "erasure"
 
-// eraser erases an address from every place that keeps it (ADR 0050).
+// eraser erases an address from every place that keeps it (ADR 0051).
 type eraser struct {
 	verdicts *verdicts.Service
 	store    *store.DB

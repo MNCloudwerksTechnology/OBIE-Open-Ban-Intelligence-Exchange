@@ -268,7 +268,6 @@ func TestErase(t *testing.T) {
 	var late *obieproto.Event
 	for _, addr := range []string{"11.0.0.1", "11.0.0.10"} {
 		ind := ipv4(addr)
-		late = nil
 		for _, pub := range []string{pubA, pubB, pubC} {
 			first := put(verdict(pub, ind, clk.Now().Add(-time.Minute), time.Hour))
 			put(revoke(pub, first, clk.Now()))

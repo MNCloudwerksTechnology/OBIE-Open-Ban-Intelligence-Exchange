@@ -12,7 +12,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 )
 
-// ErasuresPath erases an address or range everywhere on this node (ADR 0050).
+// ErasuresPath erases an address or range everywhere on this node (ADR 0051).
 const ErasuresPath = "/v1/erasures"
 
 // ErasureTimeout bounds an erasure: every kept audit log is searched, also

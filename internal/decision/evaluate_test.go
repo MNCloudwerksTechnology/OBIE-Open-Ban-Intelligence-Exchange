@@ -306,7 +306,7 @@ func TestDecide(t *testing.T) {
 	if d := Decide(target, local, p, Rules{Allowlist: allow}, t0); d.State != StateAllowed || d.Autoblock {
 		t.Errorf("allow-listed autoblock: %+v", d)
 	}
-	if d := Decide(target, blocking, p, t0); d.State != StateBlock || d.Sovereignty.Effect != sovereignty.EffectNone {
+	if d := Decide(target, blocking, p, Rules{}, t0); d.State != StateBlock || d.Sovereignty.Effect != sovereignty.EffectNone {
 		t.Errorf("no rules: %+v", d)
 	}
 

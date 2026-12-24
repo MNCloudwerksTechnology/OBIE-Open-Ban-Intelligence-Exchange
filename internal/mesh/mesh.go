@@ -466,7 +466,7 @@ func (m *Mesh) Publish(ctx context.Context, ev *obieproto.Event) error {
 }
 
 // Held reports whether this node's event with the ID id waits to be sent:
-// for a peer to join the topic, or for its turn (ADR 0049).
+// for a peer to join the topic, or for its turn (ADR 0050).
 func (m *Mesh) Held(id string) bool {
 	m.mu.Lock()
 	g := m.gossip

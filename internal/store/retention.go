@@ -14,7 +14,7 @@ import (
 )
 
 // This file limits how long the store keeps what it holds of an address
-// (Options.MaxAge, ADR 0050). An event counts from when it was issued, not
+// (Options.MaxAge, ADR 0051). An event counts from when it was issued, not
 // from when it ended: the limit answers how old what is stored can be.
 
 // expiry returns when the event ev ends for the store: when it expires, or

@@ -70,7 +70,9 @@ func allRecords(t *testing.T, path string) map[string][]*Entry {
 	return out
 }
 
-func about(addr string) Record { return Record{Action: ActionLocalReport, Indicator: ipv4(addr), Reason: "r"} }
+func about(addr string) Record {
+	return Record{Action: ActionLocalReport, Indicator: ipv4(addr), Reason: "r"}
+}
 
 // line is an audit line at at, as an earlier run wrote it.
 func line(at time.Time, addr string) string {

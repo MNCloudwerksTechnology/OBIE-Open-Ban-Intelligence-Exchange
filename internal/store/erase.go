@@ -34,7 +34,7 @@ type Erased struct {
 const eraseBatch = 250
 
 // Erase removes everything the store holds about the indicators whose keys
-// match (ADR 0050). It remembers the IDs of the erased events, which name no
+// match (ADR 0051). It remembers the IDs of the erased events, which name no
 // address, until they expire: a replay is a duplicate, so an erased verdict
 // does not return. Withdraw this node's own verdicts first. Blocks are not
 // covered: they belong to package tally.

@@ -95,7 +95,7 @@ type Node struct {
 	// limit (ADR 0047).
 	MemoryLimit Size `yaml:"memory_limit"`
 	// Retention is the most time the node keeps an address; 0 for no limit
-	// (ADR 0050).
+	// (ADR 0051).
 	Retention Retention `yaml:"retention"`
 }
 

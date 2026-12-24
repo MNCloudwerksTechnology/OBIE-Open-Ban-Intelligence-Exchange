@@ -75,7 +75,7 @@ func revokeAll(ctx context.Context, client *admin.Client, reason string, wait ti
 	}
 
 	left, progress := -1, time.Now()
-	for {
+	for polls := 0; ; polls++ {
 		call, cancel := callContext(ctx, program, requestTimeout)
 		out, err := client.Outgoing(call, true, store.MaxPageLimit)
 		cancel()
@@ -86,7 +86,7 @@ func revokeAll(ctx context.Context, client *admin.Client, reason string, wait ti
 		if res.Unsent == 0 {
 			break
 		}
-		if left < 0 && !asJSON {
+		if polls == 1 && !asJSON { // a few are sent at once
 			_, _ = fmt.Fprintf(stdout, "Waiting until %s sent to the peers; this may take %s.\n",
 				wasOrWere(res.Unsent, "withdrawal"), formatDuration(max(time.Duration(out.Seconds*float64(time.Second)), time.Second)))
 		}
@@ -97,7 +97,7 @@ func revokeAll(ctx context.Context, client *admin.Client, reason string, wait ti
 		}
 		time.Sleep(revokePoll)
 	}
-	if left > 0 && res.Unsent == 0 {
+	if res.Unsent == 0 && (left > 0 || res.Withdrawn > 0) {
 		time.Sleep(revokeSettle) // handed to the connections; let them travel
 	}
 

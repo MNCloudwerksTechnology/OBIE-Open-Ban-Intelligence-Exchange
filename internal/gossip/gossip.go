@@ -241,7 +241,7 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 // SendLimit returns the pace of a node's own events: limit, but at most 80 %
 // of accept, what the node itself accepts from one publisher, and half its
 // burst. Peers ignore for good what exceeds their mesh.rate_limit.publisher,
-// which is usually the same as the node's own (ADR 0049).
+// which is usually the same as the node's own (ADR 0050).
 func SendLimit(limit, accept config.TokenBucket) config.TokenBucket {
 	return config.TokenBucket{
 		EventsPerSecond: min(limit.EventsPerSecond, 0.8*accept.EventsPerSecond),
@@ -347,7 +347,7 @@ func messageID(msg *pb.Message) string {
 // checked like a received one and stored locally first, so it takes effect
 // on this node even without peers. It is sent at once if a peer is on the
 // topic and the pace allows (Options.SendLimit). Otherwise it waits in the
-// store, also across a restart, withdrawals before reports (ADR 0049).
+// store, also across a restart, withdrawals before reports (ADR 0050).
 func (g *Gossip) Publish(ctx context.Context, ev *obieproto.Event) error {
 	if ev.Publisher.PeerID != g.self.String() {
 		return fmt.Errorf("publish event %s by %s: %w", ev.ID, ev.Publisher.PeerID, ErrNotLocal)

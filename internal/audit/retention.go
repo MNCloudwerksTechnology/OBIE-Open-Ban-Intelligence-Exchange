@@ -21,7 +21,7 @@ import (
 )
 
 // This file keeps no record longer than Options.MaxAge, and erases those
-// about an address (ADR 0050). For the limit, the file in use is only moved
+// about an address (ADR 0051). For the limit, the file in use is only moved
 // away, so that a log shipper that follows it sees nothing twice. The files
 // moved away, by the node or by logrotate, are deleted when they are past the
 // limit, or rewritten without the records that are.
