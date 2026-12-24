@@ -22,7 +22,7 @@ Every `v*` tag publishes, for linux/amd64 and linux/arm64:
 - `obie-<version>-linux-<arch>.tar.gz` — static `bin/obied` and
   `bin/obiectl`, `install.sh`, `etc/obie.yaml` (the example
   configuration), `systemd/obied.service`, `systemd/obied-restore.service`,
-  `fail2ban/action.d/obie.conf`, the manual pages and the bash, zsh and fish completions of both tools
+  the Fail2Ban action, filters and jails below `fail2ban/`, the manual pages and the bash, zsh and fish completions of both tools
   below `share/`, `LICENSE.md`, `README.md`;
 - `obie-<version>-linux-<arch>.obied.cdx.json` and `….obiectl.cdx.json` —
   CycloneDX SBOMs of the two binaries;
@@ -62,7 +62,9 @@ sudo ./install.sh
    `/etc/systemd/system`, runs `systemctl daemon-reload` and, if obied is
    enabled already and the unit is new, enables `obied-restore.service`;
 5. installs the Fail2Ban action as `/etc/fail2ban/action.d/obie.conf` if
-   Fail2Ban is installed (see the [Fail2Ban guide](../guides/fail2ban.md)).
+   Fail2Ban is installed (see the [Fail2Ban guide](../guides/fail2ban.md)),
+   and its filters and jails for websites, switched off
+   ([web attacks](../guides/web-attacks.md)).
 
 It never starts obied. Write the configuration with the setup assistant,
 or review the installed one, then start the node and let it check itself
@@ -179,7 +181,7 @@ experiment with.
 
 1. Read the release notes.
 2. Extract the new tarball and run `sudo ./install.sh` again: it replaces
-   the binaries, the unit and the Fail2Ban action and keeps
+   the binaries, the unit and the Fail2Ban action, filters and jails, and keeps
    `/etc/obie/obie.yaml` (compare it with the new `obie.yaml.example`).
 3. `sudo systemctl restart obied`.
 
@@ -211,7 +213,8 @@ sudo systemctl disable --now obied
 sudo obied teardown-firewall            # removes the table inet obie, if any
 sudo rm /etc/systemd/system/obied.service /etc/systemd/system/obied-restore.service
 sudo rm /usr/local/bin/obied /usr/local/bin/obiectl
-sudo rm -f /etc/fail2ban/action.d/obie.conf
+sudo rm -f /etc/fail2ban/action.d/obie.conf /etc/fail2ban/jail.d/obie-web.conf \
+  /etc/fail2ban/filter.d/obie-caddy-*.conf
 cd /usr/local/share && sudo rm -f man/man1/obied.1 man/man1/obiectl.1 \
   bash-completion/completions/obied bash-completion/completions/obiectl \
   zsh/site-functions/_obied zsh/site-functions/_obiectl \

@@ -62,6 +62,7 @@ install.sh: kept /etc/obie/obie.yaml; the current example is /etc/obie/obie.yaml
 install.sh: installed /etc/systemd/system/obied-restore.service
 install.sh: installed /etc/systemd/system/obied.service
 install.sh: installed the Fail2Ban action /etc/fail2ban/action.d/obie.conf (override it in obie.local)
+install.sh: installed Fail2Ban jails for websites, switched off: /etc/fail2ban/jail.d/obie-web.conf
 install.sh: done. Next steps:
 …
 ```
