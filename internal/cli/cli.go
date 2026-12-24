@@ -8,12 +8,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
 	"github.com/MNCloudwerksTechnology/obie/internal/logging"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/version"
 )
@@ -138,6 +140,7 @@ func runNode(ctx context.Context, reload <-chan struct{}, program string, args [
 		return ExitInvalidConfig
 	}
 	if *checkOnly {
+		warnNamedAllowlist(ctx, *configPath, file.Config, stderr, program)
 		if _, err := fmt.Fprintf(stdout, "%s: configuration %s is valid\n", program, *configPath); err != nil {
 			_, _ = fmt.Fprintf(stderr, "%s: writing result: %v\n", program, err)
 			return ExitIOError
@@ -152,6 +155,10 @@ func runNode(ctx context.Context, reload <-chan struct{}, program string, args [
 	log := logs.Logger(daemon.Component)
 	log.Info("configuration loaded", "path", *configPath, "mode", cfg.Node.Mode)
 	recordTeardown(cfg, log)
+	if heap := memory.Of(cfg).Heap(); heap > 0 {
+		debug.SetMemoryLimit(int64(heap))
+		log.Info("memory limit set", "memory_limit", cfg.Node.MemoryLimit.String(), "heap_limit", heap.String())
+	}
 	opts := daemon.Options{Reload: reload, File: file, LoadConfig: func() (*config.File, error) { return config.LoadFile(*configPath) }}
 	if err := daemon.Run(ctx, cfg, logs, opts); err != nil {
 		log.Error("obied failed", "error", err, "next", startNext(err, *configPath))
@@ -178,4 +185,15 @@ func parse(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (code int,
 		return ExitOK, true
 	}
 	return 0, false
+}
+
+// warnNamedAllowlist names the host names and provider sets of the
+// allow-list that cannot be used now. The configuration is valid all the
+// same: the node starts, and keeps protecting what it last knew of them.
+func warnNamedAllowlist(ctx context.Context, path string, cfg *config.Config, stderr io.Writer, program string) {
+	for _, w := range sovereignty.CheckNamed(ctx, cfg.Allowlist, sovereignty.Env{}).Warnings() {
+		problem{id: "allowlist-source-unusable", what: fmt.Sprintf("warning: allow-list: %s cannot be used now: %s", w.Subject, strings.Join(strings.Fields(w.Err.Error()), " ")),
+			why:  "the node starts all the same and keeps protecting the addresses it last knew; it tries again by itself",
+			next: []string{"check the name or put a complete file in place, or change allowlist.hosts and allowlist.sets in " + path}}.write(stderr, program)
+	}
 }

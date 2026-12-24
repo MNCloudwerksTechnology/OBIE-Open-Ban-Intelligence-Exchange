@@ -122,6 +122,7 @@ internal/           all non-public code (one package per concern listed above)
   identity/         persistent Ed25519 node key (<state_dir>/node.key); peer ID, signing
   lifecycle/        ordered subsystem start/stop with timeouts; status and readiness
   logging/          slog JSON handler; per-component loggers
+  memory/           what limits fit the memory of the server (ADR 0043)
   mesh/             go-libp2p host, bootstrap peers with backoff, connection gate, peer view
   ops/              /healthz, /readyz and Prometheus /metrics
   peercred/         local user of an admin socket or console connection; who may use them
@@ -499,6 +500,8 @@ Only the packages that exist today are listed in detail; the remaining
   buckets), stored verdicts (`store.max_indicators`, the verdict expiring
   first is evicted, never this node's own), admin request bodies (413) and
   HTTP headers, and the time of every HTTP request (ADR 0017).
+  `internal/memory` relates `store.max_indicators` and `node.memory_limit`
+  to the server's memory for the setup and the self-check (ADR 0043).
 - **Quality gate.** `make ci` (gofmt check, `go vet`, golangci-lint,
   race-enabled tests, govulncheck, actionlint on the CI workflows) must pass
   before every commit. Tool versions are pinned in the `Makefile`. The CI

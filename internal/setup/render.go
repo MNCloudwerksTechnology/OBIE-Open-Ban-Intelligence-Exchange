@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 )
 
 // ReferenceURL is the configuration reference, which describes every key.
@@ -56,6 +57,17 @@ func Render(a Answers, path string) ([]byte, error) {
 		w("  # To block, set enforce here and enforce.backend: nftables, then restart.\n")
 	}
 	w("  mode: %s\n", a.Mode)
+	limited := a.Limits != memory.Limits{}
+	if limited {
+		w("  # The memory the node stays within, so that the other programs of this\n")
+		w("  # server keep enough. store.max_indicators and enforce.max_entries below\n")
+		w("  # are chosen to match: change them together.\n")
+		w("  memory_limit: %s\n", a.Limits.MemoryLimit)
+		w("\nstore:\n")
+		w("  # Most verdicts the node holds, about 3 KiB of memory each. When it is full,\n")
+		w("  # the verdict that expires first makes room.\n")
+		w("  max_indicators: %d\n", a.Limits.MaxIndicators)
+	}
 
 	w("\nmesh:\n")
 	w("  # Peers the node connects to at start; each address ends in the peer's ID.\n")
@@ -97,14 +109,21 @@ func Render(a Answers, path string) ([]byte, error) {
 		}
 	}
 
-	if a.Mode == config.ModeEnforce || a.Forward {
+	blocks := a.Mode == config.ModeEnforce || a.Forward
+	if blocks || limited {
 		w("\nenforce:\n")
+	}
+	if blocks {
 		if a.Mode == config.ModeObserve {
 			w("  # Used once node.mode is enforce; in observe mode nothing is blocked.\n")
 		}
 		w("  # Block through the nftables table inet obie, and nothing else; the\n")
 		w("  # shipped service grants the one capability it needs (CAP_NET_ADMIN).\n")
 		w("  backend: %s\n", config.BackendNFTables)
+	}
+	if limited {
+		w("  # Most addresses and networks blocked at once; the lowest scores are left out.\n")
+		w("  max_entries: %d\n", a.Limits.MaxEntries)
 	}
 	if a.Forward {
 		w("  nftables:\n")

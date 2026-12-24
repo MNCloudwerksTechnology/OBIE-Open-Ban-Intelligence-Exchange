@@ -36,6 +36,10 @@ question: whether blocks should cover those ports too
 and explains why they need it; see
 [Containers and published ports](../guides/nftables.md#containers-and-published-ports).
 
+On a server with little memory (less than about 7.5 GB) it also asks whether
+the node should stay within a share of it; see
+[Memory on a small server](#memory-on-a-small-server).
+
 With the suggested trust weight and the default settings, a single peer
 never gets an address blocked on your node on its own
 ([Federation](federation.md#choose-trust-weights-and-quorum) explains why).
@@ -80,7 +84,7 @@ For automated installs, give the answers as flags with
 `--non-interactive`. The assistant asks its questions only in a terminal:
 in a pipe or a script it asks nothing and points here. The same answers
 always write the same file as the questions would (only
-`--protect-published auto` looks at the server):
+`--protect-published auto` and `--memory-limit auto` look at the server):
 
 ```sh
 sudo obied setup --non-interactive \
@@ -96,6 +100,7 @@ sudo obied setup --non-interactive \
 | `--mode observe` or `--mode enforce` | observe or enforce mode | `observe` |
 | `--allow <address or network>` | an address or network never to block; repeat it for more | none |
 | `--protect-published yes`, `no` or `auto` | whether blocks cover ports published by containers too (`enforce.nftables.forward`) | `auto`: yes if the server has such ports now, which it then says |
+| `--memory-limit <size>`, `none` or `auto` | the memory the node stays within, e.g. `290MiB`; also sets `store.max_indicators` and `enforce.max_entries` to match | `auto`: 30 % of the memory if the default limits do not fit this server, which it then says |
 | `--force` | replace an existing configuration file, keeping the old one as a backup | an existing file is not replaced |
 | `--config <file>` | the file to write | `/etc/obie/obie.yaml` |
 
@@ -107,6 +112,31 @@ warning. A wrong answer exits with status 2 and names the flag.
 The shipped service lets `obied` write only to `/var/lib/obie` and
 `/var/log/obie`. For other directories the assistant prints the commands
 that create them and allow them to the service.
+
+### Memory on a small server
+
+With the default limits a node holds up to 1,000,000 verdicts, which can take
+3.6 GiB of memory. On a server where that is more than half, the assistant
+proposes limits that keep the node **below a third of the memory**, so that
+your website and its database keep the rest:
+
+| Memory of the server | `node.memory_limit` | `store.max_indicators` | `enforce.max_entries` |
+|---|---:|---:|---:|
+| 1 GB (967 MiB usable) | `290MiB` | 26,000 | 26,000 |
+| 2 GB (1,967 MiB usable) | `590MiB` | 124,000 | 100,000 |
+| 4 GB (3,900 MiB usable) | `1170MiB` | 314,000 | 100,000 |
+
+When the node holds that many verdicts, the ones that expire first make room
+for new ones; this server's own are never removed. What a node really uses on
+such servers is [measured](performance.md#on-a-server-with-1-or-2-gb). Below
+about 750 MiB of memory, 30 % is less than a node needs, and the assistant
+proposes the least it works with: 226 MiB for 5,000 verdicts.
+
+To change the limits later, set all three in `/etc/obie/obie.yaml` and
+restart `obied`. The self-check warns when they do not fit the server, or
+`node.memory_limit` is too small for the verdicts, and names values that do.
+A node that was set up without them, or before OBIE proposed them, can be
+limited the same way.
 
 ## Check the node
 

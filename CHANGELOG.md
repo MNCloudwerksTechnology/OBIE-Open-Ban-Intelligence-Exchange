@@ -42,8 +42,29 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Roster files.** `roster.files` lists peers with name, trust weight and
   addresses in files of their own; an incomplete or invalid file rejects the
   reload as a whole.
+- **Host names on the allow-list.** `allowlist.hosts` protects the current
+  addresses of host names, such as an office with dynamic DNS, and follows a
+  change within `allowlist.refresh_interval` (5 minutes) without a reload. If
+  a name does not resolve, its last known addresses stay protected, also
+  across a restart
+  ([ADR 0042](documentation/adr/0042-hosts-and-provider-sets-in-the-allow-list.md)).
+- **Provider sets.** `allowlist.sets` protects the networks of a CDN, a
+  payment service or another provider from a file that names the provider,
+  its source and its date. `obiectl explain` and the web console show them. A
+  stale or unreadable set is warned about and stays protected
+  ([format](documentation/operations/configuration.md#provider-sets)).
+- **Limits for small servers.** On a server with little memory `obied setup`
+  proposes limits that keep the node below a third of it (`node.memory_limit`,
+  `store.max_indicators`, `enforce.max_entries`; `--memory-limit`), and
+  `obied self-check` warns when the configured limits do not fit. Existing
+  configurations are unchanged; run the self-check after an upgrade
+  ([measurements](documentation/operations/performance.md#on-a-server-with-1-or-2-gb)).
 
 ### Changed
+
+- The systemd unit makes `obied` the first process the kernel ends when
+  memory runs out (`OOMScoreAdjust=500`) and keeps it within 80 % of the
+  server's memory (`MemoryMax=80%`).
 
 - A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones
   and protects the new addresses from blocking, without a restart.

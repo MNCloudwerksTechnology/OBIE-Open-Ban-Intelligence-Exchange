@@ -120,6 +120,12 @@ findings are inherent to what obied does:
 | `DeviceAllow=` | 0.1 | `PrivateDevices` default (`char-rtc:r`) |
 | `UMask=` | 0.1 | `UMask=0027`: the `obie` group may read the audit log |
 
+When memory runs out, the kernel ends `obied` before your website or
+database (`OOMScoreAdjust=500`), and it may use at most 80 % of the server's
+memory (`MemoryMax=80%`); systemd starts it again. That is only the backstop:
+the limits in the configuration keep the node far below it
+([memory on a small server](setup.md#memory-on-a-small-server)).
+
 The filter leaves out `@chown`: obied only changes the group of its admin
 socket when `admin.socket_group` differs from the unit's `Group=obie`. If
 you change one, change the other (in a drop-in) to match, or obied fails to
