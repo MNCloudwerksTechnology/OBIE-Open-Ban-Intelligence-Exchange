@@ -58,6 +58,15 @@ All notable changes to OBIE are recorded in this file. The format follows
   it; `obiectl summary` sums up a period without naming anyone
   ([ADR 0044](documentation/adr/0044-counting-what-blocks-drop.md)).
 
+- **Attacks on WordPress behind Caddy.** The release brings Fail2Ban filters
+  and jails for password guessing (`obie-caddy-login`, `obie-caddy-xmlrpc`)
+  and vulnerability scans (`obie-caddy-scan`), each with a reason and MITRE
+  ID of its own. `install.sh` installs them switched off. They do not count
+  requests of a proxy that Caddy does not trust, and `obied self-check` names
+  that proxy, or a log the jails cannot read
+  ([guide](documentation/guides/web-attacks.md),
+  [ADR 0046](documentation/adr/0046-web-jails-and-client-addresses.md)).
+
 ### Changed
 
 - The nftables sets count per entry. The first start after the update replaces

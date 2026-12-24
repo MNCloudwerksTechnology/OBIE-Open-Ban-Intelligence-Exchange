@@ -312,7 +312,12 @@ report the address with the failure count and the ban time as the verdict's
 lifetime, also if its ten log lines are 14 kB each; with `evidence=true`
 the matched lines must reach `obiectl`. The end of a ban, an unban by
 request and `unban --all` must revoke the verdict; a restart of Fail2Ban
-must neither revoke nor repeat it. Run on 2026-12-24:
+must neither revoke nor repeat it. The [filters for
+websites](../guides/web-attacks.md) are tested there too:
+`fail2ban-regex`, Fail2Ban's own rule test, must find exactly the attacker's
+address in lines that Caddy 2.6.2 and 2.11.9 logged, forged ones included
+(`TestWebFilters`), and lines of 500 kB must not hold it up
+(`TestWebFiltersLongLine`). Run on 2026-12-24:
 
 | Distribution (image) | Fail2Ban | Result |
 |---|---|---|

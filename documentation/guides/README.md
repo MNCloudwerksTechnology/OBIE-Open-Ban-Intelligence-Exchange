@@ -60,6 +60,8 @@ Learn how OBIE works with the tools it builds on, and tune them.
 
 - [Publishing Fail2Ban bans to OBIE](fail2ban.md): report more jails, and
   choose what each ban tells your peers.
+- [Detecting attacks on WordPress behind Caddy](web-attacks.md): ready-made
+  jails for a website, also behind a proxy or a content delivery network.
 - [Enforcing with nftables](nftables.md): how OBIE blocks, and how to
   block traffic that passes through the server.
 
