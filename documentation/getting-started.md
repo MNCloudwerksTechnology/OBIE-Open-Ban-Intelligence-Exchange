@@ -396,7 +396,7 @@ sudo journalctl -t obie-fail2ban -n 1 -o cat
 ```
 
 ```text
-could not report 203.0.113.7 of jail sshd to OBIE (obiectl exit code 1): obiectl report: nothing was reported: ipv4:203.0.113.7 is not a public address: 203.0.113.7/32 overlaps special-purpose range 203.0.113.0/24 Why: OBIE never reports private, loopback, link-local and other special-purpose addresses, nor the networks on your allow-list, so that no node blocks them because of you Next: this address is reserved for examples, like those in the help; report the attacking address from your log instead
+could not report 203.0.113.7 of jail sshd to OBIE (obiectl exit code 1): obiectl report: nothing was reported: ipv4:203.0.113.7 is not a public address: 203.0.113.7/32 overlaps special-purpose range 203.0.113.0/24 Why: OBIE never reports private, loopback, link-local and other special-purpose addresses, nor this node's own and its bootstrap peers' addresses, nor the networks on your allow-list, so that no node blocks them because of you Next: this address is reserved for examples, like those in the help; report the attacking address from your log instead
 ```
 
 ```sh
