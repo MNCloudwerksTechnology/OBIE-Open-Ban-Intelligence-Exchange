@@ -22,7 +22,8 @@ All notable changes to OBIE are recorded in this file. The format follows
   ([ADR 0051](documentation/adr/0051-retention-limit-and-erasure.md)).
 - **Erase an address.** `obiectl erase <address>` withdraws this node's verdict
   and removes the address from the database, the firewall and the audit log. It
-  prints what was removed and records the erasure without the address.
+  prints what was removed and records the erasure without the address. It ends
+  also while an attack fills the audit log.
 - **A clean exit.** `obiectl revoke --all` withdraws everything the node
   published, waits until it was sent and lists what was not.
 - **[Privacy page](documentation/operations/privacy.md).** Every place that
