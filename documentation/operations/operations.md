@@ -191,11 +191,12 @@ sudo obiectl identity
 
 First delete the `obie` lines from your Fail2Ban jails' `action` options
 and run `sudo systemctl restart fail2ban`: a reload does not change the
-actions of a running jail. Then stop the node, remove its firewall table
-and its files
+actions of a running jail. Then withdraw what the node published, stop it,
+remove its firewall table and its files
 ([step by step](../guides/uninstall.md)):
 
 ```sh
+sudo obiectl revoke --all
 sudo systemctl disable --now obied
 sudo obied teardown-firewall
 sudo rm /etc/systemd/system/obied.service /etc/systemd/system/obied-restore.service

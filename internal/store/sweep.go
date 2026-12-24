@@ -144,7 +144,7 @@ func (s *DB) expire(txn *badger.Txn, indexKey []byte, kept *[]keptEnded) (Change
 	case bytes.HasPrefix(target, prefixVerdict):
 		return s.expireVerdict(txn, target, at, kept)
 	case bytes.HasPrefix(target, prefixOverride):
-		return expireOverride(txn, target, at)
+		return s.expireOverride(txn, target, at)
 	}
 	return Change{}, nil
 }
@@ -158,7 +158,7 @@ func (s *DB) expireVerdict(txn *badger.Txn, key []byte, at time.Time, kept *[]ke
 		return change, nil
 	case err != nil:
 		return Change{}, err
-	case rec.Event.ExpiresAt().Unix() != at.Unix():
+	case s.expiry(rec.Event).Unix() != at.Unix():
 		// Stale index entry; the record's own entry handles it.
 		return Change{}, nil
 	case rec.Revoked:
@@ -171,7 +171,7 @@ func (s *DB) expireVerdict(txn *badger.Txn, key []byte, at time.Time, kept *[]ke
 	return change, txn.Delete(key)
 }
 
-func expireOverride(txn *badger.Txn, key []byte, at time.Time) (Change, error) {
+func (s *DB) expireOverride(txn *badger.Txn, key []byte, at time.Time) (Change, error) {
 	change := Change{Key: string(key[len(prefixOverride):]), Reason: ReasonExpiry}
 	o, err := getOverride(txn, key)
 	switch {
@@ -182,7 +182,7 @@ func expireOverride(txn *badger.Txn, key []byte, at time.Time) (Change, error) {
 	case o.ExpiresAt.Unix() != at.Unix():
 		return Change{}, nil
 	}
-	if err := archiveOverride(txn, &o); err != nil {
+	if err := s.archiveOverride(txn, &o); err != nil {
 		return Change{}, err
 	}
 	return change, txn.Delete(key)

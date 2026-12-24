@@ -137,6 +137,7 @@ anyway.
 | `GET /v1/status` | read | `obiectl status` |
 | `GET /v1/identity` | read | `obiectl identity` |
 | `GET /v1/peers` | read | `obiectl peers` |
+| `GET /v1/outgoing` | read | This node's events that [wait to be sent](monitoring.md#events-waiting-to-be-sent), withdrawals first; `obiectl status` has their number |
 | `GET /v1/decisions` | read | `obiectl decisions` |
 | `GET /v1/decisions/{indicator}` | read | `obiectl explain` |
 | `GET /v1/overrides` | read | `obiectl overrides` |
@@ -150,7 +151,8 @@ anyway.
 | `GET /v1/enforced` | read | `obiectl enforced` |
 | `GET /v1/summary` | read | `obiectl summary` |
 | `POST /v1/reports` | change | `obiectl report` |
-| `POST /v1/revocations` | change | `obiectl revoke` |
+| `POST /v1/revocations` | change | `obiectl revoke`; with `"all": true` it withdraws up to 100 verdicts, so repeat it until it withdraws none, then watch `GET /v1/outgoing?withdrawals=true` |
+| `POST /v1/erasures` | change | `obiectl erase`; may take minutes with large audit logs |
 | `GET /v1/indicators` | read | `obiectl indicators` |
 | `GET /v1/indicators/{indicator}` | read | `obiectl show` |
 | `POST /v1/reload` | change | `obiectl reload` |

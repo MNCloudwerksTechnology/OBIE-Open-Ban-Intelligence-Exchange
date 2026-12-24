@@ -73,7 +73,7 @@ func (m *publishingMesh) TopicPeers() int {
 }
 
 // Backlog counts the held events, which it sends one a second.
-func (m *publishingMesh) Backlog() (int, time.Duration) {
+func (m *publishingMesh) Backlog(bool) (int, time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.held), time.Duration(len(m.held)) * time.Second

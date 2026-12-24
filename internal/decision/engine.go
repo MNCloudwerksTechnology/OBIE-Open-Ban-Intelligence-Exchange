@@ -99,6 +99,8 @@ type Options struct {
 	// Allowlist is the effective allow-list. Nil allows nothing beyond the
 	// overrides; obied always passes one with the built-in ranges.
 	Allowlist *sovereignty.Allowlist
+	// MaxAge is Policy.MaxAge of every policy the engine gets.
+	MaxAge time.Duration
 }
 
 func (o Options) withDefaults() Options {
@@ -172,6 +174,7 @@ type Engine struct {
 // New returns the decision engine over st under policy p and the allow-list
 // in opts.
 func New(st store.Store, p Policy, log *slog.Logger, opts Options) *Engine {
+	p.MaxAge = opts.MaxAge
 	return &Engine{
 		store:      st,
 		policy:     p,
@@ -367,6 +370,7 @@ func (e *Engine) Flush() {
 // indicator and every force-block, notifying block changes with
 // CauseReload.
 func (e *Engine) Reload(p Policy, allow *sovereignty.Allowlist) {
+	p.MaxAge = e.opts.MaxAge
 	e.workMu.Lock()
 	defer e.workMu.Unlock()
 	e.rulesMu.Lock()

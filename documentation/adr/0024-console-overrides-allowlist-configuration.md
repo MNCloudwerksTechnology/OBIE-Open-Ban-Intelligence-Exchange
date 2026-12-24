@@ -1,6 +1,8 @@
 # ADR 0024: Console overrides, allow-list and configuration views
 
 - **Status:** Accepted
+- **Amended by:** [ADR 0051](0051-retention-limit-and-erasure.md):
+  `node.retention` limits how long expired overrides stay
 - **Date:** 2026-09-28
 - **Work package:** [#1687](https://openproject.niew.dev/work_packages/1687)
   (epic [#1680](https://openproject.niew.dev/work_packages/1680)); extends

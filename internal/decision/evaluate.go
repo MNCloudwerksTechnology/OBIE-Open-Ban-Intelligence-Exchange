@@ -54,6 +54,9 @@ type Policy struct {
 	Quorum         int
 	MaxTTL         time.Duration
 	LocalAutoblock bool
+	// MaxAge ends a verdict that long after it was issued (node.retention);
+	// 0 for no limit. The Engine sets it from its Options.
+	MaxAge time.Duration
 }
 
 // NewPolicy builds the policy of the node with peer ID self from its
@@ -344,6 +347,9 @@ func contribution(v *obieproto.Event, p *Policy) Contribution {
 		Confidence: v.Verdict.Confidence,
 		IssuedAt:   v.IssuedAt.UTC(),
 		ExpiresAt:  v.ExpiresAt().UTC(),
+	}
+	if limit := c.IssuedAt.Add(p.MaxAge); p.MaxAge > 0 && c.ExpiresAt.After(limit) {
+		c.ExpiresAt = limit
 	}
 	if v.Evidence != nil {
 		c.Reason = v.Evidence.Reason

@@ -21,7 +21,12 @@ var (
 	// prefixExpiredOverride holds the overrides that expired (ADR 0024).
 	prefixExpiredOverride = []byte("h/o/")
 	// prefixTally holds what package tally keeps of the blocks (ADR 0044).
-	prefixTally     = []byte("t/")
+	prefixTally = []byte("t/")
+	// prefixQueue holds which events wait to be sent (ADR 0050).
+	prefixQueue = []byte("q/")
+	// maxAgeKey holds the Options.MaxAge that the entries were stored with,
+	// in nanoseconds (ADR 0051).
+	maxAgeKey       = []byte("m/max_age")
 	keySeparator    = []byte{0}
 	expiryKeyHeader = len(prefixExpiry) + 8
 )

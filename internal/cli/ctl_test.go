@@ -69,6 +69,33 @@ ops        running  yes    -      -
 	}
 }
 
+func TestOutgoingLine(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		o    *admin.OutgoingStatus
+		want string
+	}{
+		{"a node without it", nil, ""},
+		{"nothing waits", &admin.OutgoingStatus{Peers: 2}, ""},
+		{"a burst", &admin.OutgoingStatus{Withdrawals: 500, Reports: 1, Seconds: 62.4, Peers: 2},
+			"500 withdrawals and 1 report to the peers, sent within about 1m2s"},
+		{"almost done", &admin.OutgoingStatus{Withdrawals: 1, Seconds: 0.1, Peers: 1},
+			"1 withdrawal and 0 reports to the peers, sent within about 1s"},
+		{"no peer", &admin.OutgoingStatus{Reports: 3, Seconds: 0}, "0 withdrawals and 3 reports to the peers, until a peer is connected"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := outgoingLine(tt.o); got != tt.want {
+				t.Errorf("outgoingLine = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	var out bytes.Buffer
+	status := &admin.StatusResponse{Mode: "observe", Outgoing: &admin.OutgoingStatus{Reports: 3}}
+	if err := writeStatusTable(&out, status, "sudo obiectl"); err != nil || !strings.Contains(out.String(), "Waiting:  0 withdrawals and 3 reports") {
+		t.Errorf("status = %s, %v", out.String(), err)
+	}
+}
+
 func TestStatusWriteError(t *testing.T) {
 	n := newTestNode(t, "")
 	var stderr bytes.Buffer

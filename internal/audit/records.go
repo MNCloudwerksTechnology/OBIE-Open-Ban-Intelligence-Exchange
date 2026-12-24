@@ -237,3 +237,10 @@ func Blocking(action Action, origin Origin, note string, until time.Time, stoppe
 	}
 	return r
 }
+
+// AddressErased returns the record of an erasure, which removed the counted
+// entries. It does not name the address, nor whether it was a range.
+func AddressErased(removed map[string]int, origin Origin) Record {
+	return Record{Action: ActionAddressErased, Erased: removed, Origin: origin,
+		Reason: "the operator erased an address from this node"}
+}

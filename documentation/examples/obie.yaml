@@ -36,6 +36,12 @@ node:
   # limit. Set store.max_indicators to match: on a server with little memory
   # `obied setup` proposes both, and `obied self-check` checks them.
   memory_limit: none
+  # The most time the node keeps an address, e.g. 62d (1h to 3650d); none for
+  # no limit. It covers verdicts and withdrawals, ended verdicts, ended blocks,
+  # expired overrides and the audit log, which the node then rotates itself.
+  # Overrides in effect and the allow-list stay. No verdict of this node lives
+  # longer at the peers either. See documentation/operations/privacy.md.
+  retention: none
 
 admin:
   # Unix socket of the local admin API used by obiectl. Its directory must
@@ -88,6 +94,14 @@ mesh:
     peer:
       events_per_second: 50
       burst: 250
+  # How fast this node sends its own events. A peer ignores for good what
+  # exceeds its rate_limit.publisher, so more wait on disk, withdrawals
+  # first; `obiectl status` counts them. Raise it only after the publisher
+  # limit of every peer. The node never sends faster than 80 % of its own
+  # rate_limit.publisher, and at most half that burst at once.
+  send_limit:
+    events_per_second: 8
+    burst: 16
   # File the node appends one JSON line to for every copy of an event it
   # receives and every event it publishes (node, event, from, at, outcome),
   # for simulations and short diagnostics; about 230 bytes per copy, never
@@ -110,6 +124,7 @@ store:
   # an ended block counts in `obiectl summary`. About
   # 1 KiB each: other publishers' stay within a tenth of max_indicators per
   # state; this node's own are all kept (1,000 a day: about 30 MiB at 30d).
+  # node.retention ends it earlier if that is shorter.
   ended_retention: 30d
 
 roster:
@@ -255,7 +270,8 @@ audit:
   # documentation/operations/monitoring.md); the web console's activity
   # timeline reads it back. Empty disables it; otherwise an absolute file
   # path in an existing directory, e.g. /var/log/obie/audit.jsonl. SIGHUP
-  # reopens it (logrotate).
+  # reopens it (logrotate). With node.retention the node rotates it itself and
+  # removes older records, also from the files logrotate made.
   path: ""
 
 log:

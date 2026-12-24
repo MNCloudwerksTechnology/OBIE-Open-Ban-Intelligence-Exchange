@@ -29,7 +29,14 @@ func newTally(backend enforce.Enforcer, db *store.DB, cfg *config.Config, logs *
 	if _, ok := backend.(enforce.Meter); !ok {
 		return nil
 	}
-	return tally.New(db, tally.Options{Retention: cfg.Store.EndedRetention.Std()}, logs.Logger(tally.Name))
+	opts := tally.Options{Retention: cfg.Store.EndedRetention.Std()}
+	if limit := cfg.Node.Retention.Std(); limit > 0 {
+		// A block is forgotten in time before the limit, not at the first
+		// look after it.
+		opts.PruneInterval = pruneInterval(limit)
+		opts.Retention = min(opts.Retention, limit-2*opts.PruneInterval)
+	}
+	return tally.New(db, opts, logs.Logger(tally.Name))
 }
 
 // enforced lists the entries the backend applies, with what they did.

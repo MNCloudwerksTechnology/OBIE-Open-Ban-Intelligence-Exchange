@@ -52,7 +52,9 @@ func outcomeNotice(kind string, out *ActionOutcome) actionNotice {
 			n.Title = fmt.Sprintf("Your verdict on %s was published to %s.", addr, plural(out.Peers, "peer", "peers"))
 		}
 	case ActionRevoke:
-		if out.Held {
+		if out.Unsent {
+			n.Title = "Your verdict on " + addr + " was revoked before it was sent to any peer."
+		} else if out.Held {
 			n.Level = "warning"
 			n.Title = "Your verdict on " + addr + " is revoked on this node."
 			n.Lines = append(n.Lines, waitingText("the revocation", out))
@@ -71,14 +73,14 @@ func outcomeNotice(kind string, out *ActionOutcome) actionNotice {
 // once a peer is reachable, or after the events waiting before it.
 func waitingText(what string, out *ActionOutcome) string {
 	if out.Peers == 0 && out.Backlog <= 1 {
-		return "No peer is reachable now: " + what + " will be sent as soon as one is (unless obied restarts before)."
+		return "No peer is reachable now: " + what + " will be sent as soon as one is."
 	}
 	if out.Peers == 0 {
-		return fmt.Sprintf("No peer is reachable now: %s will be sent with the %s waiting, %s once a peer is reachable "+
-			"(unless obied restarts before).", what, plural(out.Backlog, "event", "events"), withinText(out.BacklogWait))
+		return fmt.Sprintf("No peer is reachable now: %s will be sent with the %s waiting, %s once a peer is reachable.",
+			what, plural(out.Backlog, "event", "events"), withinText(out.BacklogWait))
 	}
-	return fmt.Sprintf("It waits behind events of this node held while no peer was reachable: %s will be sent to the %s "+
-		"with the %s waiting, %s (unless obied restarts before).", what, plural(out.Peers, "peer", "peers"),
+	return fmt.Sprintf("It waits for its turn, because peers accept only so many events a second: %s will be sent to "+
+		"the %s with the %s waiting, %s.", what, plural(out.Peers, "peer", "peers"),
 		plural(out.Backlog, "event", "events"), withinText(out.BacklogWait))
 }
 
