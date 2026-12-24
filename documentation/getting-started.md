@@ -396,7 +396,7 @@ sudo journalctl -t obie-fail2ban -n 1 -o cat
 ```
 
 ```text
-could not report 203.0.113.7 of jail sshd to OBIE (obiectl exit code 1): obiectl report: nothing was reported: ipv4:203.0.113.7 is not a public address: 203.0.113.7/32 overlaps special-purpose range 203.0.113.0/24 Why: OBIE never reports private, loopback, link-local and other special-purpose addresses, nor the networks on your allow-list, so that no node blocks them because of you Next: this address is reserved for examples, like those in the help; report the attacking address from your log instead
+could not report 203.0.113.7 of jail sshd to OBIE (obiectl exit code 1): obiectl report: nothing was reported: ipv4:203.0.113.7 is not a public address: 203.0.113.7/32 overlaps special-purpose range 203.0.113.0/24 Why: OBIE never reports private, loopback, link-local and other special-purpose addresses, nor this node's own and its bootstrap peers' addresses, nor the networks on your allow-list, so that no node blocks them because of you Next: this address is reserved for examples, like those in the help; report the attacking address from your log instead
 ```
 
 ```sh
@@ -410,7 +410,7 @@ sudo fail2ban-client set sshd unbanip 203.0.113.7
 The message is what you want to see: the ban reached the node, and the
 node refused to report an example address. Every real ban of the jail now
 becomes a verdict. Fail2Ban's matched log lines never leave the server;
-only a hash and the number of failures do.
+only the number of failures does.
 
 If the message says `obied is not running` or `obied did not answer in
 time`, or there is no message, see

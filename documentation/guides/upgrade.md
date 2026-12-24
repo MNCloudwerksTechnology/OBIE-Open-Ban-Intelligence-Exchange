@@ -67,7 +67,9 @@ install.sh: done. Next steps:
 
 The next steps it lists are those of a first installation; you need none
 of them. `/etc/obie/obie.yaml.example` shows every setting of the new
-release, if the changelog names one you want. Start the node:
+release, if the changelog names one you want. If your Fail2Ban jails use
+OBIE's action, `sudo fail2ban-client reload` makes them use the new one.
+Start the node:
 
 ```sh
 sudo systemctl start obied

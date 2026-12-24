@@ -9,31 +9,37 @@ calls `obiectl report` for each ban:
 ```sh
 obiectl --socket /run/obie/obie.sock --timeout 5s report --ip <ip> \
     --protocol <protocol> --reason bruteforce --events <failures> \
-    --mitre T1110 --ttl <bantime>s --evidence-from-stdin
+    --mitre T1110 --ttl <bantime>s
 ```
 
-- **Only hashes leave the host.** Fail2Ban's matched log lines are piped to
-  `obiectl` on stdin and handed to `obied` over the local admin socket. `obied`
-  hashes them (`evidence.log_hash`) and drops them; the published verdict
-  carries the hash and the failure count, never the lines, usernames or
-  hostnames in them.
+- **Log lines never leave the host.** The published verdict carries the
+  failure count. With `evidence = true` it also carries an
+  [evidence hash](../glossary.md#evidence-hash) (`evidence.log_hash`): the
+  matched log lines are piped to `obiectl` on stdin and handed to `obied`
+  over the local admin socket, which hashes them and drops them. The lines,
+  usernames or hostnames in them are never published.
 - **The ban time is the verdict's lifetime.** It is rounded down to whole
   seconds and raised to at least 60 s, obied's minimum. A permanent ban
   (`bantime = -1`) uses `decision.default_ttl`. `obied` caps every TTL at
   `decision.max_ttl`.
 - **Fail2Ban is never blocked.** `obiectl` gives up after 5 s. If `obied` is
   down, hung or refuses the report (for example for an address on its
-  [allow-list](../glossary.md#allow-list)), the action logs the error to
-  syslog with the tag `obie-fail2ban` and still succeeds. The ban itself is
-  not affected.
+  [allow-list](../glossary.md#allow-list) or this server's own), the action
+  logs the error to syslog with the tag `obie-fail2ban` and still succeeds.
+  The ban itself is not affected.
 - **A manual ban counts as one event.** `fail2ban-client set <jail> banip`
   has no failures and no matched lines, so it reports one event without
   evidence.
 - **Unbanning does nothing by default.** The verdict expires with its TTL.
   With `revoke_on_unban = true` the action
-  [revokes](../glossary.md#revocation) the verdict when Fail2Ban lifts the ban.
-- **Restarts do not re-report.** Bans that Fail2Ban restores after a restart
-  were already reported (`norestored`).
+  [revokes](../glossary.md#revocation) the verdict when Fail2Ban lifts the ban:
+  when it expires, or with `fail2ban-client unban` or `set <jail> unbanip`.
+- **A restart of Fail2Ban changes nothing.** Bans that Fail2Ban restores after
+  a restart were already reported, so they are not reported again, and their
+  verdicts stay active, also with `revoke_on_unban = true`. Fail2Ban runs the
+  unban action for every ban when it stops; the action recognizes the bans
+  that continue because Fail2Ban keeps them in its ban database (`dbfile`).
+  The same holds when you stop a jail: its verdicts then last until their TTL.
 - **One verdict per address, shared by all jails.** If an address is banned
   again while its verdict is active, `obied` refreshes that verdict (new TTL,
   failure counts added up) instead of publishing a second one. A ban within
@@ -41,9 +47,15 @@ obiectl --socket /run/obie/obie.sock --timeout 5s report --ip <ip> \
   into the next refresh, but its TTL, reason and evidence are dropped. So a
   `recidive` ban seconds after an `sshd` ban does not extend the verdict (see
   [ADR 0012](../adr/0012-local-verdict-reporting.md)).
-- **Evidence is limited to 512 KiB.** Larger matched lines make `obiectl`
-  refuse the report, which is then only logged. Fail2Ban keeps at most
-  `maxmatches` lines (default `maxretry`), far below that limit.
+- **Every ban is reported, however long the log lines.** By default the
+  action does not touch the matched lines. With `evidence = true`, all
+  matched lines of a ban together must stay below 128 KiB: Fail2Ban passes
+  them to the action's shell as one argument, and Linux starts no program
+  with a longer one. A ban above that limit is **not reported**, and only
+  Fail2Ban's own log says so (`Argument list too long`). Web servers log
+  request lines, referrers and browser names of many kilobytes, so an
+  attacker can exceed the limit at will: turn `evidence` on only for jails
+  whose log lines are short, such as `sshd`.
 
 ## Requirements
 
@@ -91,6 +103,14 @@ obiectl --socket /run/obie/obie.sock --timeout 5s report --ip <ip> \
 If `admin.socket` in `obie.yaml` is not the default `/run/obie/obie.sock`, pass
 it to the action: `obie[socket=/path/to/obie.sock]`.
 
+To update the action later, copy the new file over the old one and let
+Fail2Ban read it. For jails that use the action already, a reload is
+enough, and it leaves their bans alone:
+
+```sh
+sudo fail2ban-client reload
+```
+
 ## Jail parameters
 
 Parameters are passed in brackets after the action name, for example
@@ -102,7 +122,9 @@ Parameters are passed in brackets after the action name, for example
 | `reason`          | `bruteforce`     | Behavior class of the attack, `[a-z0-9_]+`, e.g. `password_bruteforce` or `web_scan`. |
 | `confidence`      | `0.8` (obiectl)  | Your confidence in the verdict, in `[0, 1]`. [Peers](../glossary.md#peer) weight it with the [trust weight](../glossary.md#trust-weight) they give your node. |
 | `mitre`           | `T1110`          | Comma-separated MITRE ATT&CK technique IDs. `T1110` (Brute Force) fits authentication jails. For other jails, set it to something else, or to empty (`mitre=`) to send none. |
+| `evidence`        | `false`          | `true`: add the hash of the matched log lines to the verdict. Only for jails whose log lines are short: bans with 128 KiB of matched lines or more are then not reported (see above). |
 | `revoke_on_unban` | `false`          | `true`: revoke the verdict when Fail2Ban unbans the address. The verdict is shared by all jails, so this also withdraws it while another jail (e.g. `recidive`) still bans the address; enable it only where that is acceptable. |
+| `dbfile`          | `/var/lib/fail2ban/fail2ban.sqlite3` | Fail2Ban's ban database, which `revoke_on_unban` reads. Set it if `sudo fail2ban-client get dbfile` prints another path, and to `None` if Fail2Ban runs without one: it then forgets its bans when it stops, so their verdicts are revoked. |
 | `revoke_reason`   | `unbanned`       | Reason given for those revocations. |
 | `obiectl`         | `obiectl`        | The `obiectl` binary, as a name on `PATH` or an absolute path. |
 | `socket`          | `/run/obie/obie.sock` | `obied`'s admin socket (`admin.socket` in `obie.yaml`). |
@@ -202,7 +224,7 @@ not the proxy's or Docker's.
 
    ```sh
    sudo obiectl indicators --mine
-   sudo obiectl show --json <banned ip> # details, including evidence.log_hash
+   sudo obiectl show --json <banned ip> # details, such as the reason and its end
    ```
 
    Each ban appears as a verdict with the jail's protocol, reason and failure
