@@ -117,7 +117,8 @@ func keygenProblem(stateDir, where string, err error) problem {
 	if errors.Is(err, identity.ErrKeyExists) {
 		return problem{id: "identity-exists", what: identity.Path(stateDir) + " exists already: this node has an identity",
 			next: []string{"keep it; obied identity" + where + " shows its peer ID",
-				"to replace it, which gives the node a new peer ID that its peers must be told: obied keygen" + where + " --force"}}
+				"to replace it, which gives the node a new peer ID that its peers must be told: " +
+					identity.AsOwner(stateDir) + "obied keygen" + where + " --force"}}
 	}
 	return problem{id: "keygen-failed", what: fmt.Sprintf("cannot create the identity key in %s: %v", stateDir, err),
 		why:  "the key and its directory must belong to the user the node runs as",

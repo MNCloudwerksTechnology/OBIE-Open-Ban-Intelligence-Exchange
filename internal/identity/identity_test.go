@@ -342,6 +342,62 @@ func TestCheckFileRefusesForeignOwner(t *testing.T) {
 	}
 }
 
+// TestForeignKeyIsNeverGivenToRoot: root who runs obied by hand meets the
+// service's key. chown root would keep the service from starting, so the
+// advice is to run obied as the owner.
+func TestForeignKeyIsNeverGivenToRoot(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("the key would belong to root")
+	}
+	stateDir := writeKey(t, mustDecodeHex(t, goldenKeyFile), 0o600)
+	_, err := Verify(stateDir, 0)
+	if !errors.Is(err, ErrInsecure) {
+		t.Fatalf("err = %v, want ErrInsecure", err)
+	}
+	if strings.Contains(err.Error(), "chown") || !strings.Contains(err.Error(), "sudo systemctl start obied") ||
+		!strings.Contains(err.Error(), "sudo -u "+currentUser()+" ") {
+		t.Errorf("error %q gives the key to root or does not name its owner", err)
+	}
+}
+
+// TestInspectReadsAnyOwnersKey: showing the identity does not depend on whose
+// key it is, but one that others can read is still refused.
+func TestInspectReadsAnyOwnersKey(t *testing.T) {
+	stateDir := writeKey(t, mustDecodeHex(t, goldenKeyFile), 0o600)
+	if os.Geteuid() == 0 { // the owner of an installed node's key
+		for _, path := range []string{stateDir, Path(stateDir)} {
+			if err := os.Chown(path, 65534, 65534); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if key, err := Inspect(stateDir); err != nil || key.PeerID() != goldenPeerID {
+		t.Fatalf("Inspect = %v, %v", key, err)
+	}
+	info, err := os.Stat(Path(stateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFile(Path(stateDir), info, anyOwner); err != nil {
+		t.Errorf("checkFile for any owner: %v", err)
+	}
+	if err := os.Chmod(Path(stateDir), 0o640); err != nil { // #nosec G302 -- the insecure mode under test.
+		t.Fatal(err)
+	}
+	if _, err := Inspect(stateDir); !errors.Is(err, ErrInsecure) || !strings.Contains(err.Error(), "chmod 600") {
+		t.Errorf("Inspect of a key the group can read: %v, want ErrInsecure", err)
+	}
+	if err := os.Chmod(Path(stateDir), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stateDir, 0o770); err != nil { // #nosec G302 -- the insecure mode under test.
+		t.Fatal(err)
+	}
+	if _, err := Inspect(stateDir); !errors.Is(err, ErrInsecure) {
+		t.Errorf("Inspect in a directory the group can write to: %v, want ErrInsecure", err)
+	}
+}
+
 func TestLoadRefusesSymlink(t *testing.T) {
 	target := writeKey(t, mustDecodeHex(t, goldenKeyFile), 0o600)
 	stateDir := newStateDir(t)

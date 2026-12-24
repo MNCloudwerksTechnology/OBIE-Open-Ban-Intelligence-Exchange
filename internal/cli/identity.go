@@ -88,7 +88,7 @@ func runIdentity(args []string, stdout, stderr io.Writer) int {
 		return ExitInvalidConfig
 	}
 
-	key, err := identity.Load(stateDir)
+	key, err := identity.Inspect(stateDir)
 	if err != nil {
 		identityProblem(stateDir, stateDirWhere(*configPath, *stateDirFlag), err).write(stderr, program)
 		return ExitFailure

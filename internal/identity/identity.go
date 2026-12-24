@@ -122,7 +122,17 @@ func Verify(stateDir string, uid int) (*Key, error) {
 	return load(stateDir, uid)
 }
 
-// load is Load with the key file required to belong to uid.
+// Inspect reads the key in stateDir for somebody who only looks at it, such
+// as root showing the peer ID or checking a backup. The errors are those of
+// Load, except that the key file may belong to any user: whose it is matters
+// to the node, which must not take a key that somebody else can change, but
+// says nothing about the key. A key that group or others can read is refused.
+func Inspect(stateDir string) (*Key, error) {
+	return load(stateDir, anyOwner)
+}
+
+// load is Load with the key file required to belong to uid, or to nobody in
+// particular with anyOwner.
 func load(stateDir string, uid int) (*Key, error) {
 	if err := checkDir(stateDir); err != nil {
 		return nil, err
@@ -135,7 +145,7 @@ func load(stateDir string, uid int) (*Key, error) {
 	priv, err := decodeKey(data)
 	if err != nil {
 		return nil, fmt.Errorf("%w %s: %w; restore it from a backup, or create a new key with "+
-			"obied keygen --force (this changes the peer ID)", ErrCorrupt, path, err)
+			"%s (this changes the peer ID)", ErrCorrupt, path, err, asOwner(stateDir)+"obied keygen --force")
 	}
 	return newKey(priv)
 }

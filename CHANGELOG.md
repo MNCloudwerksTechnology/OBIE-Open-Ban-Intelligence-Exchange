@@ -91,6 +91,10 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **`obied teardown-firewall` says when there was no table** instead of
   claiming to have removed one; the exit status is 0 in both cases. The same
   holds for `obiectl stop-blocking` without a running node.
+- **`sudo obied identity` works on an installed node.** It shows the peer
+  ID whoever owns the key, and still refuses a key others can read. No
+  message suggests giving the key to root any more, which kept the service
+  from starting.
 
 ## [0.1.0] - 2026-10-01
 
