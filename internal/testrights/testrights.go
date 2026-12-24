@@ -26,7 +26,7 @@ func Missing(tb testing.TB, format string, args ...any) {
 // that is installed can still be broken.
 func Program(tb testing.TB, name string, args ...string) {
 	tb.Helper()
-	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil { // #nosec G204 -- fixed by the test.
+	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil { // #nosec G204 G702 -- fixed by the test.
 		Missing(tb, "%s does not work here: %v\n%s", name, err, out)
 	}
 }

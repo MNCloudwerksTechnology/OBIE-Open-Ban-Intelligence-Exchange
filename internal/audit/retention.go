@@ -235,7 +235,7 @@ func eachLine(path string, fn func(line []byte) error) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return err
 	}
-	var r io.Reader = io.LimitReader(f, info.Size())
+	r := io.LimitReader(f, info.Size())
 	if filepath.Ext(path) == ".gz" {
 		gz, err := gzip.NewReader(r)
 		if err != nil {
