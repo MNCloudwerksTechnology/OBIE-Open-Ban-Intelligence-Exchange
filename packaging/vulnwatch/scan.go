@@ -64,7 +64,9 @@ type scanner struct {
 
 // scanRelease scans the archives and the image of a release for both
 // platforms. A file that is missing or cannot be scanned is an error: a scan
-// that skips something would look like a clean one.
+// that skips something would look like a clean one. The rest is scanned all
+// the same, so that one broken file hides no finding in the others: the
+// findings are valid with an error too.
 func (s scanner) scanRelease(ctx context.Context, f *forge, r release) ([]finding, error) {
 	dir, err := os.MkdirTemp("", "vulnwatch-")
 	if err != nil {
@@ -76,33 +78,44 @@ func (s scanner) scanRelease(ctx context.Context, f *forge, r release) ([]findin
 		return nil, err
 	}
 	var found []finding
+	var failed []error
 	for _, arch := range platforms {
-		name := fmt.Sprintf("obie-%s-linux-%s.tar.gz", r.version(), arch)
-		archive, err := f.download(ctx, r, name)
+		here, err := s.scanArchive(ctx, f, r, sums, arch, filepath.Join(dir, arch))
+		found, failed = append(found, here...), append(failed, err)
+		here, err = s.scanImage(ctx, filepath.Join(dir, arch+".tar"), r.version(), arch)
 		if err != nil {
-			return nil, err
+			err = fmt.Errorf("image for linux/%s: %w", arch, err)
 		}
-		if err := checkSum(sums, name, archive); err != nil {
-			return nil, err
-		}
-		unpacked := filepath.Join(dir, arch)
-		if err := unpack(archive, unpacked); err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		for _, program := range programs {
-			here, err := s.scanProgram(ctx, filepath.Join(unpacked, program), r.version(), fmt.Sprintf("%s (linux/%s)", program, arch))
-			if err != nil {
-				return nil, fmt.Errorf("%s in %s: %w", program, name, err)
-			}
-			found = append(found, here...)
-		}
-		here, err := s.scanImage(ctx, filepath.Join(dir, arch+".tar"), r.version(), arch)
+		found, failed = append(found, here...), append(failed, err)
+	}
+	return found, errors.Join(failed...)
+}
+
+// scanArchive scans the programs in the archive of a release for one
+// platform, unpacked into dir. Like scanRelease, it returns what it found
+// with an error too.
+func (s scanner) scanArchive(ctx context.Context, f *forge, r release, sums []byte, arch, dir string) ([]finding, error) {
+	name := fmt.Sprintf("obie-%s-linux-%s.tar.gz", r.version(), arch)
+	archive, err := f.download(ctx, r, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkSum(sums, name, archive); err != nil {
+		return nil, err
+	}
+	if err := unpack(archive, dir); err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	var found []finding
+	var failed []error
+	for _, program := range programs {
+		here, err := s.scanProgram(ctx, filepath.Join(dir, program), r.version(), fmt.Sprintf("%s (linux/%s)", program, arch))
 		if err != nil {
-			return nil, fmt.Errorf("image for linux/%s: %w", arch, err)
+			failed = append(failed, fmt.Errorf("%s in %s: %w", program, name, err))
 		}
 		found = append(found, here...)
 	}
-	return found, nil
+	return found, errors.Join(failed...)
 }
 
 // checkSum checks data against the line of SHA256SUMS for name.

@@ -72,6 +72,7 @@ func TestSignedRelease(t *testing.T) {
 	signDir := filepath.Join(t.TempDir(), "to-sign")
 	s.fails("holds nothing to attach", "packaging/sign-release.sh", "attach", s.version, signDir)
 	s.refusesForeignImages(digest, signDir)
+	s.refusesUnlistedFile(signDir)
 	s.must("packaging/sign-release.sh", "prepare", s.version, signDir)
 	s.fails("not signed yet", "packaging/sign-release.sh", "attach", s.version, signDir)
 	if r := s.forge.current(); r["draft"] != true {
@@ -94,8 +95,20 @@ func TestSignedRelease(t *testing.T) {
 	if got := strings.TrimSpace(s.must(s.crane, "digest", s.image+":latest")); got != digest {
 		t.Errorf("latest is %s, want the signed image %s", got, digest)
 	}
-	// A second run changes nothing and succeeds.
+	// A second run changes nothing and succeeds; once a newer version is out,
+	// it does not move latest back.
 	s.must("packaging/sign-release.sh", "attach", s.version, signDir)
+	s.must(s.crane, "tag", s.image+"@"+s.platformDigest(digest, "amd64"), "latest")
+	s.forge.mu.Lock()
+	s.forge.newer = "v99.10.0"
+	s.forge.mu.Unlock()
+	if out := s.must("packaging/sign-release.sh", "attach", s.version, signDir); !strings.Contains(out, "99.10.0 is published") {
+		t.Errorf("attach does not say that latest stays:\n%s", out)
+	}
+	if got := strings.TrimSpace(s.must(s.crane, "digest", s.image+":latest")); got == digest {
+		t.Error("latest moved back to an older version")
+	}
+	s.must(s.crane, "tag", s.image+"@"+digest, "latest")
 
 	// What a user does: verify.md's commands.
 	for _, ref := range []string{s.image + ":" + s.version, s.image + ":latest",
@@ -185,6 +198,10 @@ func (s *signing) refusesForeignImages(digest, dir string) {
 		s.must(s.crane, "append", "--platform", "linux/"+arch, "-b", s.image+"@"+digest, "-f", layer, "-t", tag)
 		tags = append(tags, "-m", tag)
 	}
+	// The genuine image with one more platform: the signature would cover it.
+	s.must(s.crane, append([]string{"index", "append", s.image + "@" + digest, "-t", s.image + ":" + s.version}, tags[:2]...)...)
+	s.fails("has other images than one for each platform", "packaging/sign-release.sh", "prepare", s.version, dir)
+
 	s.must(s.crane, append([]string{"index", "append", "-t", s.image + ":" + s.version}, tags...)...)
 	s.fails("does not name the image", "packaging/sign-release.sh", "prepare", s.version, dir)
 
@@ -198,6 +215,19 @@ func (s *signing) refusesForeignImages(digest, dir string) {
 	s.forge.release["body"] = body
 	s.forge.mu.Unlock()
 	s.must(s.crane, "tag", s.image+"@"+digest, s.version)
+}
+
+// refusesUnlistedFile checks that "prepare" stops at a file in the draft that
+// the signed checksums would not cover.
+func (s *signing) refusesUnlistedFile(dir string) {
+	const extra = "obie-extra.tar.gz"
+	s.forge.mu.Lock()
+	s.forge.uploaded[extra] = "not in SHA256SUMS"
+	s.forge.mu.Unlock()
+	s.fails("does not list: "+extra, "packaging/sign-release.sh", "prepare", s.version, dir)
+	s.forge.mu.Lock()
+	delete(s.forge.uploaded, extra)
+	s.forge.mu.Unlock()
 }
 
 // describedVersion is the final version that release.sh builds.

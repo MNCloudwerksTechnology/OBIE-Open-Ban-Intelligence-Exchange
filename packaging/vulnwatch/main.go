@@ -11,7 +11,8 @@
 // its base included, with osv-scanner, and compares the findings with the
 // recorded assessments (security/assessments.openvex.json). It exits with 1
 // if a finding has no assessment, and with 2 if it could not scan everything.
-// With -issues it opens an issue for each such finding.
+// With -issues it opens an issue for each such finding, also if a part of the
+// scan failed.
 //
 // assess records an assessment. check validates the assessments and the
 // advisories in security/advisories. schedule fails if the scheduled scan stopped
@@ -26,6 +27,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 )
@@ -132,17 +134,18 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	var found []finding
+	var failed []error
 	for _, r := range releases {
 		here, err := s.scanRelease(ctx, f, r)
 		if err != nil {
-			return fmt.Errorf("release %s: %w", r.version(), err)
+			failed = append(failed, fmt.Errorf("release %s: %w", r.version(), err))
 		}
 		found = append(found, here...)
 	}
 	found = merge(found)
 	open := known.unassessed(found)
 
-	text := report(supported, releases, found, known)
+	text := report(supported, releases, found, known, errors.Join(failed...))
 	if _, err := io.WriteString(stdout, text); err != nil {
 		return err
 	}
@@ -156,6 +159,9 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return err
 		}
 	}
+	if err := errors.Join(failed...); err != nil {
+		return err
+	}
 	if len(open) > 0 {
 		return fmt.Errorf("%w: %d", errUnassessed, len(open))
 	}
@@ -166,6 +172,7 @@ func runAssess(_ context.Context, args []string, stdout, stderr io.Writer) error
 	flags := flag.NewFlagSet("assess", flag.ContinueOnError)
 	file := flags.String("assessments", assessmentsFile, "the `file` with the recorded assessments (OpenVEX)")
 	id := flags.String("id", "", "the vulnerability's `ID`, as the scan names it")
+	aliases := flags.String("aliases", "", "its other `names`, separated by commas; needed if it stands for several CVEs")
 	versions := flags.String("versions", "", "the released `versions` the assessment is about, separated by commas")
 	status := flags.String("status", "", "not_affected, affected or fixed")
 	justification := flags.String("justification", "", "for not_affected: "+strings.Join(justifications, ", "))
@@ -181,6 +188,11 @@ func runAssess(_ context.Context, args []string, stdout, stderr io.Writer) error
 	s := statement{
 		Vulnerability: vulnerability{Name: *id},
 		Status:        *status, Justification: *justification, ImpactStatement: *reason, ActionStatement: *action,
+	}
+	for _, name := range strings.Split(*aliases, ",") {
+		if name = strings.TrimSpace(name); name != "" && name != *id && !slices.Contains(s.Vulnerability.Aliases, name) {
+			s.Vulnerability.Aliases = append(s.Vulnerability.Aliases, name)
+		}
 	}
 	for _, v := range strings.Split(*versions, ",") {
 		s.Products = append(s.Products, product{ID: productID(strings.TrimSpace(v))})

@@ -506,7 +506,8 @@ maintainer signs it, outside CI:
    ```
 
    It checks every signature, attaches them to the image and the release,
-   publishes the release and moves `latest`. It can be repeated.
+   publishes the release and moves `latest`, unless a higher version is
+   published. It can be repeated.
 
 Nothing is sent to a public transparency log. How the key is made, published
 and replaced is in [security/README.md](security/README.md#the-release-key).

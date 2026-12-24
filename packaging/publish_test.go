@@ -34,6 +34,8 @@ type fakeForge struct {
 	uploaded     map[string]string
 	// changed holds the bodies of the requests that changed the release.
 	changed []map[string]any
+	// newer, if set, is the tag of another published release.
+	newer string
 }
 
 func newFakeForge(t *testing.T, gitea bool) *fakeForge {
@@ -74,6 +76,9 @@ func (f *fakeForge) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(f.view())
 	case r.Method == http.MethodGet && r.URL.Path == repo:
 		list := []map[string]any{{"id": 7, "tag_name": "v0.0.1", "draft": false}}
+		if f.newer != "" {
+			list = append(list, map[string]any{"id": 8, "tag_name": f.newer, "draft": false})
+		}
 		if f.release != nil {
 			list = append(list, f.view())
 		}

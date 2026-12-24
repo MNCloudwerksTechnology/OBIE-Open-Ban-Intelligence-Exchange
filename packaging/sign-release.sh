@@ -10,8 +10,8 @@
 #       key; needs no network, only openssl. Writes a .sig next to each file.
 #   sign-release.sh attach <version> [<dir>]    online. Checks the signatures
 #       with the public key of the tag, attaches them to the image and the
-#       release, publishes the release and, for a final version, moves the
-#       image's tag latest.
+#       release, publishes the release and, if it is the highest final
+#       version, moves the image's tag latest.
 #
 # The private key is an EC key on P-256 in PEM format, best protected with a
 # passphrase. It never belongs into CI: "sign" refuses to run there. Nothing
@@ -95,6 +95,28 @@ payloads() {
 		[ -n "$platform_digest" ] || die "$image:$version has no image for linux/$arch"
 		payload "$platform_digest" >"$1/image-$arch.json"
 	done
+	# The signature covers everything the index lists, so it must list nothing
+	# that is not compared: these two, and what describes them (unknown).
+	platforms=$(jq -r '[.manifests[].platform | "\(.os)/\(.architecture)" | select(. != "unknown/unknown")] | sort | join(" ")' "$work/index.json")
+	[ "$platforms" = "linux/amd64 linux/arm64" ] || die "$image:$version has other images than one for each platform: $platforms"
+}
+
+# only_listed <SHA256SUMS> stops if the release has a file that the checksums,
+# and so the signature, do not cover.
+only_listed() {
+	for name in $(printf '%s\n' "$release" | jq -r '.assets[].name'); do
+		case "$name" in SHA256SUMS | SHA256SUMS.sig) continue ;; esac
+		awk -v name="$name" '$2 == name { found = 1 } END { exit !found }' "$1" ||
+			die "the release has a file that SHA256SUMS does not list: $name"
+	done
+}
+
+# newest prints the highest published final version, this one included.
+newest() {
+	request GET "$api/repos/$REPO/releases?per_page=100&limit=50" >"$work/releases.json"
+	jq -r '.[] | select(.draft == false) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) | .[1:]' "$work/releases.json" >"$work/versions"
+	echo "$version" >>"$work/versions"
+	sort -V "$work/versions" | tail -n 1
 }
 
 payload() {
@@ -135,9 +157,12 @@ check_image() {
 	find "$work/base-$arch" "$work/image-$arch" -mindepth 1 -depth -type d -empty -delete
 	diff -r --no-dereference "$work/base-$arch" "$work/image-$arch" ||
 		die "the image for linux/$arch differs from its base image in more than OBIE's files"
-	start=$("$CRANE" config --platform "linux/$arch" "$image@$digest" | jq -c '.config | [.Entrypoint, .Cmd, .User]')
-	[ "$start" = '[["/usr/local/bin/obied"],["--config","/etc/obie/obie.yaml"],"65532:65532"]' ] ||
+	start=$("$CRANE" config --platform "linux/$arch" "$image@$digest" | jq -c '.config | [.Entrypoint, .Cmd, .User, .Healthcheck.Test]')
+	[ "$start" = '[["/usr/local/bin/obied"],["--config","/etc/obie/obie.yaml"],"65532:65532",["CMD","/usr/local/bin/obiectl","--timeout","4s","status"]]' ] ||
 		die "the image for linux/$arch starts something else: $start"
+	environment=$("$CRANE" config --platform "linux/$arch" "$image@$digest" | jq -c '.config.Env')
+	[ "$environment" = "$("$CRANE" config --platform "linux/$arch" "$base" | jq -c '.config.Env')" ] ||
+		die "the image for linux/$arch sets other environment variables than its base image: $environment"
 }
 
 prepare() {
@@ -152,6 +177,7 @@ prepare() {
 		download_asset "$release" "$name" "$work/draft/$name"
 	done
 	(cd "$work/draft" && sha256sum --quiet -c SHA256SUMS) || die "the files of the draft do not match its SHA256SUMS"
+	only_listed "$work/draft/SHA256SUMS"
 
 	# The Go version of go.mod, as in CI: another one builds other files.
 	GOTOOLCHAIN=$(sed -n 's/^toolchain //p' "$root/go.mod")
@@ -187,6 +213,7 @@ attach() {
 	# What was signed must still be what is there.
 	download_asset "$release" SHA256SUMS "$work/SHA256SUMS"
 	cmp "$dir/SHA256SUMS" "$work/SHA256SUMS" || die "the SHA256SUMS of the release changed since it was signed"
+	only_listed "$dir/SHA256SUMS"
 	mkdir "$work/now"
 	payloads "$work/now"
 	for file in image-index.json image-amd64.json image-arm64.json; do
@@ -214,8 +241,15 @@ attach() {
 	case "$version" in
 	*-*) ;;
 	*)
-		"$CRANE" tag "$image@$digest" latest
-		echo "sign-release: $image:latest is $version"
+		# Not back to an older version, when this is a patch for an older line
+		# or a second run.
+		newest=$(newest)
+		if [ "$newest" = "$version" ]; then
+			"$CRANE" tag "$image@$digest" latest
+			echo "sign-release: $image:latest is $version"
+		else
+			echo "sign-release: $image:latest stays where it is: $newest is published"
+		fi
 		;;
 	esac
 }

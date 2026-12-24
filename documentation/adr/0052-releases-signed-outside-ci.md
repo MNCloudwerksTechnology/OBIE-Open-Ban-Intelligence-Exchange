@@ -26,12 +26,13 @@ controls the workflow could then sign.
   `security/release-key.pub` in the tagged commit, a release is published as
   before, and its text says that it is not signed. With it, the workflow
   leaves a draft and does not move `latest`; only `sign-release.sh attach`,
-  which first checks every signature, publishes and moves it.
+  which first checks every signature, publishes and moves it, and never back
+  to an older version.
 - **Three steps, and only the middle one needs the key.** `prepare` (online)
   builds the release again from the tag and compares: the archives and SBOMs
   byte for byte through `SHA256SUMS`, the programs in the image byte for byte,
   the rest of the image with the pinned base image and the files the
-  Dockerfile adds. So the signature says that the files are what the tag
+  Dockerfile adds. A platform or a file that is not compared stops it. So the signature says that the files are what the tag
   builds, not only that CI made them. `sign` needs a few small files and
   openssl, and works on a machine without a network. `attach` (online) checks
   that nothing changed since.

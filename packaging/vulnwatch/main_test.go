@@ -199,10 +199,39 @@ func TestScanFailsLoudly(t *testing.T) {
 			w.forge.mu.Lock()
 			tc.breaks(w)
 			w.forge.mu.Unlock()
-			if code, out := w.scan(); code != exitFailed || !strings.Contains(out, tc.want) {
+			code, out := w.scan()
+			if code != exitFailed || !strings.Contains(out, tc.want) {
 				t.Errorf("exit %d, want %d and %q\n%s", code, exitFailed, tc.want, out)
 			}
+			if strings.Contains(out, "No known vulnerability") {
+				t.Errorf("an incomplete scan passes for a clean one:\n%s", out)
+			}
 		})
+	}
+}
+
+// TestBrokenReleaseHidesNoFinding checks that the maintainer hears of what was
+// found although one release and one scanner cannot be used, for as long as
+// that lasts.
+func TestBrokenReleaseHidesNoFinding(t *testing.T) {
+	w := newWorld(t)
+	w.publish("v0.1.0")
+	w.publish("v0.1.1")
+	w.scanners(vulnerable, 0, "", 9)
+	w.forge.mu.Lock()
+	w.forge.releases[0].Assets = nil
+	w.forge.mu.Unlock()
+	code, out := w.scan()
+	if code != exitFailed {
+		t.Errorf("exit %d, want %d", code, exitFailed)
+	}
+	for _, want := range []string{"**Incomplete:**", "release 0.1.0: the release has no file SHA256SUMS", "image for linux/arm64", "| GO-2099-0001 | 0.1.1 | **none yet** |"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output does not contain %q:\n%s", want, out)
+		}
+	}
+	if issues := w.forge.allIssues(); len(issues) != 1 {
+		t.Errorf("issues = %v, want one for GO-2099-0001", issues)
 	}
 }
 

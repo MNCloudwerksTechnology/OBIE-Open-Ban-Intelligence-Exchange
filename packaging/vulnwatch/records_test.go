@@ -124,6 +124,37 @@ func TestAdvisoriesAreChecked(t *testing.T) {
 
 // TestMergeJoinsNames checks that findings under different names become one,
 // also when only a later one connects them.
+// TestNewCVENextToAnAssessedOne checks that an advisory that joins an
+// assessed CVE with a new one is a finding again, until both are assessed.
+func TestNewCVENextToAnAssessedOne(t *testing.T) {
+	where := []place{{version: "0.1.0", artifact: "image (linux/amd64)", component: "tzdata 1"}}
+	var known assessments
+	known.Context, known.ID, known.Author = vexContext, vexID, vexAuthor
+	assess := func(name string, aliases ...string) {
+		t.Helper()
+		if err := known.record(statement{Vulnerability: vulnerability{Name: name, Aliases: aliases}, Products: []product{{ID: productID("0.1.0")}},
+			Status: notAffected, Justification: justifications[0], ImpactStatement: "No."}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assess("CVE-2099-1")
+	one := finding{id: "CVE-2099-1", names: []string{"CVE-2099-1", "DSA-1"}, where: where}
+	both := finding{id: "CVE-2099-1", names: []string{"CVE-2099-1", "CVE-2099-2", "DSA-2"}, where: where}
+	if left := known.unassessed([]finding{one}); len(left) != 0 {
+		t.Errorf("assessed by one of its names, but reported: %v", left)
+	}
+	if left := known.unassessed([]finding{both}); len(left) != 1 {
+		t.Error("the assessment of CVE-2099-1 hides CVE-2099-2")
+	}
+	if text := issueText(both); !strings.Contains(text, "-id CVE-2099-1 -aliases CVE-2099-2,DSA-2 ") {
+		t.Errorf("the command in the issue does not assess both:\n%s", text)
+	}
+	assess("CVE-2099-1", "CVE-2099-2", "DSA-2")
+	if left := known.unassessed([]finding{both, one}); len(left) != 0 || len(known.Statements) != 1 {
+		t.Errorf("both assessed: left %v, statements %v", left, known.Statements)
+	}
+}
+
 func TestMergeJoinsNames(t *testing.T) {
 	at := func(artifact string) []place {
 		return []place{{version: "0.1.0", artifact: artifact, component: "x v1"}}

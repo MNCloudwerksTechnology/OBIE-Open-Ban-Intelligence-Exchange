@@ -149,7 +149,7 @@ func (s statement) validate() error {
 }
 
 // record adds an assessment. It replaces what was recorded about the same
-// vulnerability in the same versions.
+// vulnerability, by any of its names, in the same versions.
 func (a *assessments) record(s statement, now time.Time) error {
 	if err := s.validate(); err != nil {
 		return err
@@ -158,7 +158,7 @@ func (a *assessments) record(s statement, now time.Time) error {
 	s.Timestamp = at
 	var kept []statement
 	for _, old := range a.Statements {
-		if old.Vulnerability.Name == s.Vulnerability.Name || slices.Contains(old.Vulnerability.Aliases, s.Vulnerability.Name) {
+		if old.names(append([]string{s.Vulnerability.Name}, s.Vulnerability.Aliases...)...) {
 			old.Products = slices.DeleteFunc(slices.Clone(old.Products), func(p product) bool { return slices.Contains(s.Products, p) })
 			if len(old.Products) == 0 {
 				continue
@@ -185,15 +185,38 @@ func (a *assessments) write(path string) error {
 }
 
 // of returns the assessment of a finding for a version, nil if there is none.
+//
+// An advisory of a distribution joins several CVEs in one finding. Then each
+// of them must be named in an assessment: otherwise the old assessment of one
+// would hide the new one next to it. If several assessments apply, the one
+// that asks for the most attention counts.
 func (a *assessments) of(f finding, version string) *statement {
+	attention := []string{notAffected, affected, fixed}
+	var found *statement
+	covered := map[string]bool{}
 	for i, s := range a.Statements {
-		named := slices.Contains(f.names, s.Vulnerability.Name) ||
-			slices.ContainsFunc(s.Vulnerability.Aliases, func(n string) bool { return slices.Contains(f.names, n) })
-		if named && slices.Contains(s.Products, product{ID: productID(version)}) {
-			return &a.Statements[i]
+		if !slices.Contains(s.Products, product{ID: productID(version)}) || !s.names(f.names...) {
+			continue
+		}
+		covered[s.Vulnerability.Name] = true
+		for _, alias := range s.Vulnerability.Aliases {
+			covered[alias] = true
+		}
+		if found == nil || slices.Index(attention, s.Status) > slices.Index(attention, found.Status) {
+			found = &a.Statements[i]
 		}
 	}
-	return nil
+	cves := slices.DeleteFunc(slices.Clone(f.names), func(n string) bool { return !strings.HasPrefix(n, "CVE-") })
+	if len(cves) > 1 && slices.ContainsFunc(cves, func(n string) bool { return !covered[n] }) {
+		return nil
+	}
+	return found
+}
+
+// names tells whether the statement is about one of the names.
+func (s statement) names(names ...string) bool {
+	return slices.Contains(names, s.Vulnerability.Name) ||
+		slices.ContainsFunc(s.Vulnerability.Aliases, func(n string) bool { return slices.Contains(names, n) })
 }
 
 // unassessed returns the findings, reduced to the versions in which nobody

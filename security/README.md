@@ -109,6 +109,10 @@ go run ./packaging/vulnwatch assess -id GO-2099-0002 -versions 0.1.0 -status aff
 go run ./packaging/vulnwatch assess -id GO-2099-0002 -versions 0.1.1 -status fixed
 ```
 
+An advisory of a Linux distribution can stand for several CVEs. Then name each
+of them with `-aliases`, as the command in the issue does; a CVE that no
+assessment names is reported again.
+
 A later assessment of the same versions replaces the earlier one. The scan
 keeps reporting a finding in a version recorded as fixed, because it just found
 it there. Each new version is assessed on its own.
