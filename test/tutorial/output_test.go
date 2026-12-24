@@ -14,7 +14,7 @@ var (
 	// unitLink is a line of systemctl enable or disable.
 	unitLink = regexp.MustCompile(`^(Created symlink |Removed ")`)
 	// reading is a command that only looks.
-	reading = regexp.MustCompile(`^(sudo )?(uname|ps|sha256sum|journalctl|grep|nft list|fail2ban-client (version|status|-t)|obied (self-check|identity|--config)|obiectl (status|peers|identity|indicators|decisions|explain|enforced|overrides|show))\b` +
+	reading = regexp.MustCompile(`^(sudo )?(uname|ps|sha256sum|journalctl|grep|nft list|fail2ban-client (version|status|get|-t)|obied (self-check|identity|--config)|obiectl (status|peers|identity|indicators|decisions|explain|enforced|overrides|show))\b` +
 		`|^docker exec obie obiectl (status|identity)\b`)
 	// another runs a second command, or writes the output to a file: a
 	// command that starts like one that only looks may change something.
