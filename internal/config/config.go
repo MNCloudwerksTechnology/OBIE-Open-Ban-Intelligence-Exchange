@@ -163,6 +163,10 @@ type Publisher struct {
 	PeerID string  `yaml:"peer_id,required"`
 	Name   string  `yaml:"name,required"`
 	Weight float64 `yaml:"weight,required"`
+	// Group names whom the node belongs to, e.g. a customer. Any number of
+	// publishers with the same group count once towards decision.quorum, with
+	// the strongest of their scores (ADR 0039). Empty: it counts on its own.
+	Group string `yaml:"group,omitempty"`
 }
 
 // Decision configures the weighted-consensus decision.
