@@ -772,10 +772,11 @@ sudo sed -i 's/^  mode: observe$/  mode: enforce/' /etc/obie/obie.yaml
 ```
 
 Let the node block through nftables. Without the line `backend: nftables`
-in the section `enforce:`, it would only log what it blocks. These commands
-work whatever the file holds: they correct the line, add the section if it
-is missing, and add the line if it is missing. The setup may have written
-the section already, for example on a server with little memory.
+in the section `enforce:`, it would only log what it blocks. The setup may
+have written the section already, for example on a server with little
+memory. These commands work on every file that the setup wrote: they correct
+the line, add the section if it is missing, and add the line if it is
+missing.
 
 ```sh
 sudo sed -i 's/^  backend: .*/  backend: nftables/' /etc/obie/obie.yaml

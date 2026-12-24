@@ -603,8 +603,8 @@ each block ends: first how many there are, then at most --limit of them.
 With enforce.backend: nftables it also shows how many packets each one
 dropped, and whether this node or another one reported the address first.
 In observe mode the list is empty. With enforce.backend: dryrun it says
-that nothing is blocked, and lists what the node would block. sudo nft list table inet obie shows
-what the kernel holds.
+that nothing is blocked, and lists what the node would block.
+sudo nft list table inet obie shows what the kernel holds.
 
 | Flag | What it does |
 |------|--------------|

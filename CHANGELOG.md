@@ -195,8 +195,8 @@ All notable changes to OBIE are recorded in this file. The format follows
   [tutorial](documentation/getting-started.md#switch-enforcement-on) and the
   [guide](documentation/guides/switch-enforcement.md) then skipped that line:
   the node was in enforce mode and blocked nothing. Setup now names the backend
-  in every section it writes, and the commands of both pages work whatever the
-  file holds. If your node is affected, `obiectl status` now says `ENFORCE, but
+  in every section it writes, and the commands of both pages work on every file
+  that setup wrote, now or before. If your node is affected, `obiectl status` now says `ENFORCE, but
   nothing is blocked`, and `obied --check-config` and the log at start name the
   line to add. No node starts to block by itself. `obiectl enforced` no longer
   calls entries applied that the `dryrun` backend only lists; with `--json`, the

@@ -92,9 +92,9 @@ sudo sed -i 's/^  mode: observe$/  mode: enforce/' /etc/obie/obie.yaml
 The node blocks through its own table in
 [nftables](../glossary.md#nftables), the Linux firewall, once the file
 has the line `backend: nftables` in the section `enforce:`. Without it, the
-node only logs what it would block. These commands work whatever the file
-holds: they correct the line, add the section if it is missing, and add the
-line if it is missing.
+node only logs what it would block. These commands work on every file that
+`obied setup` wrote, and on others indented like it: they correct the line,
+add the section if it is missing, and add the line if it is missing.
 
 ```sh
 sudo sed -i 's/^  backend: .*/  backend: nftables/' /etc/obie/obie.yaml
