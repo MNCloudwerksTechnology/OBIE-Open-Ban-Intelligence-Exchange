@@ -96,7 +96,7 @@ rate-limited, and peers that forward invalid events are scored down and
 eventually ignored by GossipSub. With `mesh.membership: closed` a node
 disconnects every peer it does not list right after the handshake, and
 neither stores nor relays events of publishers it does not list
-([ADR 0037](documentation/adr/0037-closed-mesh-and-roster-files.md)).
+([ADR 0038](documentation/adr/0038-closed-mesh-and-roster-files.md)).
 
 **Remaining risk.** The mesh is open by default: any node that reaches the
 mesh port can connect and gossip, so Sybil nodes cost you bandwidth, CPU

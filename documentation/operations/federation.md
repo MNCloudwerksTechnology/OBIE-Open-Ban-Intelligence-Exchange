@@ -241,9 +241,9 @@ with the file and line at fault; the node then keeps its previous list.
 
 ### A server joins
 
-Create its key on the server (`sudo obied keygen`, or start it once), read
-its peer ID with `sudo obiectl identity`, and add an entry. Distribute the
-roster to the **hubs first**: they admit the server, and until every node
+Create its key on the server (start it once, or `sudo -u obie obied
+keygen`), read its peer ID with `sudo -u obie obied identity`, and add an
+entry. Distribute the roster to the **hubs first**: they admit the server, and until every node
 has the new list, nodes with the old one ignore its verdicts. A server that
 was refused before retries within five minutes; restarting it connects it
 at once.
@@ -272,11 +272,12 @@ ID and the same name:
 
 ```sh
 sudo systemctl stop obied
-sudo obied keygen --force
+sudo -u obie obied keygen --force
 sudo systemctl start obied
 sudo obiectl identity
 ```
 
+The key has to belong to the user the node runs as, hence `sudo -u obie`.
 Then distribute the roster to every node at once, not only to the hubs:
 each node trusts the old key until it reloads.
 

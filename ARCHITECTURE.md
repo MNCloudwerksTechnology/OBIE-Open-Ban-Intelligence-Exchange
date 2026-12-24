@@ -72,7 +72,7 @@ routing simulation of thousands of nodes with hostile peers, in virtual time,
 and its baseline reports in
 [ADR 0035](documentation/adr/0035-routing-simulation-in-virtual-time.md); the
 closed mesh and the roster files in
-[ADR 0037](documentation/adr/0037-closed-mesh-and-roster-files.md); the website
+[ADR 0038](documentation/adr/0038-closed-mesh-and-roster-files.md); the website
 stack and build in
 [ADR 0010](documentation/adr/0010-website-stack-and-build.md); the landing
 page content file and design system in
@@ -93,7 +93,7 @@ for implementation work (see [Deviations from the whitepaper](#deviations-from-t
 - **Events:** obie/0.1 JSON; signatures are Ed25519 over the RFC 8785 (JCS) canonical form of the event with `publisher.signature` removed; `signature` = `"ed25519:" + base64url(no padding)`. IDs are UUIDv7.
 - **Identity:** one Ed25519 key per node; the libp2p peer ID is derived from it (same key for mesh and event signing).
 - **Storage:** BadgerDB v4 in `<state_dir>/db`: deduplicated events, the latest verdict per (publisher, indicator), revocations, TTL-based expiry with change notifications, operator overrides (ADR 0008); revoked and expired verdicts kept for `store.ended_retention` (30 days by default) after their expiry, with the revocation's reason (ADR 0023, ADR 0032); expired overrides kept for 7 days after their expiry (ADR 0024).
-- **Mesh:** go-libp2p (TCP + QUIC, Noise), GossipSub topic `obie/0.1/verdicts` (no pubsub signatures, message ID = event ID, validation before relay, per-publisher and per-peer rate limits, peer scoring), static bootstrap peers in v0.1, replaced by a reload; open to every peer or closed to all but the listed ones (`mesh.membership`), whose names, weights and addresses may come from roster files (`roster.files`, ADR 0037); the node's own events published while no peer is on the topic are held in memory and sent when one joins (ADR 0026).
+- **Mesh:** go-libp2p (TCP + QUIC, Noise), GossipSub topic `obie/0.1/verdicts` (no pubsub signatures, message ID = event ID, validation before relay, per-publisher and per-peer rate limits, peer scoring), static bootstrap peers in v0.1, replaced by a reload; open to every peer or closed to all but the listed ones (`mesh.membership`), whose names, weights and addresses may come from roster files (`roster.files`, ADR 0038); the node's own events published while no peer is on the topic are held in memory and sent when one joins (ADR 0026).
 - **Decision:** operator-assigned per-publisher trust weights; `score = Σ weight(publisher) × confidence` over distinct publishers' latest active verdicts; enforce iff score ≥ threshold (default 1.8) AND distinct publishers with weight > 0 ≥ quorum (default 2) — local verdicts count with `local_weight` and, with `decision.local_autoblock` (default), block on their own; only `ban` verdicts count (ADR 0011). Allow-list always wins (built-in ranges, own and bootstrap addresses, `allowlist.cidrs`, `allowlist.files`); operator force-allow / force-block overrides; mode `observe` (default) or `enforce`; SIGHUP reloads (ADR 0013).
 - **Enforcement:** pluggable enforcer (`Setup`/`List`/`Apply`/`Teardown`, entries with timeouts); `dryrun` (default) and `nftables` (netlink via google/nftables, own table `inet obie` with interval+timeout sets `obie_v4`/`obie_v6` and a priority -10 input chain, optional forward chain, CAP_NET_ADMIN only, `obied teardown-firewall`; ADR 0015) backends; reconcile loop with `enforce.max_entries` cap and allow-list re-check (ADR 0014).
 - **Ops:** Prometheus `/metrics` (namespace `obie_`, no high-cardinality labels), `/healthz`, `/readyz` on a separate listen address (default `127.0.0.1:9464`); ECS JSON-lines decision audit log at `audit.path`, reopened on SIGHUP (ADR 0015), which also records peer connections, reloads and mode changes and keeps its last 10,000 records in memory for the console (ADR 0025); operator actions carry their origin (`obie.origin` `admin-api` or `console`, `user.id`, `user.name`; ADR 0026); a GossipSub tracer and the peer scores feed `obie_gossip_*` metrics, the propagation delay has millisecond precision from the event's UUIDv7 ID, block records name their contributing verdicts (`obie.contributors`), and an opt-in per-event trace (`mesh.trace_path`) lets a simulation join the hops of every event (ADR 0032).
@@ -262,7 +262,7 @@ Only the packages that exist today are listed in detail; the remaining
   in `mesh.bootstrap`, `trust.publishers` and the roster files; a refused
   peer is disconnected right after the handshake, and an event of an unlisted
   publisher is ignored. `Mesh.SetPeers` replaces all of this on a reload
-  without touching other connections (ADR 0037). The admin package
+  without touching other connections (ADR 0038). The admin package
   does not import `internal/mesh`: `obiectl` stays free of go-libp2p.
 - **Gossip.** The mesh joins the GossipSub topic `obie/0.1/verdicts` through
   `internal/gossip`: messages carry no author or pubsub signature
@@ -334,7 +334,7 @@ Only the packages that exist today are listed in detail; the remaining
   reload or only a restart applies it, and whether it is secret; a test
   keeps it equal to `Config` and the configuration reference. The peers of
   the roster files are added to `trust.publishers` and `mesh.bootstrap` by
-  `config.File.Effective`, which the node runs with (ADR 0037). The
+  `config.File.Effective`, which the node runs with (ADR 0038). The
   reloader copies exactly the keys it marks `reload` and keeps the running
   `config.File` — the configuration with the keys its file set — in its
   load record (ADR 0024).

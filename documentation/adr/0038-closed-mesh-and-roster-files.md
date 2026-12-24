@@ -1,4 +1,4 @@
-# ADR 0037: Closed mesh and roster files
+# ADR 0038: Closed mesh and roster files
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

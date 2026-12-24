@@ -170,7 +170,7 @@ func (r *run) checkPeers() Check {
 	if r.cfg == nil {
 		return r.notChecked(id, name)
 	}
-	// A shared bootstrap list may name this node, which the node skips.
+	// A shared bootstrap list or roster may name this node, which the node skips.
 	var bootstrap []string
 	var self []finding
 	selfID := r.selfPeerID()
@@ -181,7 +181,12 @@ func (r *run) checkPeers() Check {
 		}
 		bootstrap = append(bootstrap, addr)
 	}
-	publishers := r.cfg.Trust.Publishers
+	publishers := make([]config.Publisher, 0, len(r.cfg.Trust.Publishers))
+	for _, p := range r.cfg.Trust.Publishers {
+		if p.PeerID != selfID {
+			publishers = append(publishers, p)
+		}
+	}
 	if len(bootstrap) == 0 && len(publishers) == 0 {
 		return newCheck(id, name, append([]finding{warn("stand-alone node: no peers are configured, so the node acts only on what this server detects",
 			"if that is what you want, there is nothing to do; to exchange verdicts with other nodes, run sudo obied setup again "+

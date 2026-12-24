@@ -19,10 +19,10 @@ const maxRosterProblems = 20
 
 // rosterEnd is YAML's end-of-document marker. A roster file must end with
 // it: a file cut off after a complete entry is valid YAML, and would
-// otherwise remove every peer behind the cut (ADR 0037).
+// otherwise remove every peer behind the cut (ADR 0038).
 const rosterEnd = "..."
 
-// Roster names the files that list the node's peers (ADR 0037).
+// Roster names the files that list the node's peers (ADR 0038).
 type Roster struct {
 	// Files are absolute paths; they are read at start and on every reload
 	// (SIGHUP).

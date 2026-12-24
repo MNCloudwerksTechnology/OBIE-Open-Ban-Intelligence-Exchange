@@ -132,7 +132,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 			return err
 		}
 	}
-	// The roster files add peers to the configuration (ADR 0037).
+	// The roster files add peers to the configuration (ADR 0038).
 	cfg = running.Effective()
 	if n := rosterPeers(running); n > 0 {
 		log.Info("roster loaded", "roster_peers", n, "roster_overruled", running.Overruled())

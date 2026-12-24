@@ -45,7 +45,7 @@ const (
 )
 
 // Membership selects who may connect to the node and whose events it
-// stores and relays (ADR 0037).
+// stores and relays (ADR 0038).
 type Membership string
 
 // Memberships of the mesh.
@@ -104,7 +104,7 @@ type Mesh struct {
 	// Bootstrap are static peers to dial; each ends in /p2p/<peer-id>.
 	Bootstrap []string `yaml:"bootstrap"`
 	// Membership says who may take part: every peer, or only the listed
-	// ones (ADR 0037).
+	// ones (ADR 0038).
 	Membership Membership `yaml:"membership"`
 	// RateLimit bounds the events the node accepts from the mesh.
 	RateLimit RateLimit `yaml:"rate_limit"`
@@ -287,7 +287,7 @@ type File struct {
 	Config *Config
 	// set records the key paths the file sets.
 	set lineMap
-	// rosters are the roster files as they were read (ADR 0037).
+	// rosters are the roster files as they were read (ADR 0038).
 	rosters []rosterFile
 }
 
