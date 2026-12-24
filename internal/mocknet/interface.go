@@ -1,4 +1,6 @@
-// Package mocknet provides a mock net.Network to test with.
+// Package mocknet provides a mock net.Network to test with. Every test and
+// simulation of OBIE uses it instead of go-libp2p's, which leaves streams
+// behind; the linter refuses that one.
 //
 // It is go-libp2p v0.50.0's p2p/net/mock, copied under its MIT license
 // (LICENSE in this directory) for the routing simulation (ADR 0035), with

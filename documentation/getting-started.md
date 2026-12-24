@@ -385,6 +385,21 @@ does not add an action to a running jail:
 sudo systemctl restart fail2ban
 ```
 
+Fail2Ban takes a moment to start. Ask it for the actions of the jail:
+
+```sh
+sudo fail2ban-client get sshd actions
+```
+
+```text
+The jail sshd has the following actions:
+…obie
+```
+
+If it answers `Failed to access socket path` or does not know the jail yet,
+wait a few seconds and ask again. Before `obie`, it names the jail's own ban
+action. Go on once the list names `obie`.
+
 Now test the way from Fail2Ban to the node without reporting anything.
 Ban an address that is reserved for examples, look for the message of
 OBIE's action, and lift the ban:
