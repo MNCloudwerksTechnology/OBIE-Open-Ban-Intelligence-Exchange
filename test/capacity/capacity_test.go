@@ -109,6 +109,7 @@ func TestCapacity(t *testing.T) {
 		}
 	})
 
+	go f.watchStalls(t.Context())
 	started := time.Now()
 	f.start(t, bootstrap, *joinIn)
 	awaitConnected(t, f, all, 2*time.Minute)
@@ -213,8 +214,10 @@ func watch(t *testing.T, ctx context.Context, f *fleet, all []*hub, name string)
 						i+1, u.peers, u.trimmed, u.refused, u.rss>>20, u.fds)
 				}
 			}
-			t.Logf("%s: %d events, %d servers connected to all hubs, %d disconnects%s",
-				name, f.eventCount.Load(), f.connected(len(all)), f.disconnects.Load(), b.String())
+			load, _ := os.ReadFile("/proc/loadavg")
+			t.Logf("%s %s: %d events, %d servers connected to all hubs, %d disconnects, longest stall %s, load %.14s%s",
+				time.Now().Format(time.TimeOnly), name, f.eventCount.Load(), f.connected(len(all)), f.disconnects.Load(),
+				time.Duration(f.stall.Swap(0)).Round(time.Millisecond), load, b.String())
 		}
 	}
 }

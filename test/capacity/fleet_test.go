@@ -116,11 +116,15 @@ type fleet struct {
 	events  sync.Map // event ID → *sent
 	// disconnects counts the connections to a hub that a client lost.
 	disconnects atomic.Int64
-	outcomes    [2]atomic.Int64 // rate limited, invalid
-	numbers     atomic.Uint32
-	eventBytes  atomic.Int64
-	eventCount  atomic.Int64
-	failed      atomic.Int64
+	// stall is the longest that this process, or the machine, kept a
+	// goroutine waiting for its turn since watch last looked. libp2p gives a
+	// connection up when a peer is silent for 10 seconds.
+	stall      atomic.Int64
+	outcomes   [2]atomic.Int64 // rate limited, invalid
+	numbers    atomic.Uint32
+	eventBytes atomic.Int64
+	eventCount atomic.Int64
+	failed     atomic.Int64
 }
 
 // newFleet creates n clients with their keys; start starts them.
@@ -135,6 +139,18 @@ func newFleet(t *testing.T, n int) *fleet {
 		f.clients = append(f.clients, &client{key: k})
 	}
 	return f
+}
+
+// watchStalls measures f.stall until ctx ends.
+func (f *fleet) watchStalls(ctx context.Context) {
+	const every = 50 * time.Millisecond
+	for ctx.Err() == nil {
+		asleep := time.Now()
+		time.Sleep(every)
+		if late := int64(time.Since(asleep) - every); late > f.stall.Load() {
+			f.stall.Store(late)
+		}
+	}
 }
 
 // start starts the clients, which connect to the hubs at bootstrap, evenly
