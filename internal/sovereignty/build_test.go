@@ -221,3 +221,36 @@ func TestBuildDefaultEnv(t *testing.T) {
 		t.Errorf("entries = %d", len(a.Entries()))
 	}
 }
+
+// TestFileProblems: every rejected line of every allow-list file is a
+// problem of its own, up to a limit per file.
+func TestFileProblems(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	good, bad := write("good.txt", "192.0.2.1\n"), write("bad.txt", "nope\n192.0.2.1\n192.0.2.1/33\n")
+	many, missing := write("many.txt", strings.Repeat("nope\n", MaxRejected+3)), filepath.Join(dir, "missing.txt")
+	got := FileProblems([]string{good, bad, missing, many})
+	if len(got) != 2+1+MaxRejected+1 || got[0].File != bad || got[0].Line != 1 || got[1].Line != 3 || got[2].File != missing ||
+		got[len(got)-1].Message != "3 more lines with a problem" {
+		t.Errorf("FileProblems = %+v", got)
+	}
+
+	failure := errors.New("invalid configuration")
+	if err := AddFileProblems(failure, nil); err != failure { //nolint:errorlint // the very same error
+		t.Errorf("without a file: %v", err)
+	}
+	file := &config.File{Config: &config.Config{}}
+	if err := AddFileProblems(failure, file); err != failure { //nolint:errorlint // the very same error
+		t.Errorf("without allow-list files: %v", err)
+	}
+	file.Config.Allowlist.Files = []string{bad}
+	if all := config.ProblemsOf(AddFileProblems(failure, file)); len(all) != 3 || all[0].Message != failure.Error() || all[2].Line != 3 {
+		t.Errorf("AddFileProblems = %+v", all)
+	}
+}

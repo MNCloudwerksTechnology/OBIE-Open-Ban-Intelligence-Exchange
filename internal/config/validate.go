@@ -50,6 +50,9 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 
 	v.absPath("admin.socket", c.Admin.Socket, false)
 	v.nonEmpty("admin.socket_group", c.Admin.SocketGroup)
+	if c.Admin.ReadOnlyGroup != "" && c.Admin.ReadOnlyGroup == c.Admin.SocketGroup {
+		v.addf("admin.read_only_group", "must differ from admin.socket_group (%s), whose members may change everything", c.Admin.SocketGroup)
+	}
 
 	for i, addr := range c.Mesh.Listen {
 		v.listenAddr(fmt.Sprintf("mesh.listen[%d]", i), addr)

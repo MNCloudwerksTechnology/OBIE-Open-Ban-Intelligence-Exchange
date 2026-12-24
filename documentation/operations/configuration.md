@@ -30,7 +30,8 @@ parsed and compared with the built-in default.
   Keys marked *restart* need `sudo systemctl restart obied`. An invalid file,
   roster file or allow-list file is rejected: the running configuration is
   kept, and the command fails. `sudo obiectl reload` does the same and prints
-  what changed, what waits for a restart, or every problem. SIGHUP reloads as
+  what changed, what waits for a restart, or every problem, for a script
+  with `--json` ([Automation](automation.md)). SIGHUP reloads as
   well, but the outcome is only in the log.
 - **See what runs.** The [web console](console.md#the-configuration-view)
   shows the configuration the node runs with, every key marked *Default*
@@ -55,6 +56,7 @@ parsed and compared with the built-in default.
 |-----|---------|------------|---------|
 | `admin.socket` | `/run/obie/obie.sock` | restart | Unix socket of the local admin API that `obiectl` talks to (`obiectl --socket`). Its directory must exist. |
 | `admin.socket_group` | `obie` | restart | Group that owns the socket; root, the user `obied` runs as and members of this group may use `obiectl`. Under the shipped systemd unit it must equal the unit's `Group=` (see [install.md](install.md#the-service-sandbox)). Must not be empty. |
+| `admin.read_only_group` | `""` | restart | Group whose members may read through the admin socket, for example a monitoring agent: every call that changes something, and the one that shows the web console's token, answers 403. Root, `obied`'s user and members of `admin.socket_group` keep all rights, also if they are in both groups. Empty: nobody has read-only access. Must differ from `admin.socket_group`; needs Linux. See [Automation](automation.md#read-only-access). |
 
 ## mesh
 

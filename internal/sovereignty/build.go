@@ -172,6 +172,41 @@ func CheckFile(path string) FileCheck {
 	return check
 }
 
+// FileProblems returns why the allow-list files at paths cannot be loaded:
+// of each file the first MaxRejected lines it rejects and how many more
+// there are, or why it cannot be read.
+func FileProblems(paths []string) []config.Problem {
+	var out []config.Problem
+	for _, path := range paths {
+		check := CheckFile(path)
+		if check.Err != nil {
+			out = append(out, config.Problem{File: path, Message: check.Err.Error()})
+			continue
+		}
+		for _, l := range check.Rejected {
+			out = append(out, config.Problem{File: path, Line: l.Line, Message: l.Err.Error()})
+		}
+		if more := check.RejectedLines - len(check.Rejected); more > 0 {
+			out = append(out, config.Problem{File: path, Message: fmt.Sprintf("%d more lines with a problem", more)})
+		}
+	}
+	return out
+}
+
+// AddFileProblems returns err, which reading the configuration file failed
+// with, together with the problems of the allow-list files it names. file is
+// what could be decoded of it, nil if nothing.
+func AddFileProblems(err error, file *config.File) error {
+	if file == nil {
+		return err
+	}
+	more := FileProblems(file.Config.Allowlist.Files)
+	if len(more) == 0 {
+		return err
+	}
+	return &config.Error{Problems: append(config.ProblemsOf(err), more...)}
+}
+
 // scanFile reads the allow-list file at path: one IP address or CIDR range
 // per line, blank lines and "#" comments ignored.
 func scanFile(path string) ([]Entry, FileCheck) {

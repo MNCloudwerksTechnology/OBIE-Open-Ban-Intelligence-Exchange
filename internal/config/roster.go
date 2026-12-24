@@ -164,19 +164,26 @@ func canonicalOr(id string) string {
 }
 
 // readRosters reads the roster files at paths. They are accepted or
-// rejected together: a peer may be listed only once in all of them.
+// rejected together: a peer may be listed only once in all of them. A file
+// that cannot be read is a *RosterError if there is no other problem.
 func readRosters(paths []string) ([]rosterFile, error) {
 	var files []rosterFile
 	var all problems
+	var unreadable *RosterError
 	listed := map[string]string{} // canonical peer ID to where it is listed
 	for _, path := range paths {
 		data, err := os.ReadFile(path) // #nosec G304 G703 -- the operator names the roster files.
 		if err != nil {
-			return nil, &RosterError{Path: path, Err: err}
+			unreadable = &RosterError{Path: path, Err: err}
+			all = append(all, ProblemsOf(unreadable)...)
+			continue
 		}
 		peers, ps := parseRoster(data, path, listed)
 		all = append(all, limitProblems(ps, path)...)
 		files = append(files, rosterFile{path: path, peers: peers})
+	}
+	if unreadable != nil && len(all) == 1 {
+		return nil, unreadable
 	}
 	if err := all.err(); err != nil {
 		return nil, err

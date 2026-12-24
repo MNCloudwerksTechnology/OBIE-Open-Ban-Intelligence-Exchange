@@ -25,6 +25,7 @@ func TestValidateRules(t *testing.T) {
 		// admin
 		{"socket empty", func(c *Config) { c.Admin.Socket = "" }, "admin.socket", "must not be empty"},
 		{"socket relative", func(c *Config) { c.Admin.Socket = "obie.sock" }, "admin.socket", "absolute path"},
+		{"read_only_group is socket_group", func(c *Config) { c.Admin.ReadOnlyGroup = c.Admin.SocketGroup }, "admin.read_only_group", "must differ"},
 		{"socket_group empty", func(c *Config) { c.Admin.SocketGroup = "" }, "admin.socket_group", "must not be empty"},
 
 		// mesh.listen

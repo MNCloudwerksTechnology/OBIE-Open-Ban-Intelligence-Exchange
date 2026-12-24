@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -48,6 +50,7 @@ var settings = []Setting{
 
 	{"admin.socket", "Unix socket of the local admin API that obiectl talks to.", OnRestart, false},
 	{"admin.socket_group", "Group whose members may use obiectl and this console, besides root and obied's own user.", OnRestart, false},
+	{"admin.read_only_group", "Group whose members may read with obiectl but change nothing and never see this console's token; empty is off.", OnRestart, false},
 
 	{"mesh.listen", "Addresses the mesh listens on for other nodes, as libp2p multiaddrs.", OnRestart, false},
 	{"mesh.bootstrap", "Peers the node connects to and keeps connected; the addresses named here are never blocked.", OnReload, false},
@@ -255,6 +258,32 @@ func spell(v reflect.Value) string {
 	default:
 		panic(fmt.Sprintf("config: cannot spell a value of kind %s", v.Kind()))
 	}
+}
+
+// Digest identifies what f says: the values of every setting and the peers
+// of its roster files, in one spelling, so that comments and formatting do
+// not count. more is what the caller adds from other files. It is the
+// SHA-256 as "sha256:" and lowercase hex; two versions of obied may
+// differ in it, because they know different settings.
+func (f *File) Digest(more ...string) string {
+	h := sha256.New()
+	keys := make([]string, len(settings))
+	for i, s := range settings {
+		keys[i] = s.Key
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		_, _ = fmt.Fprintf(h, "%s: %s\n", key, f.Config.YAML(key)) // a hash never fails
+	}
+	for _, r := range f.rosters {
+		for _, p := range r.peers {
+			_, _ = fmt.Fprintf(h, "roster: %s\n", flow(reflect.ValueOf(p)))
+		}
+	}
+	for _, m := range more {
+		_, _ = fmt.Fprintf(h, "more: %q\n", m)
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
 // Changed returns the keys whose values differ between a and b, in the

@@ -43,6 +43,10 @@ admin:
   # the connecting process (SO_PEERCRED): only root, its own user and members
   # of this group are served.
   socket_group: obie
+  # Group whose members may look at everything with obiectl, for example a
+  # monitoring agent, but change nothing and never see the web console's
+  # token. The group must exist and differ from socket_group. Empty: nobody.
+  read_only_group: ""
 
 mesh:
   # libp2p multiaddrs to listen on. They must not contain /p2p/<peer-id>:
