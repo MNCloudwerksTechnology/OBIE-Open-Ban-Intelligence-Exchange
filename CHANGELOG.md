@@ -22,8 +22,17 @@ All notable changes to OBIE are recorded in this file. The format follows
   log (`group-limited`) show when that prevented a block
   ([ADR 0039](documentation/adr/0039-publisher-groups.md)).
 
+- **What the blocks did.** With the nftables backend, the node counts the
+  packets each block drops, across restarts and replaced blocks, and remembers
+  whether it or another node reported the address first. `obiectl enforced`,
+  `obiectl explain`, the console and `obie_enforcer_dropped_packets_total` show
+  it; `obiectl summary` sums up a period without naming anyone
+  ([ADR 0040](documentation/adr/0040-counting-what-blocks-drop.md)).
+
 ### Changed
 
+- The nftables sets count per entry. The first start after the update replaces
+  the table `inet obie` once, in one step.
 - A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones
   and protects the new addresses from blocking, without a restart.
 

@@ -14,15 +14,17 @@ table inet obie {
 	set obie_v4 {
 		type ipv4_addr
 		flags interval,timeout
+		counter
 	}
 	set obie_v6 {
 		type ipv6_addr
 		flags interval,timeout
+		counter
 	}
 	chain input {
 		type filter hook input priority -10; policy accept;
-		ip saddr @obie_v4 counter drop
-		ip6 saddr @obie_v6 counter drop
+		ip saddr @obie_v4 counter drop comment "obie: counts per entry"
+		ip6 saddr @obie_v6 counter drop comment "obie: counts per entry"
 	}
 }
 ```
@@ -30,6 +32,11 @@ table inet obie {
 Every element carries the remaining lifetime of its block, so the kernel
 removes it on time even if `obied` is not running. Inspect it with
 `nft list table inet obie` or `obiectl enforced`.
+
+Every element and both rules count what they drop. The kernel's numbers begin
+at zero whenever a block is replaced or the table is created anew; `obied` adds
+them up, so use its numbers instead
+([what the blocks did](../operations/monitoring.md#what-the-blocks-did)).
 
 ## Configuration
 

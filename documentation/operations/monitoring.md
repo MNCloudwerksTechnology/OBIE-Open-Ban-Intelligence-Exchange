@@ -34,6 +34,9 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_enforcer_entries` | gauge | `family` (`ipv4`, `ipv6`) | Entries the enforcement backend applies (0 in [observe mode](../glossary.md#observe-mode)). |
 | `obie_enforcer_apply_total` | counter | `result` (`success`, `error`) | Reconciliation passes. |
 | `obie_enforcer_apply_duration_seconds` | histogram | | Duration of the backend calls that apply a change. |
+| `obie_enforcer_dropped_packets_total` | counter | `family` (`ipv4`, `ipv6`) | Packets the firewall dropped because their source is blocked. Kept across restarts; 0 unless `enforce.backend` is `nftables`. |
+| `obie_enforcer_dropped_bytes_total` | counter | `family` | Bytes of those packets. |
+| `obie_enforcer_count_gaps_total` | counter | | Times dropped packets may be missing from the counts, e.g. because something deleted the firewall table. |
 | `obie_enforcer_skipped_total` | counter | `reason` (`allowlist`, `max_entries`) | Decided blocks newly left out of the backend. |
 | `obie_propagation_delay_seconds` | histogram | | Receipt time minus the creation time of accepted events: to the millisecond from the event's ID (a UUIDv7) when that lies within the second of its `issued_at`, which the protocol gives in whole seconds; else from `issued_at`. The clocks of both nodes count in. |
 | `obie_admin_requests_total` | counter | `endpoint`, `code` | Admin API requests by endpoint pattern (e.g. `POST /v1/reports`; `unmatched` for none) and HTTP status. |
@@ -86,6 +89,56 @@ latency, propagation delay, the gossip mesh and its churn, the copies
 received, the duplicate factor and the peer scores. Import it
 (Dashboards → New → Import) and pick your Prometheus data source; the
 `instance` variable selects nodes.
+
+## What the blocks did
+
+With `enforce.backend: nftables`, the node counts the packets each block
+drops, and remembers who reported the address first. `sudo obiectl enforced`
+lists that per block, `sudo obiectl explain <address>` shows it for one, and
+so does the [web console](console.md#the-firewall-view). For a period of whole
+days (UTC), sum it up:
+
+```sh
+sudo obiectl summary --from 2026-11-01 --to 2026-11-30
+```
+
+```text
+Period:                          2026-11-01 to 2026-11-30 (UTC)
+Addresses and ranges blocked:    412
+Tried to connect while blocked:  97
+First reported by another node:  371 (90 %)
+First reported by this node:     39
+Blocked by the operator:         2
+Packets dropped:                 18231 IPv4, 12 IPv6
+  of no counted address:         3
+```
+
+The summary names no address, peer or group, so you can pass it on. `--json`
+prints it for a script; the admin API has it at `GET /v1/summary?from=…&to=…`.
+
+- **Blocked** counts each address or range once, however often it was
+  blocked. A range is one, and an address inside a blocked range is not
+  counted apart.
+- **Tried to connect** are those of which the firewall dropped at least one
+  packet in the period.
+- **First reported** goes by the time in the first report that counted, which
+  is the clock of the node that sent it. A repeated report does not change it.
+- **Of no counted address:** the last packets of a block that expired before
+  the node read its counter again (`enforce.reconcile_interval`, 10 seconds by
+  default).
+
+The node reads the counters at every pass and adds them up in its event store,
+so a replaced block, a reload and a restart lose nothing. Where packets may be
+missing, because the firewall table was deleted or the server was restarted,
+the summary lists the time from the last reading on, and
+`obie_enforcer_count_gaps_total` goes up. The blocks themselves are restored
+as always.
+
+Ended blocks are forgotten after `store.ended_retention`, 30 days by default;
+set it to `62d` to sum up any whole month. The summary says when its counts
+begin if that is later than the period. On kernels before Linux 5.8 the
+packets of single addresses may be unknown; the totals are right.
+[ADR 0040](../adr/0040-counting-what-blocks-drop.md) has the details.
 
 ## Audit log
 

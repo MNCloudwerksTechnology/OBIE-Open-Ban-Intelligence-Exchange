@@ -372,7 +372,9 @@ that changes while the page is open shows the change:
 - **Firewall.** Whether the firewall applies it — by its own entry or the
   entry of a wider network, until when — and if not, why: observe mode,
   the allow-list, `enforce.max_entries`, an overlapping entry about to
-  expire, or not applied yet. The last enforcement pass and its mode.
+  expire, or not applied yet. Who reported it first and when, what its entry
+  [dropped](monitoring.md#what-the-blocks-did), and the last enforcement pass
+  and its mode.
 - **Networks around it.** The decisions the node holds on networks that
   contain the address, with their state and firewall; the network whose
   entry applies the address is marked *Its entry wins*. A network's page
@@ -391,7 +393,8 @@ backend (`enforce.backend`), the entry limit (`enforce.max_entries`), the
 last enforcement pass, the entries the backend holds after it, and how
 the decided blocks came to them: *Covered* by another block's entry (the
 same range or a wider one), *Refused* by the allow-list, *Left out* over
-the entry limit, *Waiting* for an overlapping entry to expire. A failing
+the entry limit, *Waiting* for an overlapping entry to expire; and with
+`enforce.backend: nftables` the packets *Dropped* so far. A failing
 backend is shown with its error and the next attempt.
 
 Read when the page opens:
@@ -408,7 +411,9 @@ Read when the page opens:
   *No difference* when there is none.
 - **Applied entries.** Exactly what the backend lists right now, 50 per
   page: the range, when the entry expires, and the decision on that range,
-  marked *Differs* where it does not match.
+  marked *Differs* where it does not match. With `enforce.backend: nftables`
+  also the packets it [dropped](monitoring.md#what-the-blocks-did) and who
+  reported it first.
 
 In observe mode the view says so: the firewall applies nothing, by
 design, and the decided blocks are not compared with it.

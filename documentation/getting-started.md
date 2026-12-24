@@ -602,6 +602,7 @@ Score:                 0.8 (threshold 1.8)
 Publishers:            1 (quorum 2)
 Local autoblock:       yes
 Allow-list/overrides:  none apply
+First report:          this node, 2026-10-14T09:12:05Z
 Evaluated:             2026-10-14T09:15:40Z
 
 PUBLISHER    PEER ID                                               ACTION  WEIGHT  CONFIDENCE  SCORE  COUNTS  PROTOCOL  REASON      ISSUED                EXPIRES
@@ -791,9 +792,10 @@ sudo obiectl enforced
 
 ```text
 Entries applied: 1
+Packets dropped since 2026-10-14T09:16:27Z: 0 IPv4, 0 IPv6
 
-PREFIX        EXPIRES               REMAINING
-85.10.0.7/32  2026-10-14T09:22:05Z  5m38s
+PREFIX        EXPIRES               REMAINING  DROPPED  FIRST REPORT
+85.10.0.7/32  2026-10-14T09:22:05Z  5m38s      0        this node, 2026-10-14T09:12:05Z
 ```
 
 The node now blocks what it decided: here, the address Fail2Ban banned.
@@ -810,18 +812,20 @@ table inet obie {
 	set obie_v4 {
 		type ipv4_addr
 		flags interval,timeout
-		elements = { 85.10.0.7 timeout 5m41s173ms expires 5m38s98ms comment "85.10.0.7/32" }
+		counter
+		elements = { 85.10.0.7 counter packets 0 bytes 0 timeout 5m41s173ms expires 5m38s98ms comment "85.10.0.7/32" }
 	}
 
 	set obie_v6 {
 		type ipv6_addr
 		flags interval,timeout
+		counter
 	}
 
 	chain input {
 		type filter hook input priority filter - 10; policy accept;
-		ip saddr @obie_v4 counter packets 0 bytes 0 drop
-		ip6 saddr @obie_v6 counter packets 0 bytes 0 drop
+		ip saddr @obie_v4 counter packets 0 bytes 0 drop comment "obie: counts per entry"
+		ip6 saddr @obie_v6 counter packets 0 bytes 0 drop comment "obie: counts per entry"
 	}
 }
 ```
