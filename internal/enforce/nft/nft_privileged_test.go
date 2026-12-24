@@ -25,8 +25,11 @@ import (
 	"github.com/google/nftables/expr"
 	"golang.org/x/sys/unix"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/decision"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
 	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
+	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
 
 // netnsEnv marks the re-executed test binary running in its own namespace.
@@ -461,51 +464,80 @@ func TestRenewNearExpiry(t *testing.T) {
 	}
 }
 
+// loopback brings up the loopback interface with the IPv6 addresses addrs.
+func loopback(t *testing.T, addrs ...string) {
+	t.Helper()
+	commands := [][]string{{"link", "set", "lo", "up"}}
+	for _, a := range addrs {
+		commands = append(commands, []string{"addr", "replace", a + "/128", "dev", "lo", "nodad"})
+	}
+	for _, args := range commands {
+		if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil { // #nosec G204 -- fixed arguments.
+			testrights.Missing(t, "ip %v: %v %s", args, err, out)
+		}
+	}
+}
+
+// flow is an address that sends to itself.
+type flow struct {
+	in  net.PacketConn
+	out net.Conn
+}
+
+// openFlow opens the flow of addr, which must not be blocked yet, and checks
+// that a packet arrives.
+func openFlow(t *testing.T, addr string) flow {
+	t.Helper()
+	in, err := net.ListenPacket("udp", net.JoinHostPort(addr, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = in.Close() })
+	// A new address may not take the first packets of a socket.
+	for tries := 0; ; tries++ {
+		out, err := (&net.Dialer{LocalAddr: &net.UDPAddr{IP: net.ParseIP(addr)}}).Dial("udp", in.LocalAddr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = out.Close() })
+		if _, err := out.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		_ = in.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		if _, _, err = in.ReadFrom(make([]byte, 8)); err == nil {
+			return flow{in, out}
+		} else if tries == 20 {
+			t.Fatalf("no packet from %s arrives before it is blocked: %v", addr, err)
+		}
+	}
+}
+
+// arrived counts the packets that wait to be read.
+func (f flow) arrived() (n int) {
+	for {
+		_ = f.in.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
+		if _, _, err := f.in.ReadFrom(make([]byte, 8)); err != nil {
+			return n
+		}
+		n++
+	}
+}
+
 // TestRenewWithoutAGap sends from blocked addresses and ranges past the old
 // end of their blocks: nothing gets through while they are renewed, and
 // every packet is counted.
 func TestRenewWithoutAGap(t *testing.T) {
 	b := newBackend(t, false)
-	for _, args := range [][]string{{"link", "set", "lo", "up"}, {"addr", "add", "2001:db8:1::1/128", "dev", "lo", "nodad"}} {
-		if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil { // #nosec G204 -- fixed arguments.
-			testrights.Missing(t, "ip %v: %v %s", args, err, out)
-		}
-	}
+	loopback(t, "2001:db8:1::1")
 	ctx := context.Background()
 	if err := b.Setup(ctx); err != nil {
 		t.Fatal(err)
 	}
 	// The prefixes, and an address in each that sends to itself.
 	sources := map[string]string{"127.0.0.2/32": "127.0.0.2", "127.1.0.0/16": "127.1.0.1", "::1/128": "::1", "2001:db8:1::/48": "2001:db8:1::1"}
-	type flow struct {
-		in  net.PacketConn
-		out net.Conn
-	}
 	var flows []flow
 	for _, addr := range sources {
-		in, err := net.ListenPacket("udp", net.JoinHostPort(addr, "0"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = in.Close() }()
-		// A new address may not take the first packets of a socket.
-		for tries := 0; ; tries++ {
-			out, err := (&net.Dialer{LocalAddr: &net.UDPAddr{IP: net.ParseIP(addr)}}).Dial("udp", in.LocalAddr().String())
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = out.Close() }()
-			if _, err := out.Write([]byte("x")); err != nil {
-				t.Fatal(err)
-			}
-			_ = in.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-			if _, _, err = in.ReadFrom(make([]byte, 8)); err == nil {
-				flows = append(flows, flow{in, out})
-				break
-			} else if tries == 20 {
-				t.Fatalf("no packet from %s arrives before it is blocked: %v", addr, err)
-			}
-		}
+		flows = append(flows, openFlow(t, addr))
 	}
 	var entries []enforce.Entry
 	for p := range sources {
@@ -551,9 +583,127 @@ func TestRenewWithoutAGap(t *testing.T) {
 		t.Errorf("the rules dropped %d and %d packets since then, want %d", got4, got6, n)
 	}
 	for _, f := range flows {
-		_ = f.in.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
-		if _, _, err := f.in.ReadFrom(make([]byte, 8)); err == nil {
-			t.Errorf("a packet from %s got through", f.in.LocalAddr())
+		if n := f.arrived(); n > 0 {
+			t.Errorf("%d packets from %s got through", n, f.in.LocalAddr())
+		}
+	}
+}
+
+// TestWiderBlockWithoutAGap sends from addresses whose own blocks are in their
+// last seconds when a range that contains them is blocked, until long after
+// the own blocks have ended: the rules drop every packet.
+func TestWiderBlockWithoutAGap(t *testing.T) {
+	b := newBackend(t, false)
+	loopback(t, "2001:db8:2::", "2001:db8:2::ffff")
+	log := slog.New(slog.DiscardHandler)
+	var rec *enforce.Reconciler
+	gate := enforce.NewGate(config.ModeEnforce, func() { rec.Trigger() }, log)
+	rec = enforce.NewReconciler(gate, b, enforce.Options{MaxEntries: 100, Interval: time.Hour}, log)
+	block := func(prefix string, ends time.Time) {
+		ind := obieproto.Indicator{Kind: obieproto.KindCIDR, Value: prefix}
+		gate.Handle(decision.Change{Type: decision.ChangeAdded, Key: ind.Key(), Decision: decision.Decision{Indicator: ind,
+			State: decision.StateBlock, Score: 1, ExpiresAt: ends}})
+	}
+	// The first and the last address of a range share a border with it.
+	addrs := []string{"127.2.0.0", "127.2.0.255", "2001:db8:2::", "2001:db8:2::ffff"}
+	var flows []flow
+	for _, a := range addrs {
+		flows = append(flows, openFlow(t, a))
+	}
+	ends := time.Now().Add(enforce.ExpiryTolerance - time.Second)
+	for _, a := range addrs {
+		addr := netip.MustParseAddr(a)
+		block(netip.PrefixFrom(addr, addr.BitLen()).String(), ends)
+	}
+	if err := rec.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rec.Stop(context.Background()) })
+	for start := time.Now(); rec.Status().Applied != len(addrs); time.Sleep(5 * time.Millisecond) {
+		if time.Since(start) > 2*time.Second {
+			t.Fatalf("not applied: %+v", rec.Status())
+		}
+	}
+	want := []enforce.Entry{entry("127.2.0.0/24", time.Hour), entry("2001:db8:2::/112", time.Hour)}
+	for _, e := range want {
+		block(e.Prefix.String(), e.Expires)
+	}
+	var sent uint64
+	for time.Now().Before(ends.Add(enforce.ExpiryTolerance)) {
+		for _, f := range flows {
+			if _, err := f.out.Write([]byte("x")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sent++
+		time.Sleep(time.Millisecond)
+	}
+	through := 0
+	for _, f := range flows {
+		through += f.arrived()
+	}
+	if err := rec.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertEntries(t, list(t, b), want)
+	r := b.Reading()
+	t.Logf("sent %d packets per family, dropped %d (IPv4) and %d (IPv6)", 2*sent, r.IPv4.Packets, r.IPv6.Packets)
+	if r.IPv4.Packets != 2*sent || r.IPv6.Packets != 2*sent || through > 0 {
+		t.Errorf("sent %d packets per family, dropped %d (IPv4) and %d (IPv6), %d arrived", 2*sent, r.IPv4.Packets, r.IPv6.Packets, through)
+	}
+}
+
+// TestReplaceNearExpiry: entries about to expire make room for a range that
+// contains them, or for one inside them, also if they expire before the change
+// reaches the kernel.
+func TestReplaceNearExpiry(t *testing.T) {
+	const brief = 600 * time.Millisecond
+	for _, tt := range []struct {
+		name             string
+		dying, live, add []string
+	}{
+		{"a wider range", []string{"192.0.2.0/32", "192.0.2.7/32", "192.0.2.255/32", "2001:db8::/128", "2001:db8::ffff/128"},
+			[]string{"192.0.2.8/31", "192.0.3.0/24"}, []string{"192.0.2.0/24", "2001:db8::/112"}},
+		{"ranges inside", []string{"192.0.2.0/24", "2001:db8::/64"}, []string{"192.0.3.0/32"},
+			[]string{"192.0.2.0/32", "192.0.2.128/25", "2001:db8::/128", "2001:db8::ffff:ffff:ffff:ffff/128"}},
+		{"at the top of the address space", []string{"255.255.255.255/32", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128"}, nil,
+			[]string{"255.255.255.0/24", "ffff::/16"}},
+	} {
+		for wait, when := range map[time.Duration]string{0: "still applied", brief + 100*time.Millisecond: "expired meanwhile"} {
+			t.Run(tt.name+", "+when, func(t *testing.T) {
+				b := newBackend(t, false)
+				ctx := context.Background()
+				if err := b.Setup(ctx); err != nil {
+					t.Fatal(err)
+				}
+				var before, add, want []enforce.Entry
+				for _, p := range tt.dying {
+					before = append(before, entry(p, brief))
+				}
+				for _, p := range tt.live {
+					before = append(before, entry(p, time.Hour))
+				}
+				if err := b.Apply(ctx, before, nil); err != nil {
+					t.Fatal(err)
+				}
+				var remove []enforce.Entry
+				for _, p := range tt.add {
+					add = append(add, entry(p, time.Hour))
+				}
+				for _, h := range list(t, b) {
+					if slices.ContainsFunc(add, func(a enforce.Entry) bool { return a.Prefix.Overlaps(h.Prefix) }) {
+						remove = append(remove, h)
+					} else {
+						want = append(want, h)
+					}
+				}
+				time.Sleep(wait)
+				if err := b.Apply(ctx, add, remove); err != nil {
+					t.Fatalf("Apply: %v", err)
+				}
+				time.Sleep(brief)
+				assertEntries(t, list(t, b), append(want, add...))
+			})
 		}
 	}
 }

@@ -358,8 +358,7 @@ func (d *consoleDecisions) Firewall() console.Firewall {
 		fw.Blocking = blockingFacts(d.blocking.Status())
 	}
 	if snap := d.reconciler.Snapshot(); snap != nil {
-		fw.Pass = &console.FirewallPass{Mode: string(snap.Mode), At: snap.At, Entries: len(snap.Entries),
-			Deferred: len(snap.Deferred), Seq: snap.Seq}
+		fw.Pass = &console.FirewallPass{Mode: string(snap.Mode), At: snap.At, Entries: len(snap.Entries), Seq: snap.Seq}
 	}
 	return fw
 }
@@ -435,7 +434,7 @@ func consoleDecisionItem(d *decision.Decision, snap *enforce.Snapshot) console.D
 // consoleCoverage converts how the firewall's last pass left a range.
 func consoleCoverage(c enforce.Coverage) console.Coverage {
 	return console.Coverage{Applied: c.Applied, Entry: c.Entry.Prefix, EntryExpires: c.Entry.Expires, Skipped: c.Skipped,
-		Within: c.Within, Deferred: c.Deferred}
+		Within: c.Within}
 }
 
 // consoleRuling converts what the allow-list and the overrides do.

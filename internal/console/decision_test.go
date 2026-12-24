@@ -276,7 +276,6 @@ func TestDecisionFirewallView(t *testing.T) {
 		{"capped", block(Coverage{Skipped: SkipMaxEntries, Within: pfx("203.0.0.0/16")}),
 			Firewall{Pass: enforcingPass, Facts: EnforceFacts{MaxEntries: 100000}}, "enforce", "Left out",
 			"enforce.max_entries (100,000) is reached: the blocks with a higher score, and the operator's force-blocks, take the entries. It is left out with the wider network 203.0.0.0/16."},
-		{"deferred", block(Coverage{Deferred: true}), Firewall{Pass: enforcingPass}, "enforce", "Waiting", "It waits until an entry it overlaps expires"},
 		{"kept before the pass", block(Coverage{}), Firewall{Pass: enforcingPass}, "enforce", "Not applied yet",
 			"Not applied yet: the next pass applies it."},
 		{"not kept yet", fresh, Firewall{Pass: enforcingPass}, "enforce", "Not applied yet",

@@ -392,8 +392,6 @@ func newFirewallView(ex *Explanation, fw *Firewall, mode string, now time.Time) 
 		if cov.Within != ex.Range {
 			v.Text += " It is left out with the wider network " + rangeText(cov.Within) + "."
 		}
-	case cov.Deferred:
-		v.Text = "It waits until an entry it overlaps expires: the firewall's sets cannot hold overlapping ranges."
 	default:
 		v.Text = "Not applied yet: " + notYetApplied(&item, fw.Pass, now) + "."
 	}

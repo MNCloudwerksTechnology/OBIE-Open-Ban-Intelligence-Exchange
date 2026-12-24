@@ -105,9 +105,6 @@ type Coverage struct {
 	// a wider one it lies in.
 	Skipped string
 	Within  netip.Prefix
-	// Deferred is set if its addition waits until an entry it overlaps
-	// expired.
-	Deferred bool
 	// Gone is set if the last pass applied it but the backend holds it no
 	// more, e.g. after the firewall was changed by hand; the next pass
 	// adds it again.
@@ -261,9 +258,8 @@ type FirewallPass struct {
 	// Mode is the node mode of the pass; At is when it ended.
 	Mode string
 	At   time.Time
-	// Entries counts the entries the backend holds after it; Deferred the
-	// additions that wait until an entry they overlap expired.
-	Entries, Deferred int
+	// Entries counts the entries the backend holds after it.
+	Entries int
 	// Seq changes whenever what the pass left changes.
 	Seq uint64
 }

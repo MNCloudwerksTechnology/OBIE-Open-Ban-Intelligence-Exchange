@@ -169,6 +169,10 @@ All notable changes to OBIE are recorded in this file. The format follows
   up to `enforce.reconcile_interval` later. The supported kernels and the limits
   that remain are in the
   [nftables guide](documentation/guides/nftables.md#what-obied-creates).
+- **An address stays blocked when a range takes over.** If a range was blocked
+  while the block of an address in it was in its last five seconds, the address
+  could reach the server for up to about six seconds. The console no longer
+  shows *Waiting* for such blocks: none waits any more.
 - **A node with many own reports takes new ones faster.** With 50,000 reports
   it took about half as many a second as with none; the work per report no
   longer grows as much with their number

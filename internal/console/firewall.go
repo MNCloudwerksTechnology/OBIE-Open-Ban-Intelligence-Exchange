@@ -324,8 +324,7 @@ func buildFirewallSummary(now time.Time, mode string, fw *Firewall) firewallSumm
 		fact{Label: "Refused", Value: count(f.Refused), Note: "blocks the allow-list refused right before apply",
 			Href: notApplied.href("/decisions")},
 		fact{Label: "Left out", Value: count(f.Capped), Note: "blocks over enforce.max_entries, the lowest scores",
-			Href: notApplied.href("/decisions")},
-		fact{Label: "Waiting", Value: count(pass.Deferred), Note: "additions that wait until an entry they overlap expires"})
+			Href: notApplied.href("/decisions")})
 	if d := fw.Dropped; d != nil {
 		note := "since " + stamp(d.Since).Text
 		s.Facts = append(s.Facts, fact{Label: "Dropped, IPv4", Value: packets(d.IPv4), Note: note},

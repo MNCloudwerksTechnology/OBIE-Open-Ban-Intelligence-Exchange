@@ -559,8 +559,6 @@ func firewallCell(it *DecisionItem, fw *Firewall, now time.Time) (state, label, 
 			note += ", with " + rangeText(cov.Within)
 		}
 		return stateWarning, label, note
-	case cov.Deferred:
-		return stateWarning, "Waiting", "until an entry it overlaps expires"
 	default:
 		return stateWarning, "Not applied yet", notYetApplied(it, fw.Pass, now)
 	}

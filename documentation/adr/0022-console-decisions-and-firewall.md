@@ -71,16 +71,18 @@ does what the decisions say. Five things need a decision:
 
 - After every successful pass the reconciler keeps a snapshot: the mode,
   when the pass ended, what the backend holds after it (the listed entries
-  minus the removed plus the added ones, sorted and disjoint), the
-  prefixes it skipped with the reason (allow-list, `enforce.max_entries`)
-  and the additions it deferred until an overlapping entry expires. The
-  snapshot is immutable and replaced by the next pass; a sequence number
-  changes whenever the entries, the skipped or deferred prefixes or the
-  mode change.
+  minus the removed plus the added ones, sorted and disjoint) and the
+  prefixes it skipped with the reason (allow-list, `enforce.max_entries`).
+  The snapshot is immutable and replaced by the next pass; a sequence number
+  changes whenever the entries, the skipped prefixes or the mode change.
+  *Changed with [#4201](https://openproject.niew.dev/work_packages/4201):* it
+  also held additions deferred until an overlapping entry expired; none is
+  deferred any more
+  ([ADR 0015](0015-nftables-enforcement-backend.md)).
 - `Lookup(prefix)` answers in O(log entries): applied by its own entry,
   applied through the wider entry that contains it, skipped and why (a
   block inside a wider one left out over the cap is left out with it),
-  deferred, or not part of the last pass (decided after it, or expiring
+  or not part of the last pass (decided after it, or expiring
   within a second). The entries being disjoint, the one holding a range
   is the last one starting at or before it; the snapshot searches the
   entries' first and last addresses as integers (31 ns at 100,000

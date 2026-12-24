@@ -42,11 +42,6 @@ const ExpiryTolerance = 5 * time.Second
 // that may reject a zero timeout.
 const MinTimeout = time.Second
 
-// DeferDelay is the delay of the next pass after additions were deferred
-// until the entries they overlap, with less than ExpiryTolerance left,
-// expired.
-const DeferDelay = ExpiryTolerance + time.Second
-
 // PassTimeout bounds one reconciliation pass, so a hanging backend call
 // fails, is retried and shows in the readiness.
 const PassTimeout = 30 * time.Second
@@ -193,9 +188,6 @@ type Reconciler struct {
 	skipped map[netip.Prefix]string
 	// skipLogged is when the blocks over MaxEntries were last logged.
 	skipLogged time.Time
-	// deferred is set when the last pass deferred additions until the
-	// entries they overlap expired.
-	deferred bool
 
 	// preemptMu guards preempt, which ends the backend call in progress
 	// while the node enforces; nil if there is none.
@@ -422,22 +414,12 @@ func (r *Reconciler) loop(ctx context.Context, done chan<- struct{}) {
 					"next", "sudo obied self-check checks the firewall access; sudo obiectl enforced shows what is applied")
 			} else {
 				failures = 0
-				if r.deferredAdditions() {
-					delay = min(delay, DeferDelay)
-				}
 			}
 			r.setFailure(failures, delay)
 			timer.Reset(delay)
 			next = time.Now().Add(delay)
 		}
 	}
-}
-
-// deferredAdditions reports whether the last pass deferred additions.
-func (r *Reconciler) deferredAdditions() bool {
-	r.enfMu.Lock()
-	defer r.enfMu.Unlock()
-	return r.deferred
 }
 
 // pass runs Reconcile within PassTimeout.
@@ -515,11 +497,7 @@ func (r *Reconciler) enforce(ctx context.Context) error {
 		return errPreempted
 	}
 	add, remove := Diff(p.entries, have)
-	add, remove, deferred := settle(add, remove, have, r.opts.Now())
-	r.deferred = len(deferred) > 0
-	if len(deferred) > 0 {
-		r.log.Debug("additions overlapping entries about to expire are deferred", "deferred", len(deferred))
-	}
+	remove = settle(add, remove, r.opts.Now())
 	if len(add) > 0 || len(remove) > 0 {
 		start := time.Now()
 		err := r.enf.Apply(ctx, add, remove)
@@ -534,7 +512,7 @@ func (r *Reconciler) enforce(ctx context.Context) error {
 	if r.opts.Tally != nil {
 		r.opts.Tally.Applied(r.opts.Now(), held, add, remove, p.entries, p.first)
 	}
-	r.succeed(config.ModeEnforce, p, &Snapshot{Entries: held, Skipped: p.skippedPrefixes, Deferred: deferred})
+	r.succeed(config.ModeEnforce, p, &Snapshot{Entries: held, Skipped: p.skippedPrefixes})
 	return nil
 }
 
@@ -607,7 +585,6 @@ func (r *Reconciler) observe(ctx context.Context) error {
 		}
 	}
 	r.skipped = map[netip.Prefix]string{} // the snapshot may hold the previous one
-	r.deferred = false
 	r.succeed(config.ModeObserve, plan{}, &Snapshot{})
 	return nil
 }
@@ -766,43 +743,25 @@ func mergeCovered(cands []candidate) []candidate {
 	return out
 }
 
-// settle adjusts the difference to what the backend holds at now. An
-// applied entry with less than ExpiryTolerance left is only removed to
-// replace it: it may expire before the removal reaches the backend, which
-// then fails the whole change, unless the entry is also added. An addition
-// overlapping another entry that stays applied, e.g. a /25 under a /24
-// about to expire, is deferred: interval sets reject overlapping ranges. It
-// returns the ranges of the deferred additions, ordered by prefix.
-func settle(add, remove, have []Entry, now time.Time) (keptAdd, keptRemove []Entry, deferred []netip.Prefix) {
+// settle returns the removals of a Diff that the backend is to carry out at
+// now. An applied entry with less than ExpiryTolerance left may expire before
+// its removal, so it is left to expire, unless an addition needs its range: the
+// entry itself renewed, a wider one, or one inside it. The backend then
+// replaces it in one step.
+func settle(add, remove []Entry, now time.Time) []Entry {
 	added := make(map[netip.Prefix]bool, len(add))
-	for _, e := range add {
+	sorted := make([]netip.Prefix, len(add))
+	for i, e := range add {
 		added[e.Prefix] = true
+		sorted[i] = e.Prefix
 	}
-	removed := make(map[netip.Prefix]bool, len(remove))
+	var kept []Entry
 	for _, e := range remove {
-		if added[e.Prefix] || e.Expires.Sub(now) >= ExpiryTolerance {
-			removed[e.Prefix] = true
-			keptRemove = append(keptRemove, e)
+		if e.Expires.Sub(now) >= ExpiryTolerance || overlaps(e.Prefix, sorted, added) {
+			kept = append(kept, e)
 		}
 	}
-	var stay []netip.Prefix
-	staying := map[netip.Prefix]bool{}
-	for _, e := range have {
-		if !removed[e.Prefix] {
-			stay = append(stay, e.Prefix)
-			staying[e.Prefix] = true
-		}
-	}
-	slices.SortFunc(stay, comparePrefix)
-	for _, e := range add {
-		if overlaps(e.Prefix, stay, staying) {
-			deferred = append(deferred, e.Prefix)
-			continue
-		}
-		keptAdd = append(keptAdd, e)
-	}
-	slices.SortFunc(deferred, comparePrefix)
-	return keptAdd, keptRemove, deferred
+	return kept
 }
 
 // overlaps reports whether p shares an address with one of the disjoint,
