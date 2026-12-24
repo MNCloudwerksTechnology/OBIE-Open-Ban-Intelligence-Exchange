@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 )
 
-// Bounds of a provider set (ADR 0043).
+// Bounds of a provider set (ADR 0046).
 const (
 	// MaxSetEntries bounds the networks of one set.
 	MaxSetEntries = 20_000

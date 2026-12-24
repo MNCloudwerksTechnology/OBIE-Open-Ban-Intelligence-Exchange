@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	ma "github.com/multiformats/go-multiaddr"
 
@@ -194,6 +197,25 @@ func (v *validator) publishers(pubs []Publisher) {
 		}
 		v.nonEmpty(prefix+".name", p.Name)
 		v.weight(prefix+".weight", p.Weight)
+		v.group(prefix+".group", p.Group)
+	}
+}
+
+// maxGroup bounds a group label, which decisions, logs and the console
+// repeat.
+const maxGroup = 64
+
+// group checks the group label g; empty is none. Labels that only look
+// alike would count as two groups, so a label has no blanks around it and
+// no character that does not show.
+func (v *validator) group(path, g string) {
+	switch {
+	case len(g) > maxGroup:
+		v.addf(path, "must be at most %d bytes, got %d", maxGroup, len(g))
+	case g != strings.TrimSpace(g):
+		v.addf(path, "must not start or end with a blank, got %q", g)
+	case !utf8.ValidString(g) || strings.ContainsFunc(g, func(r rune) bool { return !unicode.IsPrint(r) }):
+		v.addf(path, "must hold printable characters only, got %q", g)
 	}
 }
 

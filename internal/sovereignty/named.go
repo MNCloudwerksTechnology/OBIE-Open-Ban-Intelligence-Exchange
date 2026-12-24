@@ -20,7 +20,7 @@ import (
 
 // NamedFile is the file in node.state_dir that keeps the last known
 // addresses of allowlist.hosts and the last good content of allowlist.sets
-// (ADR 0043).
+// (ADR 0046).
 const NamedFile = "allowlist.json"
 
 // HostGrace is how long an address stays protected after its host name last

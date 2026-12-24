@@ -90,7 +90,7 @@ type Node struct {
 	// ShutdownTimeout bounds the graceful shutdown on SIGTERM/SIGINT.
 	ShutdownTimeout Duration `yaml:"shutdown_timeout"`
 	// MemoryLimit is the memory the node should stay within; 0 for no
-	// limit (ADR 0044).
+	// limit (ADR 0047).
 	MemoryLimit Size `yaml:"memory_limit"`
 }
 
@@ -178,6 +178,10 @@ type Publisher struct {
 	PeerID string  `yaml:"peer_id,required"`
 	Name   string  `yaml:"name,required"`
 	Weight float64 `yaml:"weight,required"`
+	// Group names whom the node belongs to, e.g. a customer. Any number of
+	// publishers with the same group count once towards decision.quorum, with
+	// the strongest of their scores (ADR 0043). Empty: it counts on its own.
+	Group string `yaml:"group,omitempty"`
 }
 
 // Decision configures the weighted-consensus decision.

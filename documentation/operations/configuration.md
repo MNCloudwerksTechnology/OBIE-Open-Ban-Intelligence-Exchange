@@ -78,7 +78,7 @@ if both admit it.
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
 | `store.max_indicators` | `1000000` | restart | Most verdicts the event store holds, one per publisher and indicator, so a flood of unique indicators — even from a trusted peer — cannot fill the disk. When the store is full, the verdict that expires first makes room (counted in `obie_store_evictions_total`); a new verdict that would expire before all stored ones is refused instead. This node's own verdicts are never evicted. Each verdict takes about 0.7 KiB of disk and 3 KiB of memory: at the default, about 0.6 GiB of disk and 2.5 GiB of memory, 3.6 GiB at the peak ([measured](performance.md#resource-usage-of-one-node)). The store also keeps verdicts that were revoked or expired for `store.ended_retention`: of other publishers at most a tenth of `store.max_indicators` (at least 1,000) revoked ones and as many expired ones, and all of this node's own. A [revocation](../glossary.md#revocation) of a verdict the node has not seen is kept, in case the verdict still arrives, within the same number: one share for all publishers without a trust weight of their own together, one for each trusted publisher, and no limit for this node's own. Such strangers therefore cannot fill the disk or take a trusted publisher's room; the limit takes about 50 MiB per share at the default. At least 1. See [Monitoring](monitoring.md). |
-| `store.ended_retention` | `30d` | restart | How long a verdict is kept after it was revoked or expired, counted from its expiry, so that the blocks it caused can still be traced back to it: the console's [verdicts view](console.md#the-verdicts-view) shows it, and the audit log's `obie.contributors` name it. Each ended verdict takes about 1 KiB of disk. Other publishers' ended verdicts stay within the cap above, at most about 200 MiB at the default `store.max_indicators`, whatever the retention; a longer retention only fills that cap sooner — at the defaults, once more than about 3,300 verdicts a day end in one state. Once it is full, newer ones are not kept until older ones are forgotten (the store logs a warning), so the verdicts view then shows the ones that ended first rather than the latest; the audit log's `obie.contributors` name them either way. This node's own are never capped: a node that reports 1,000 verdicts a day keeps about 30,000 of them at the default, about 30 MiB (1 MiB with `1d`). Entries written with an earlier retention keep theirs. From `1h` to `365d`. |
+| `store.ended_retention` | `30d` | restart | How long a verdict is kept after it was revoked or expired, counted from its expiry, so that the blocks it caused can still be traced back to it, and how long an ended block counts in [`obiectl summary`](monitoring.md#what-the-blocks-did): the console's [verdicts view](console.md#the-verdicts-view) shows it, and the audit log's `obie.contributors` name it. Each ended verdict takes about 1 KiB of disk. Other publishers' ended verdicts stay within the cap above, at most about 200 MiB at the default `store.max_indicators`, whatever the retention; a longer retention only fills that cap sooner — at the defaults, once more than about 3,300 verdicts a day end in one state. Once it is full, newer ones are not kept until older ones are forgotten (the store logs a warning), so the verdicts view then shows the ones that ended first rather than the latest; the audit log's `obie.contributors` name them either way. This node's own are never capped: a node that reports 1,000 verdicts a day keeps about 30,000 of them at the default, about 30 MiB (1 MiB with `1d`). Entries written with an earlier retention keep theirs. From `1h` to `365d`. |
 
 ## roster
 
@@ -94,6 +94,7 @@ peers:
   - peer_id: 12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf
     name: node-0017
     weight: 0.8
+    group: customer-a
   - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
     name: hub-1
     weight: 0
@@ -105,6 +106,8 @@ peers:
 - `peer_id`, `name` and `weight` mean the same as in `trust.publishers` and
   are required. A weight of 0 admits a peer to a closed mesh without
   trusting it.
+- `group` is optional: peers with the same group
+  [count once](federation.md#count-customers-not-servers) in a decision.
 - `addresses` are where this node dials the peer, like `mesh.bootstrap`, and
   are never blocked. `/p2p/<peer-id>` at the end may be left out. Without
   addresses the node does not dial the peer; the peer connects to this node.
@@ -113,7 +116,8 @@ peers:
   because a list cut off between two entries would otherwise remove every
   peer after the cut. An intentionally empty list is `peers: []`.
 - **This file wins.** For a peer that `trust.publishers` lists too, the name
-  and weight given there apply; addresses from both add up. Removing a
+  and weight given there apply, and its group if one is given there, else
+  the roster's; addresses from both add up. Removing a
   peer from the roster does not remove what this file says about it.
 - **A peer may be listed once** in all roster files together; a second entry
   is an error.
@@ -131,7 +135,7 @@ How to keep a roster while servers come and go:
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `trust.publishers` | `[]` | reload | The publishers whose verdicts count, each `{peer_id, name, weight}`: `peer_id` is the publisher's peer ID (unique in the list), `name` a label for you (not empty), `weight` between 0 (ignored) and 1 (fully trusted). All three are required. |
+| `trust.publishers` | `[]` | reload | The publishers whose verdicts count, each `{peer_id, name, weight, group}`: `peer_id` is the publisher's peer ID (unique in the list), `name` a label for you (not empty), `weight` between 0 (ignored) and 1 (fully trusted). These three are required. `group` is optional: publishers with the same group [count once](federation.md#count-customers-not-servers). At most 64 bytes, without blanks at its ends; capitals matter. |
 | `trust.default_weight` | `0` | reload | Weight of publishers not listed in `trust.publishers`, 0 to 1. Keep 0: any stranger can create keys. |
 | `trust.local_weight` | `1.0` | reload | Weight of this node's own verdicts, 0 to 1. 0 means the node's own reports only count for its peers. |
 
@@ -139,8 +143,8 @@ How to keep a roster while servers come and go:
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `decision.threshold` | `1.8` | reload | An address is blocked when its score reaches this value. The score is the sum of weight × confidence over the latest active verdict of each distinct publisher, where only `ban` verdicts count. Greater than 0. |
-| `decision.quorum` | `2` | reload | …and at least this many distinct publishers with a weight above 0 reported it. At least 1. |
+| `decision.threshold` | `1.8` | reload | An address is blocked when its score reaches this value. The score is the sum of weight × confidence over the latest active verdict of each distinct publisher, where only `ban` verdicts count, and of a group only the strongest. Greater than 0. |
+| `decision.quorum` | `2` | reload | …and at least this many distinct publishers with a weight above 0 reported it; a group counts once. At least 1. |
 | `decision.local_autoblock` | `true` | reload | `true`: this node's own `ban` verdicts block without threshold and quorum, so a local detection protects this host at once (only while `trust.local_weight` > 0). |
 | `decision.max_ttl` | `30d` | reload | Longest a block may last from the moment it is decided, whatever the verdicts request. Also caps the TTL of the verdicts this node reports (`obiectl report`, Fail2Ban); that cap only changes on a restart. Greater than 0. |
 | `decision.default_ttl` | `7d` | restart | TTL of the verdicts this node reports without one: `obiectl report` without `--ttl`, permanent Fail2Ban bans. A reload does not apply it, and logs a change as needing a restart. Greater than 0 and at most `decision.max_ttl`. |

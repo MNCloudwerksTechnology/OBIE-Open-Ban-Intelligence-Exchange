@@ -63,6 +63,12 @@ The part of a server that decides which network connections to let in.
 OBIE blocks addresses through the Linux firewall [nftables](#nftables) and
 only ever changes its own table there, never your own rules.
 
+## Group
+
+A label you give to [publishers](#publisher) that belong together, such as
+one customer's servers. However many of them report an address, they count
+once towards the [quorum](#quorum).
+
 ## Indicator
 
 What a [verdict](#verdict) is about: in OBIE v0.1 always one internet
@@ -152,8 +158,8 @@ each publisher at most once per address, with the
 
 The least number of different publishers, each with a trust weight above
 0, that must report an address before your node blocks it
-(`decision.quorum`, 2 by default). With the default, no single peer can
-get anything blocked on its own.
+(`decision.quorum`, 2 by default); a [group](#group) counts as one. With
+the default, no single peer can get anything blocked on its own.
 
 ## Revocation
 

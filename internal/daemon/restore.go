@@ -117,11 +117,29 @@ func restore(ctx context.Context, cfg *config.Config, logs *logging.Factory, tes
 		return 0, fmt.Errorf("decision engine: %w", err)
 	}
 	defer func() { err = errors.Join(err, engine.Stop(context.WithoutCancel(ctx))) }()
+	// The table made here is the one the node finds and goes on counting
+	// with, so the counts begin anew here and not there (ADR 0044). The
+	// blocks matter more than the counts.
+	var tallySink enforce.Tally
+	if t := newTally(backend, db, cfg, logs); t != nil {
+		log := logs.Logger(enforceComponent)
+		if err := t.Start(ctx); err != nil {
+			log.Warn("the counts of blocks are not kept for this step", "error", err)
+		} else {
+			tallySink = t
+			defer func() {
+				if err := t.Stop(context.WithoutCancel(ctx)); err != nil {
+					log.Warn("the counts of blocks were not saved", "error", err)
+				}
+			}()
+		}
+	}
 	reconciler := enforce.NewReconciler(gate, backend, enforce.Options{
 		Backend:    string(cfg.Enforce.Backend),
 		MaxEntries: cfg.Enforce.MaxEntries,
 		Interval:   cfg.Enforce.ReconcileInterval.Std(),
 		Allowlist:  engine.Allowlist,
+		Tally:      tallySink,
 	}, logs.Logger(enforceComponent))
 	ctx, cancel := context.WithTimeout(ctx, enforce.PassTimeout)
 	defer cancel()

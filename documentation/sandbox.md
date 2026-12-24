@@ -184,6 +184,7 @@ Score:                 0.8 (threshold 1.5)
 Publishers:            1 (quorum 2)
 Local autoblock:       no
 Allow-list/overrides:  none apply
+First report:          another node, 2026-09-29T18:26:27Z
 Evaluated:             2026-09-29T18:26:29Z
 
 PUBLISHER  PEER ID                                               ACTION  WEIGHT  CONFIDENCE  SCORE  COUNTS  PROTOCOL  REASON               ISSUED                EXPIRES
@@ -289,6 +290,7 @@ Score:                 1.6 (threshold 1.5)
 Publishers:            2 (quorum 2)
 Local autoblock:       no
 Allow-list/overrides:  none apply
+First report:          another node, 2026-09-29T18:26:27Z
 Evaluated:             2026-09-29T18:26:32Z
 
 PUBLISHER  PEER ID                                               ACTION  WEIGHT  CONFIDENCE  SCORE  COUNTS  PROTOCOL  REASON               ISSUED                EXPIRES
@@ -447,6 +449,7 @@ Score:                 0.8 (threshold 1.5)
 Publishers:            1 (quorum 2)
 Local autoblock:       no
 Allow-list/overrides:  none apply
+First report:          another node, 2026-09-29T18:26:29Z
 Evaluated:             2026-09-29T18:26:42Z
 
 PUBLISHER  PEER ID                                               ACTION  WEIGHT  CONFIDENCE  SCORE  COUNTS  PROTOCOL  REASON               ISSUED                EXPIRES

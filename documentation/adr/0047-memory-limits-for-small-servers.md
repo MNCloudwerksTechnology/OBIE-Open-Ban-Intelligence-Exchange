@@ -1,4 +1,4 @@
-# ADR 0044: Memory limits for small servers
+# ADR 0047: Memory limits for small servers
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

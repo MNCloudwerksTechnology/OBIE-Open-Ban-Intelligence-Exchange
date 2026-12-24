@@ -20,8 +20,10 @@ var (
 	prefixPendingRevocation = []byte("h/p/")
 	// prefixExpiredOverride holds the overrides that expired (ADR 0024).
 	prefixExpiredOverride = []byte("h/o/")
-	keySeparator          = []byte{0}
-	expiryKeyHeader       = len(prefixExpiry) + 8
+	// prefixTally holds what package tally keeps of the blocks (ADR 0044).
+	prefixTally     = []byte("t/")
+	keySeparator    = []byte{0}
+	expiryKeyHeader = len(prefixExpiry) + 8
 )
 
 func join(parts ...[]byte) []byte {

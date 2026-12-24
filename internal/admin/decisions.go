@@ -33,11 +33,11 @@ type DecisionResponse struct {
 	// State is StateBlock, StateNone or StateAllowed.
 	State string `json:"state"`
 	// Score is the sum of weight × confidence over the contributing
-	// publishers.
+	// publishers, of a group only the highest.
 	Score     float64 `json:"score"`
 	Threshold float64 `json:"threshold"`
 	// Contributors counts the publishers with an active ban verdict and a
-	// weight above 0.
+	// weight above 0, a group once.
 	Contributors int `json:"contributors"`
 	Quorum       int `json:"quorum"`
 	// LocalAutoblock is set when this node's own verdict alone blocks.
@@ -48,8 +48,28 @@ type DecisionResponse struct {
 	EvaluatedAt time.Time  `json:"evaluated_at"`
 	// Publishers lists every active verdict on the indicator.
 	Publishers []ContributionResponse `json:"publishers,omitempty"`
+	// Groups lists the groups with a contributing publisher (without
+	// Publishers it is omitted); GroupsPreventedBlock is set if the
+	// indicator is not blocked only because a group counts once (ADR 0043).
+	Groups               []GroupResponse `json:"groups,omitempty"`
+	GroupsPreventedBlock bool            `json:"groups_prevented_block,omitempty"`
+	// FirstReport is the first report that counts; omitted without one, and
+	// in GET /v1/decisions for what is not blocked.
+	FirstReport *FirstReport `json:"first_report,omitempty"`
+	// Entry is the firewall's entry that holds the indicator, its own or a
+	// wider one; only in an explanation.
+	Entry *EnforcedEntry `json:"entry,omitempty"`
 	// Sovereignty reports the effect of the allow-list and overrides.
 	Sovereignty *SovereigntyResponse `json:"sovereignty,omitempty"`
+}
+
+// GroupResponse is how a group of publishers counts in a decision: once.
+type GroupResponse struct {
+	Group string `json:"group"`
+	// Publishers counts the group's contributing publishers.
+	Publishers int `json:"publishers"`
+	// Score is the highest of their scores, the one that counts.
+	Score float64 `json:"score"`
 }
 
 // ContributionResponse is one publisher's verdict within a decision.
@@ -57,6 +77,8 @@ type ContributionResponse struct {
 	PeerID string `json:"peer_id"`
 	// Name is the publisher's name in trust.publishers; empty if unlisted.
 	Name string `json:"name,omitempty"`
+	// Group is the publisher's group in trust.publishers, if any.
+	Group string `json:"group,omitempty"`
 	// Local is set for this node's own verdicts.
 	Local   bool   `json:"local"`
 	EventID string `json:"event_id"`

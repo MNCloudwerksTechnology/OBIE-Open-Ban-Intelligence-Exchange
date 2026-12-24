@@ -125,6 +125,11 @@ type Explanation struct {
 	Score, Threshold     float64
 	Contributors, Quorum int
 	Autoblock            bool
+	// Groups are the groups of publishers that count, by label;
+	// GroupsPrevented is set if it is not blocked only because a group
+	// counts once.
+	Groups          []GroupTally
+	GroupsPrevented bool
 	// LocalAutoblock is decision.local_autoblock.
 	LocalAutoblock bool
 	Reason         string
@@ -144,6 +149,52 @@ type Explanation struct {
 	Around []DecisionItem
 	// Firewall is how the firewall's last pass left the range.
 	Firewall Coverage
+	// First is the first report that counts. Block is what the entry that
+	// holds the range did; nil without one, and if the backend drops
+	// nothing.
+	First FirstReport
+	Block *BlockFacts
+}
+
+// FirstReport is who reported an address or network first: ReportedByNode,
+// ReportedByPeer, ReportedByOperator, or "" for nobody; and when, if known.
+type FirstReport struct {
+	By string
+	At time.Time
+}
+
+// Values of FirstReport.By.
+const (
+	ReportedByNode     = "this_node"
+	ReportedByPeer     = "other_node"
+	ReportedByOperator = "operator"
+)
+
+// BlockFacts is what an entry of the firewall did.
+type BlockFacts struct {
+	// Since is when it was first applied.
+	Since time.Time
+	First FirstReport
+	// Counted is set if the kernel counts per entry: Packets and Bytes were
+	// dropped since, the last at LastDropped, zero for none.
+	Counted        bool
+	Packets, Bytes uint64
+	LastDropped    time.Time
+}
+
+// DroppedFacts is what the firewall dropped since counting began, in
+// packets; ReadAt is when it was last read, zero for never.
+type DroppedFacts struct {
+	IPv4, IPv6    uint64
+	Since, ReadAt time.Time
+}
+
+// GroupTally is how a group of publishers counts: once, with the highest
+// score of its publishers.
+type GroupTally struct {
+	Group      string
+	Publishers int
+	Score      float64
 }
 
 // Contribution is one publisher's active verdict in an explanation.
@@ -151,6 +202,8 @@ type Contribution struct {
 	PeerID string
 	// Name is the publisher's name in trust.publishers; empty if unlisted.
 	Name string
+	// Group is the publisher's group in trust.publishers, if any.
+	Group string
 	// Local is set for this node's own verdicts; Listed for publishers in
 	// trust.publishers. Others carry trust.default_weight.
 	Local, Listed bool
@@ -198,6 +251,9 @@ type Firewall struct {
 	// ExpiryTolerance is how far an entry's expiry may drift from the
 	// decided one before the reconciler replaces it.
 	ExpiryTolerance time.Duration
+	// Dropped is what the firewall dropped; nil if the backend drops
+	// nothing.
+	Dropped *DroppedFacts
 }
 
 // FirewallPass is what the last successful enforcement pass left.
@@ -221,6 +277,8 @@ type FirewallEntry struct {
 	// empty if the node holds none.
 	Key, State string
 	ExpiresAt  time.Time
+	// Block is what the entry did; nil if the backend drops nothing.
+	Block *BlockFacts
 }
 
 // FirewallListing is what the backend applies right now, compared with

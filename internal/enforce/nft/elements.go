@@ -27,6 +27,8 @@ type element struct {
 	timeout time.Duration
 	// expires is the lifetime left of a listed element.
 	expires time.Duration
+	// dropped is what a listed start element counted.
+	dropped enforce.Count
 }
 
 // errForeign rejects a set element obied cannot have added.
@@ -121,7 +123,7 @@ func fromElements(elems []element, now, never time.Time) ([]enforce.Entry, error
 		if el.timeout > 0 {
 			expires = now.Add(el.expires)
 		}
-		out = append(out, enforce.Entry{Prefix: p, Expires: expires})
+		out = append(out, enforce.Entry{Prefix: p, Expires: expires, Dropped: el.dropped})
 	}
 	slices.SortFunc(out, func(a, b enforce.Entry) int {
 		if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {

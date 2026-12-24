@@ -237,6 +237,12 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	if err != nil {
 		return err
 	}
+	// What the blocks drop is counted where the backend counts (ADR 0044).
+	counts := &blockCounts{tally: newTally(backend, db, cfg, logs)}
+	var tallySink enforce.Tally
+	if counts.tally != nil {
+		tallySink = counts.tally
+	}
 	var reconciler *enforce.Reconciler
 	// The blocking switch stands above node.mode (ADR 0040): it decides the
 	// mode of the gate, from the start on.
@@ -253,12 +259,14 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		MaxEntries: cfg.Enforce.MaxEntries,
 		Interval:   cfg.Enforce.ReconcileInterval.Std(),
 		Allowlist:  engine.Allowlist,
+		Tally:      tallySink,
 	}, logs.Logger(enforceComponent))
+	counts.reconciler = reconciler
 	engine.Subscribe(gate.Handle)
 	facts = &consoleFacts{mesh: m, engine: engine, reconciler: reconciler, store: db, loads: loads, enforce: cfg.Enforce,
 		blocking: control, now: time.Now}
 	peers = &consolePeers{mesh: m, engine: engine, store: db, now: time.Now}
-	decisions.engine, decisions.reconciler, decisions.blocking = engine, reconciler, control
+	decisions.engine, decisions.reconciler, decisions.counts, decisions.blocking = engine, reconciler, counts, control
 	verdictSource.engine, rules.engine = engine, engine
 	// The audit log opens before the engine starts and closes after
 	// everything that writes to it has stopped.
@@ -267,6 +275,10 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	}
 	subscribeAudit(engine, auditLog)
 	mgr.Register(engine)
+	// The reconciler reads the last counts when it stops.
+	if counts.tally != nil {
+		mgr.Register(counts.tally)
+	}
 	mgr.Register(reconciler)
 	metricsListen := cfg.Metrics.Listen
 	if opts.Testing.MetricsListen != "" {
@@ -302,7 +314,9 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 			if err != nil {
 				return admin.DecisionResponse{}, err
 			}
-			return explanationResponse(d), nil
+			resp := explanationResponse(d)
+			counts.explain(&d, &resp)
+			return resp, nil
 		},
 		Decisions: func(state string) []admin.DecisionResponse {
 			ds := engine.Decisions(decision.State(state))
@@ -314,11 +328,10 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		},
 		Overrides: overrides,
 		Blocking:  control,
-		Enforced: func(ctx context.Context) ([]admin.EnforcedEntry, error) {
-			return enforcedEntries(ctx, reconciler)
-		},
-		Verdicts: audited,
-		Console:  consoleService{console: con},
+		Enforced:  counts.enforced,
+		Summary:   counts.summarize(),
+		Verdicts:  audited,
+		Console:   consoleService{console: con},
 	}, logs.Logger(admin.Name)))
 
 	control.Start()
@@ -401,20 +414,6 @@ func newEnforcer(cfg config.Enforce, netns int, log *slog.Logger) (enforce.Enfor
 	}
 }
 
-// enforcedEntries lists the entries the backend applies as admin API wire
-// types.
-func enforcedEntries(ctx context.Context, rec *enforce.Reconciler) ([]admin.EnforcedEntry, error) {
-	entries, err := rec.Entries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]admin.EnforcedEntry, len(entries))
-	for i, e := range entries {
-		out[i] = admin.EnforcedEntry{Prefix: e.Prefix.String(), ExpiresAt: e.Expires.UTC()}
-	}
-	return out, nil
-}
-
 // multiaddrStrings returns the text form of addrs.
 func multiaddrStrings(addrs []ma.Multiaddr) []string {
 	out := make([]string, len(addrs))
@@ -473,6 +472,9 @@ func decisionResponse(d *decision.Decision) admin.DecisionResponse {
 		LocalAutoblock: d.Autoblock,
 		Reason:         d.Reason,
 		EvaluatedAt:    d.EvaluatedAt.UTC(),
+
+		GroupsPreventedBlock: d.GroupsPrevented,
+		FirstReport:          firstReportResponse(d.First),
 	}
 	if !d.ExpiresAt.IsZero() {
 		expires := d.ExpiresAt.UTC()
@@ -490,6 +492,7 @@ func explanationResponse(d decision.Decision) admin.DecisionResponse {
 		resp.Publishers[i] = admin.ContributionResponse{
 			PeerID:      c.PeerID,
 			Name:        c.Name,
+			Group:       c.Group,
 			Local:       c.Local,
 			EventID:     c.EventID,
 			Action:      c.Action,
@@ -502,6 +505,9 @@ func explanationResponse(d decision.Decision) admin.DecisionResponse {
 			IssuedAt:    c.IssuedAt.UTC(),
 			ExpiresAt:   c.ExpiresAt.UTC(),
 		}
+	}
+	for _, g := range d.Groups {
+		resp.Groups = append(resp.Groups, admin.GroupResponse{Group: g.Group, Publishers: g.Publishers, Score: g.Score})
 	}
 	resp.Sovereignty = sovereigntyResponse(&d)
 	return resp

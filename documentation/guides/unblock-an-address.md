@@ -174,9 +174,10 @@ sudo obiectl enforced
 
 ```text
 Entries applied: 1
+Packets dropped since 2026-10-14T09:16:27Z: 0 IPv4, 0 IPv6
 
-PREFIX        EXPIRES               REMAINING
-85.10.0.7/32  2026-10-14T09:22:05Z  5m38s
+PREFIX        EXPIRES               REMAINING  DROPPED  FIRST REPORT
+85.10.0.7/32  2026-10-14T09:22:05Z  5m38s      0        this node, 2026-10-14T09:12:05Z
 ```
 
 `85.10.0.7` stands for an attacker that stays blocked. Fail2Ban ignores

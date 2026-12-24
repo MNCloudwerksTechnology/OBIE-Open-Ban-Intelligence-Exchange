@@ -151,9 +151,12 @@ type Info struct {
 	// Verdicts reports, revokes and lists verdicts; those endpoints answer
 	// 503 when nil.
 	Verdicts VerdictService
-	// Enforced lists the entries the enforcement backend applies; the
-	// endpoint answers 503 when nil.
-	Enforced func(context.Context) ([]EnforcedEntry, error)
+	// Enforced lists the entries the enforcement backend applies, without
+	// Mode; the endpoint answers 503 when nil.
+	Enforced func(context.Context) (EnforcedResponse, error)
+	// Summary sums up the blocks of the days from from to to; the endpoint
+	// answers 503 when nil, because the backend blocks nothing.
+	Summary func(from, to time.Time) (SummaryResponse, error)
 	// Console reports the web console and replaces its token; the console
 	// endpoints answer 503 when nil.
 	Console ConsoleService
@@ -217,6 +220,7 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	handleBlocking(mux, info, log)
 	handleVerdicts(mux, info, log)
 	handleEnforced(mux, info, log)
+	handleSummary(mux, info, now, log)
 	handleConsole(mux, info, log)
 	return mux
 }

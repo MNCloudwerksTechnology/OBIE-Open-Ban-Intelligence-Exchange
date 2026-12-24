@@ -21,6 +21,18 @@ type record struct {
 	// Revocation is the revocation that ended a revoked verdict; kept only
 	// with the ended verdict (ADR 0023).
 	Revocation *Revocation `json:"revocation,omitempty"`
+	// First is when the publisher first issued a verdict on the indicator of
+	// those that followed each other while active, if Event is not that one
+	// (ADR 0044).
+	First *time.Time `json:"first,omitempty"`
+}
+
+// first returns when the publisher first reported the indicator.
+func (r *record) first() time.Time {
+	if r.First != nil {
+		return *r.First
+	}
+	return r.Event.IssuedAt.Time
 }
 
 // active reports whether the verdict counts at now.
@@ -173,6 +185,11 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 	}
 
 	rec := record{Event: ev}
+	if cur != nil && cur.active(now) {
+		if first := cur.first(); first.Before(ev.IssuedAt.Time) {
+			rec.First = &first
+		}
+	}
 	var rev *Revocation
 	rec.Revoked, rev, out.foreignRevokes, out.invalidRevokes, err = earlyRevocations(txn, ev)
 	if err != nil {

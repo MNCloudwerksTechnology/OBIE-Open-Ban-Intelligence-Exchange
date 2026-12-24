@@ -271,6 +271,28 @@ under 1 % of a core and 1 MiB of disk; with 10,000 verdicts and 5,000 blocks,
 - **Without the limits**, an earlier build on the 1 GB server peaked at
   374 MiB with 50,000 verdicts, and nothing would have stopped it there.
 
+## Counting what is dropped
+
+Every element of the nftables sets has a counter
+([ADR 0044](../adr/0044-counting-what-blocks-drop.md)). Measured on the
+[test machine](#test-machine) (32 CPUs, Linux 7.0) with 100,000 entries in a
+network namespace of its own, four runs each:
+
+| | Without counters | With counters |
+|---|---|---|
+| Add all entries | 0.37 to 0.48 s | 0.46 to 0.52 s |
+| List all entries | 0.42 to 0.72 s | 0.70 to 1.02 s |
+| Kernel memory for the counters | none | 25 MiB |
+
+The kernel keeps a part of each counter per CPU, so on a server with few CPUs
+the memory is a fraction of that. Entries are listed once per
+`enforce.reconcile_interval` (10 seconds by default).
+
+Adding the counts up takes `obied` 15 ms per pass over 100,000 entries, of
+which every tenth dropped something, and about 180 bytes of memory per entry.
+Saving 100,000 new blocks at once takes 0.2 s. `go test -bench . -run '^$'
+./internal/tally` measures these.
+
 ## Console
 
 The console's decisions list reads its page on the node, in one pass over

@@ -12,6 +12,36 @@ import (
 type Entry struct {
 	Prefix  netip.Prefix
 	Expires time.Time
+	// Dropped is what the entry dropped since the backend added it, in the
+	// entries of a Meter's List only.
+	Dropped Count
+}
+
+// Count is an amount of dropped traffic.
+type Count struct{ Packets, Bytes uint64 }
+
+// Plus returns c and o together.
+func (c Count) Plus(o Count) Count { return Count{c.Packets + o.Packets, c.Bytes + o.Bytes} }
+
+// Reading is what a backend counted, as of its last List.
+type Reading struct {
+	// New is set in the first reading after the backend's counters started
+	// at zero, because its table was created anew.
+	New bool
+	// IPv4 and IPv6 are what every entry of the family dropped together,
+	// those that are gone included.
+	IPv4, IPv6 Count
+	// PerEntry is set if Entry.Dropped counts, and not if the kernel does
+	// not count per entry.
+	PerEntry bool
+}
+
+// Meter is an Enforcer that counts what its entries drop.
+type Meter interface {
+	Enforcer
+	// Reading returns what the last successful List read, and clears
+	// Reading.New.
+	Reading() Reading
 }
 
 // Enforcer is an enforcement backend, e.g. an nftables set. The Reconciler

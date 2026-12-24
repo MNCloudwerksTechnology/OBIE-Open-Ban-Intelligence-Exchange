@@ -1,4 +1,4 @@
-# ADR 0043: Host names and provider sets in the allow-list
+# ADR 0046: Host names and provider sets in the allow-list
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

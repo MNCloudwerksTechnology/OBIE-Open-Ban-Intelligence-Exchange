@@ -82,6 +82,7 @@ Score:                 0.8 (threshold 1.8)
 Publishers:            1 (quorum 2)
 Local autoblock:       yes
 Allow-list/overrides:  none apply
+First report:          this node, 2026-10-14T09:12:05Z
 Evaluated:             2026-10-14T09:15:40Z
 
 PUBLISHER    PEER ID                                               ACTION  WEIGHT  CONFIDENCE  SCORE  COUNTS  PROTOCOL  REASON      ISSUED                EXPIRES

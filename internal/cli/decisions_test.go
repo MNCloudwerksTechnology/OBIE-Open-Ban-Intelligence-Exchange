@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,32 @@ alpha        12D3KooWAAA  ban     1       0.8         0.8    yes     ssh       p
 `
 	if out.String() != want {
 		t.Errorf("explanation =\n%s\nwant\n%s", out.String(), want)
+	}
+
+	// Groups show where they are used.
+	out.Reset()
+	grouped := explained
+	grouped.State, grouped.ExpiresAt, grouped.GroupsPreventedBlock = admin.StateNone, nil, true
+	grouped.Publishers = slices.Clone(explained.Publishers)
+	grouped.Publishers[0].Group, grouped.Publishers[1].Group = "north", "north"
+	at := time.Date(2026, 9, 28, 9, 0, 0, 0, time.UTC)
+	grouped.FirstReport = &admin.FirstReport{By: admin.ReportedByNode, At: &at}
+	grouped.Entry = &admin.EnforcedEntry{Prefix: "203.0.113.0/24", BlockedSince: &at, Dropped: &admin.CountResponse{Packets: 12}, LastDroppedAt: &at}
+	grouped.Groups = []admin.GroupResponse{{Group: "north", Publishers: 2, Score: 0.8}, {Group: "south", Publishers: 1, Score: 0.7}}
+	if err := writeExplanation(&out, &grouped); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Group north:           2 publishers count once, with the highest score 0.8\n",
+		"Group south:           1 publisher, score 0.7\n",
+		"Block prevented:       yes: it would be blocked if every publisher of a group counted\n",
+		"First report:          this node, 2026-09-28T09:00:00Z\n",
+		"Firewall entry:        203.0.113.0/24, blocked since 2026-09-28T09:00:00Z, 12 packets dropped, the last by 2026-09-28T09:00:00Z\n",
+		"PUBLISHER    GROUP  PEER ID ", "alpha        north  12D3KooWAAA ", "(this node)  -      12D3KooWSSS ",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("explanation with groups lacks %q:\n%s", want, out.String())
+		}
 	}
 
 	out.Reset()

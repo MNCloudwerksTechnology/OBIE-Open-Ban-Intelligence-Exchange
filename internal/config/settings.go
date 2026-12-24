@@ -63,12 +63,12 @@ var settings = []Setting{
 
 	{"roster.files", "Files that list peers with their name, trust weight and addresses, read again on every reload.", OnReload, false},
 
-	{"trust.publishers", "Publishers whose verdicts count, each with the trust weight you give it, from 0 to 1.", OnReload, false},
+	{"trust.publishers", "Publishers whose verdicts count, each with the trust weight you give it, from 0 to 1, and an optional group.", OnReload, false},
 	{"trust.default_weight", "Weight of the publishers not listed in trust.publishers; keep it 0.", OnReload, false},
 	{"trust.local_weight", "Weight of this node's own verdicts.", OnReload, false},
 
 	{"decision.threshold", "Score at which an address is blocked: the sum of weight times confidence of its ban verdicts.", OnReload, false},
-	{"decision.quorum", "Distinct publishers with a weight above 0 that must report an address before it is blocked.", OnReload, false},
+	{"decision.quorum", "Distinct publishers with a weight above 0 that must report an address before it is blocked; a group of them counts once.", OnReload, false},
 	{"decision.local_autoblock", "Lets this node's own ban verdicts block at once, without threshold and quorum.", OnReload, false},
 	{"decision.max_ttl", "Longest a block lasts from its decision; its cap on this node's own reports needs a restart.", OnReload, false},
 	{"decision.default_ttl", "Lifetime of the verdicts this node reports without one.", OnRestart, false},
@@ -203,10 +203,13 @@ func spell(v reflect.Value) string {
 	case reflect.Float64:
 		return strconv.FormatFloat(v.Float(), 'g', -1, 64)
 	case reflect.Struct:
-		fields := make([]string, v.NumField())
-		for i := range fields {
-			name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("yaml"), ",")
-			fields[i] = name + ": " + spell(v.Field(i))
+		var fields []string
+		for i := range v.NumField() {
+			name, option, _ := strings.Cut(v.Type().Field(i).Tag.Get("yaml"), ",")
+			if option == "omitempty" && v.Field(i).IsZero() {
+				continue // the file leaves it out
+			}
+			fields = append(fields, name+": "+spell(v.Field(i)))
 		}
 		return "{" + strings.Join(fields, ", ") + "}"
 	default:

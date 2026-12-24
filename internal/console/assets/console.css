@@ -1668,7 +1668,8 @@ main:has(.verdict-list) {
   background: var(--danger);
 }
 
-.activity-kind[data-kind="allowlist"]::before {
+.activity-kind[data-kind="allowlist"]::before,
+.activity-kind[data-kind="groups"]::before {
   background: var(--ok);
 }
 

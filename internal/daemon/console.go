@@ -19,6 +19,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/mesh"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
+	"github.com/MNCloudwerksTechnology/obie/internal/tally"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
 
@@ -260,6 +261,7 @@ type consoleDecisions struct {
 	engine     *decision.Engine
 	reconciler *enforce.Reconciler
 	enforce    config.Enforce
+	counts     *blockCounts
 	blocking   *blocking.Control // nil in tests without one
 }
 
@@ -311,16 +313,28 @@ func (d *consoleDecisions) Explain(p netip.Prefix) (console.Explanation, error) 
 	}
 	snap := d.reconciler.Snapshot()
 	policy := d.engine.Policy()
+	cover := snap.Lookup(p)
 	ex := console.Explanation{
 		Range: p, State: string(dec.State), Score: dec.Score, Threshold: dec.Threshold,
 		Contributors: dec.Contributors, Quorum: dec.Quorum, Autoblock: dec.Autoblock, LocalAutoblock: policy.LocalAutoblock,
 		Reason: dec.Reason, ExpiresAt: dec.ExpiresAt, EvaluatedAt: dec.EvaluatedAt,
 		Verdicts: make([]console.Contribution, len(dec.Publishers)), Ruling: consoleRuling(&dec.Sovereignty, dec.EvaluatedAt),
-		Firewall: consoleCoverage(snap.Lookup(p)),
+		Firewall: consoleCoverage(cover), GroupsPrevented: dec.GroupsPrevented,
+	}
+	first := dec.First
+	if cover.Applied {
+		var block tally.Block
+		if ex.Block, block = d.counts.console(cover.Entry.Prefix); ex.Block != nil && cover.Entry.Prefix == p {
+			first = block.First
+		}
+	}
+	ex.First = consoleFirst(first)
+	for _, g := range dec.Groups {
+		ex.Groups = append(ex.Groups, console.GroupTally{Group: g.Group, Publishers: g.Publishers, Score: g.Score})
 	}
 	for i, c := range dec.Publishers {
 		_, listed := policy.Weights[c.PeerID]
-		ex.Verdicts[i] = console.Contribution{PeerID: c.PeerID, Name: c.Name, Local: c.Local, Listed: listed && !c.Local,
+		ex.Verdicts[i] = console.Contribution{PeerID: c.PeerID, Name: c.Name, Group: c.Group, Local: c.Local, Listed: listed && !c.Local,
 			Action: c.Action, Reason: c.Reason, Protocol: c.Protocol, Weight: c.Weight, Confidence: c.Confidence,
 			Score: c.Score, Contributes: c.Contributes, IssuedAt: c.IssuedAt, ExpiresAt: c.ExpiresAt}
 	}
@@ -336,6 +350,10 @@ func (d *consoleDecisions) Explain(p netip.Prefix) (console.Explanation, error) 
 // Firewall reads the reconciler's condition and its last pass.
 func (d *consoleDecisions) Firewall() console.Firewall {
 	fw := console.Firewall{Facts: enforceFacts(d.reconciler.Status(), d.enforce), ExpiryTolerance: enforce.ExpiryTolerance}
+	if d.counts != nil && d.counts.tally != nil {
+		t := d.counts.tally.Totals()
+		fw.Dropped = &console.DroppedFacts{IPv4: t.IPv4.Packets, IPv6: t.IPv6.Packets, Since: t.Since, ReadAt: t.ReadAt}
+	}
 	if d.blocking != nil {
 		fw.Blocking = blockingFacts(d.blocking.Status())
 	}
@@ -363,6 +381,7 @@ func (d *consoleDecisions) FirewallEntries(ctx context.Context, missing int) (co
 	keys := make([]string, len(entries))
 	for i, e := range entries {
 		listing.Entries[i] = console.FirewallEntry{Range: e.Prefix, Expires: e.Expires}
+		listing.Entries[i].Block, _ = d.counts.console(e.Prefix)
 		keys[i] = keyOfRange(e.Prefix)
 	}
 	d.engine.Lookup(keys, func(i int, dec *decision.Decision) {

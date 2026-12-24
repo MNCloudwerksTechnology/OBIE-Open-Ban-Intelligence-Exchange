@@ -47,7 +47,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   change within `allowlist.refresh_interval` (5 minutes) without a reload. If
   a name does not resolve, its last known addresses stay protected, also
   across a restart
-  ([ADR 0043](documentation/adr/0043-hosts-and-provider-sets-in-the-allow-list.md)).
+  ([ADR 0046](documentation/adr/0046-hosts-and-provider-sets-in-the-allow-list.md)).
 - **Provider sets.** `allowlist.sets` protects the networks of a CDN, a
   payment service or another provider from a file that names the provider,
   its source and its date. `obiectl explain` and the web console show them. A
@@ -60,12 +60,26 @@ All notable changes to OBIE are recorded in this file. The format follows
   configurations are unchanged; run the self-check after an upgrade
   ([measurements](documentation/operations/performance.md#on-a-server-with-1-or-2-gb)).
 
+- **Groups.** A trust or roster entry takes an optional `group`. However many
+  publishers of a group report an address, they count once towards the quorum,
+  with their strongest verdict. `obiectl explain`, the console and the audit
+  log (`group-limited`) show when that prevented a block
+  ([ADR 0043](documentation/adr/0043-publisher-groups.md)).
+
+- **What the blocks did.** With the nftables backend, the node counts the
+  packets each block drops, across restarts and replaced blocks, and remembers
+  whether it or another node reported the address first. `obiectl enforced`,
+  `obiectl explain`, the console and `obie_enforcer_dropped_packets_total` show
+  it; `obiectl summary` sums up a period without naming anyone
+  ([ADR 0044](documentation/adr/0044-counting-what-blocks-drop.md)).
+
 ### Changed
 
 - The systemd unit makes `obied` the first process the kernel ends when
   memory runs out (`OOMScoreAdjust=500`) and keeps it within 80 % of the
   server's memory (`MemoryMax=80%`).
-
+- The nftables sets count per entry. The first start after the update replaces
+  the table `inet obie` once, in one step.
 - A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones
   and protects the new addresses from blocking, without a restart.
 
