@@ -127,6 +127,18 @@ func TestBlockedTrafficIsCounted(t *testing.T) {
 		})
 	}
 
+	// The metrics belong to the process, which other tests ran in before.
+	const (
+		packets4 = `obie_enforcer_dropped_packets_total{family="ipv4"}`
+		packets6 = `obie_enforcer_dropped_packets_total{family="ipv6"}`
+		bytes4   = `obie_enforcer_dropped_bytes_total{family="ipv4"}`
+		gaps     = `obie_enforcer_count_gaps_total`
+	)
+	before := map[string]float64{}
+	for _, sample := range []string{packets4, packets6, bytes4, gaps} {
+		before[sample] = metricValue(t, b, sample)
+	}
+
 	a.report(t, seenByA, 0.9, "ban")
 	a.report(t, seenByA6, 0.9, "ban")
 	b.report(t, seenByB, 0.9, "ban")
@@ -155,10 +167,8 @@ func TestBlockedTrafficIsCounted(t *testing.T) {
 	})
 	send(seenByA, 3)
 	want("a replaced entry", 8, 2, 0)
-	for sample, n := range map[string]float64{`obie_enforcer_dropped_packets_total{family="ipv4"}`: 8,
-		`obie_enforcer_dropped_packets_total{family="ipv6"}`: 2, `obie_enforcer_dropped_bytes_total{family="ipv4"}`: 800,
-		`obie_enforcer_count_gaps_total`: 0} {
-		if got := metricValue(t, b, sample); got != n {
+	for sample, n := range map[string]float64{packets4: 8, packets6: 2, bytes4: 800, gaps: 0} {
+		if got := metricValue(t, b, sample) - before[sample]; got != n {
 			t.Errorf("%s = %v, want %v", sample, got, n)
 		}
 	}
