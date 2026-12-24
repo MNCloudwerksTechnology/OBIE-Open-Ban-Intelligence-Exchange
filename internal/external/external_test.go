@@ -372,15 +372,19 @@ func TestOnePublisherDoesNotHoldUpOthers(t *testing.T) {
 	h.verdict("b", bob, 200)
 	h.peers.set(1, false)
 	deadline := time.Now().Add(5 * time.Second)
-	for !slices.ContainsFunc(h.peers.got(), func(id string) bool { return h.names[id] == "b" }) {
+	// Whose turn it is first is open, so wait for both.
+	passed := func(name string) bool {
+		return slices.ContainsFunc(h.peers.got(), func(id string) bool { return h.names[id] == name })
+	}
+	for !passed("b") || !passed("first-") {
 		if time.Now().After(deadline) {
-			t.Fatal("the verdict of bob does not pass")
+			t.Fatal("the verdict of bob or the withdrawal does not pass")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	got := h.peers.got()
 	if n := len(got); n > 30 {
-		t.Errorf("%d events passed before the verdict of bob", n)
+		t.Errorf("%d events passed before the verdict of bob and the withdrawal", n)
 	}
 	if i := slices.IndexFunc(got, func(id string) bool { return h.names[id] == "first-" }); i != 1 && i != 2 {
 		t.Errorf("the withdrawal passed as number %d", i)
