@@ -172,6 +172,9 @@ func TestEventsWaitForThePace(t *testing.T) {
 	}
 	b := newNodeWith(t, &ahead, fast)
 	connect(t, a.host, b.host, a.gossip.topic, b.gossip.topic)
+	// GossipSub may announce that B joined before it can send to B, and that
+	// wake-up finds no peer. B is on the topic now.
+	a.gossip.wakeUp()
 	waitFor(t, propagationDeadline, "the first burst on the peer", func() bool { return b.activeOf(t, events) == burst })
 	if a.gossip.Held(events[burst-1].ID) || !a.gossip.Held(events[burst].ID) {
 		t.Fatalf("after one burst: event %d held %v, event %d held %v", burst-1, a.gossip.Held(events[burst-1].ID),

@@ -20,6 +20,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
+	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
 )
 
 // TestBlockedTrafficIsCounted: B acts on A's reports and counts the packets
@@ -28,7 +29,7 @@ import (
 // summary of the day names nobody (ADR 0044).
 func TestBlockedTrafficIsCounted(t *testing.T) {
 	if !isolated {
-		t.Skip("cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
+		testrights.Missing(t, "cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
 	}
 	const (
 		seenByA  = "203.0.113.60"

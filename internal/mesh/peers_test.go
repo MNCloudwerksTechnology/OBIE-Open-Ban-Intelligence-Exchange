@@ -192,7 +192,12 @@ func TestKnownPeersConnected(t *testing.T) {
 	if err := a.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "B to notice A is gone", func() bool { return !knownPeers(t, b)[idA.PeerID()].Connected })
+	// The connection is gone a moment before B's watcher hears of it and
+	// records when A was last seen.
+	waitFor(t, 5*time.Second, "B to notice A is gone", func() bool {
+		k := knownPeers(t, b)[idA.PeerID()]
+		return !k.Connected && !k.LastSeen.IsZero()
+	})
 	k := knownPeers(t, b)[idA.PeerID()]
 	if k.LastSeen.Before(stopped) || k.LastSeen.After(time.Now()) || !k.ConnectedSince.IsZero() ||
 		!reflect.DeepEqual(k.Addrs, []string{tcpA}) || k.Events[gossip.Accepted] < 1 {
@@ -200,9 +205,11 @@ func TestKnownPeersConnected(t *testing.T) {
 	}
 	// GossipSub keeps the score of a peer that left only if it is not
 	// positive (RetainScore); A left with a positive score, so B drops it
-	// at the next inspection.
+	// at the next inspection. A's streams end before its connection: B may
+	// open one more in between, and then keeps the score of that one, 0.
 	waitFor(t, 5*time.Second, "B to drop A's positive score as A left", func() bool {
-		return knownPeers(t, b)[idA.PeerID()].GossipScore == nil
+		s := knownPeers(t, b)[idA.PeerID()].GossipScore
+		return s == nil || s.Score == 0 && s.FirstMessageDeliveries == 0
 	})
 	waitFor(t, 5*time.Second, "B's redial of A to fail", func() bool { return knownPeers(t, b)[idA.PeerID()].DialError != "" })
 }

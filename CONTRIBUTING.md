@@ -28,7 +28,7 @@ first — it is the binding technical baseline.
 | `make vuln`            | govulncheck against the Go vulnerability database                |
 | `make lint-workflows`  | actionlint on the CI workflows; checks both copies are identical |
 | `make lint-md`         | markdownlint-cli2 on every Markdown file (`.markdownlint-cli2.yaml`) |
-| `make test-privileged` | Tests including the `privileged` build tag (needs root)          |
+| `make test-privileged` | The packages with tests behind the `privileged` build tag; see [Privileged tests](#privileged-tests) |
 | `make fuzz`            | Every fuzz target for `FUZZTIME` each (default `30s`)            |
 | `make soak`            | The soak test: 3 nodes, 50 events/s for 30 min (not in CI)       |
 | `make sim-routing`     | The routing simulation of `SCENARIO` (default `reduced`); see [Routing simulation](#routing-simulation) |
@@ -50,7 +50,9 @@ is a byte-identical copy for the public GitHub mirror — change both together;
 `make lint-workflows` fails if they differ. The pipeline has these jobs:
 
 - **make ci** — the exact local gate, on `ubuntu-latest` with the Go version
-  from `go.mod`.
+  from `go.mod`. As in every job, a test that lacks the rights it needs, such
+  as the full-disk tests, fails instead of being skipped (see
+  [Tests that need rights](#tests-that-need-rights)).
 - **build linux/amd64, linux/arm64** — static `obied` and `obiectl` binaries,
   uploaded as build artifacts.
 - **fuzz** — `make fuzz FUZZTIME=30s`: every fuzz target mutates inputs
@@ -86,9 +88,10 @@ is a byte-identical copy for the public GitHub mirror — change both together;
   (builds the website image and checks it in its production compose stack;
   nothing is pushed); its steps are skipped when nothing under `website/`
   changed.
-- **privileged tests** — never part of the default run. Start it manually
-  ("Run workflow" with the `privileged` input checked) to run the tests behind
-  the `privileged` build tag as root.
+- **privileged tests** — `make test-privileged`: the tests behind the
+  `privileged` build tag against a real nftables firewall, among them that
+  access returns after an emergency stop and after a trial (see
+  [Privileged tests](#privileged-tests)).
 
 `.gitea/workflows/release.yml` (again with a byte-identical GitHub copy)
 runs only when a `v*` tag is pushed: it runs `make ci`, builds the release,
@@ -168,21 +171,42 @@ that connections from the blocked address are dropped and pass again.
 The tests never touch your host's firewall: their `TestMain` re-executes
 the test binary in a fresh network namespace with `unshare -rn` (an
 unprivileged user namespace), or `unshare -n` when that is not allowed and
-you are root. If neither works, they are skipped.
+you are root. If neither works, they are skipped, or fail in CI.
 
 ```sh
-make test-privileged                                   # every package, with -race
+make test-privileged                                   # both packages, with -race
 go test -tags privileged -count=1 -v ./internal/enforce/nft
 go test -tags privileged -count=1 -v -run NFTables ./test/e2e
 go test -tags privileged -run='^$' -bench=Apply100k ./internal/enforce/nft
 ```
 
 `unshare -rn` needs unprivileged user namespaces
-(`sysctl kernel.unprivileged_userns_clone=1` on Debian/Ubuntu kernels;
-Ubuntu 24.04+ also restricts them through AppArmor —
-`sysctl kernel.apparmor_restrict_unprivileged_userns=0` or run with
-`sudo`). The CI job "privileged tests" runs `make test-privileged` as root
-on a manual run.
+(`sysctl kernel.unprivileged_userns_clone=1` on Debian/Ubuntu kernels).
+Ubuntu 24.04 and newer also restrict them through AppArmor: `make
+allow-namespaces` lifts that until the next boot, with `sudo`; or run the
+tests as root. The CI job "privileged tests" does the former on every pull
+request and needs no other rights than the runner's ordinary user has.
+
+`TestReAddUpdatesTheTimeout` needs Linux 6.12 or newer: an older kernel, such
+as Ubuntu 24.04's 6.8, lets a renewed block expire, and the node's next pass
+adds it again ([ADR 0015](documentation/adr/0015-nftables-enforcement-backend.md)).
+
+## Tests that need rights
+
+Some ordinary tests need rights too: those that fill up a disk or make it
+read-only mount a small file system in a user namespace of their own
+(`internal/disktest`). Where that is not allowed, they are skipped, so that
+`make ci` works everywhere; `go test -v` says which. CI sets
+`OBIE_REQUIRE_TEST_RIGHTS=1`, and such a test fails there. To check that all
+of them run on your machine:
+
+```sh
+make allow-namespaces
+OBIE_REQUIRE_TEST_RIGHTS=1 make ci test-privileged
+```
+
+A test that finds it lacks a right calls `testrights.Missing`
+(`internal/testrights`), never `t.Skip`.
 
 ## End-to-end test
 

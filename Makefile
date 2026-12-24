@@ -51,9 +51,26 @@ build: ## Build static binaries into ./bin/
 test: ## Run all tests with the race detector
 	$(GO) test -race -count=1 ./...
 
+# PRIVILEGED_PKGS are the packages with tests behind the `privileged` build
+# tag. `make test` runs the others; running them again beside the firewall
+# tests only loads the machine.
+PRIVILEGED_PKGS = $(sort $(dir $(shell grep -rl --include='*_test.go' --exclude-dir=node_modules '^//go:build privileged' ./cmd ./internal ./packaging ./pkg ./test ./contrib)))
+
 .PHONY: test-privileged
-test-privileged: ## Run all tests including the `privileged` build tag (needs root)
-	$(GO) test -race -count=1 -tags privileged ./...
+test-privileged: ## Run the tests of the packages with the `privileged` build tag (needs user namespaces or root)
+	@test -n '$(PRIVILEGED_PKGS)' || { echo "no package has privileged tests" >&2; exit 1; }
+	$(GO) test -race -count=1 -tags privileged $(PRIVILEGED_PKGS)
+
+# USERNS is the switch with which AppArmor keeps ordinary users from using
+# user namespaces, on by default in Ubuntu since 24.04.
+USERNS := kernel.apparmor_restrict_unprivileged_userns
+
+.PHONY: allow-namespaces
+allow-namespaces: ## Allow user namespaces, which the full-disk and firewall tests need, until the next boot (Ubuntu, sudo)
+	@case "$$(sysctl -n $(USERNS) 2>/dev/null)" in \
+	''|0) echo "AppArmor does not restrict user namespaces here" ;; \
+	*) if [ "$$(id -u)" -eq 0 ]; then sysctl -w $(USERNS)=0; else sudo sysctl -w $(USERNS)=0; fi ;; \
+	esac
 
 .PHONY: vet
 vet: ## Run go vet
