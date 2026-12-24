@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	// checkName names the check's containers, images and volume, so that
-	// it runs next to anything of the user's.
+	// checkName starts the names of the check's containers, images and
+	// volume, so that it runs next to anything of the user's.
 	checkName = "obie-tutorial-check"
 	// settle is how long a reading command is repeated until its output is
 	// what the page shows: bans, verdicts and peers take a moment.
@@ -58,14 +58,14 @@ var (
 	// interactive is a command that asks questions on a terminal.
 	interactive = regexp.MustCompile(`^sudo obied setup$`)
 	// containerNames are what the tutorial's container section names,
-	// replaced by the tutorial check's own, in this order.
+	// replaced by the run's own, in this order; NAME is the run's name.
 	containerNames = []struct {
 		re   *regexp.Regexp
 		with string
 	}{
-		{regexp.MustCompile(`ghcr\.io/mncloudwerkstechnology/obie:`), checkName + "-image:"},
-		{regexp.MustCompile(`\bobie-state\b`), checkName + "-state"},
-		{regexp.MustCompile(`(--name|exec|rm -f) obie\b`), "$1 " + checkName + "-node"},
+		{regexp.MustCompile(`ghcr\.io/mncloudwerkstechnology/obie:`), "NAME-image:"},
+		{regexp.MustCompile(`\bobie-state\b`), "NAME-state"},
+		{regexp.MustCompile(`(--name|exec|rm -f) obie\b`), "$1 NAME-node"},
 		{regexp.MustCompile(`-p 4001:4001 -p 4001:4001/udp`), "-p 127.0.0.1::4001 -p 127.0.0.1::4001/udp"},
 	}
 )
@@ -74,9 +74,8 @@ var (
 type check struct {
 	t    *testing.T
 	root string
-	// name names the check's server, its image and anything else it
-	// starts, so that the tutorial's and the guides' checks run side by
-	// side.
+	// name names the run (runName): its server and, with a suffix, its
+	// images and anything else it starts, so that checks run side by side.
 	name    string
 	version string // the release the tutorial installs
 	release string // the directory of the releases built for the check, one directory per version
@@ -98,9 +97,8 @@ func TestTutorial(t *testing.T) {
 	if *cyclonedx == "" {
 		t.Fatal("-tutorial.cyclonedx is not set; run the check with make tutorial-check")
 	}
-	c := &check{t: t, root: absRoot(t), name: checkName, version: releaseOf(t, p), host: checkName}
+	c := newCheck(t, checkName, releaseOf(t, p))
 	t.Cleanup(c.remove)
-	c.removeContainers() // what an interrupted run left
 	c.release = t.TempDir()
 	c.buildRelease(c.version)
 	c.buildHostImage()
@@ -119,6 +117,34 @@ func TestTutorial(t *testing.T) {
 		}
 	}
 	c.takeTheWaysBack(p)
+}
+
+// newCheck returns a run of the check with the given name, after removing
+// what earlier runs of it left that did not end.
+func newCheck(t *testing.T, name, version string) *check {
+	t.Helper()
+	run := runName(name)
+	c := &check{t: t, root: absRoot(t), name: run, host: run, version: version}
+	c.removeAbandoned(name)
+	return c
+}
+
+// removeAbandoned removes what interrupted runs of the check with the given
+// name left, and nothing of a run that is still going.
+func (c *check) removeAbandoned(name string) {
+	images, _ := c.command(time.Minute, "docker", "image", "ls", "--filter", "label="+ownerLabel, "--format", "{{.Repository}}")
+	for _, image := range strings.Fields(images) {
+		run, ok := strings.CutSuffix(image, "-host")
+		if !ok || !strings.HasPrefix(run, name+"-") {
+			continue
+		}
+		label, err := c.command(time.Minute, "docker", "image", "inspect", "--format", `{{index .Config.Labels "`+ownerLabel+`"}}`, image)
+		if err != nil || !abandoned(strings.TrimSpace(label)) {
+			continue
+		}
+		c.t.Logf("removing what the interrupted run %s left", run)
+		(&check{t: c.t, root: c.root, name: run, host: run, version: c.version}).remove()
+	}
 }
 
 // absRoot returns the absolute path of the repository.
@@ -301,7 +327,7 @@ func (c *check) inTerminal(cmd string, typed []answer) (string, error) {
 // with the check's own names for the container, its volume and image.
 func (c *check) onDocker(cmd string) (string, error) {
 	for _, n := range containerNames {
-		cmd = n.re.ReplaceAllString(cmd, n.with)
+		cmd = n.re.ReplaceAllString(cmd, strings.ReplaceAll(n.with, "NAME", c.name))
 	}
 	return c.command(stepBound, "bash", "-c", cmd)
 }
@@ -349,9 +375,12 @@ func (c *check) buildRelease(version string) {
 	}
 }
 
-// buildHostImage builds the server's image.
+// buildHostImage builds the server's image. Its label tells later runs
+// whether this one still goes on; it is the first thing of a run on the
+// Docker host, and the last that remove removes.
 func (c *check) buildHostImage() {
-	c.must(buildBound, "docker", "build", "-q", "-t", c.name+"-host", filepath.Join("test", "tutorial", "testdata", "host"))
+	c.must(buildBound, "docker", "build", "-q", "--label", ownerLabel+"="+owner(), "-t", c.name+"-host",
+		filepath.Join("test", "tutorial", "testdata", "host"))
 }
 
 // buildContainerImage builds OBIE's container image, for the tutorial's
@@ -429,8 +458,10 @@ func (c *check) attack() {
 }
 
 // failLogins fails five SSH logins from the address, in a network
-// namespace of its own on a /24 of its own, which makes Fail2Ban's sshd
-// jail ban it.
+// namespace of its own on a /24 of its own, and returns when Fail2Ban's
+// sshd jail has banned it. On a busy machine a login may time out before
+// sshd logs its failure, so that Fail2Ban counts four; then it fails
+// another.
 func (c *check) failLogins(address string) {
 	ip := net.ParseIP(address).To4()
 	if ip == nil {
@@ -457,10 +488,21 @@ ip link set %[1]s up
 ip netns exec %[1]s ip addr add %[3]s/24 dev %[1]s-ns
 ip netns exec %[1]s ip link set %[1]s-ns up
 ip netns exec %[1]s ip link set lo up
-for i in 1 2 3 4 5; do
-  timeout 10 ip netns exec %[1]s ssh -o BatchMode=yes -o StrictHostKeyChecking=no \
-    -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 intruder@%[2]s true >/dev/null 2>&1 || true
+login() {
+  timeout 30 ip netns exec %[1]s ssh -o BatchMode=yes -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 intruder@%[2]s true >/dev/null 2>&1 || true
+}
+for i in 1 2 3 4 5; do login; done
+for more in 1 2 3; do
+  for i in $(seq 40); do
+    fail2ban-client get sshd banip | tr ' ' '\n' | grep -qxF %[3]s && exit 0
+    sleep 0.5
+  done
+  login
 done
+echo "Fail2Ban did not ban %[3]s:"
+fail2ban-client status sshd
+exit 1
 `, ns, server, address))
 }
 
@@ -486,5 +528,6 @@ func (c *check) removeContainers() {
 // remove removes the check's containers, volume and images.
 func (c *check) remove() {
 	c.removeContainers()
-	_, _ = c.command(time.Minute, "docker", "image", "rm", "-f", c.name+"-host", c.name+"-image:"+c.version)
+	_, _ = c.command(time.Minute, "docker", "image", "rm", "-f", c.name+"-image:"+c.version)
+	_, _ = c.command(time.Minute, "docker", "image", "rm", "-f", c.name+"-host")
 }

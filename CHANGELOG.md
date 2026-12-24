@@ -108,6 +108,12 @@ All notable changes to OBIE are recorded in this file. The format follows
 - A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones
   and protects the new addresses from blocking, without a restart.
 
+- The tests of the firewall, the emergency stop, blocking on trial and full
+  disks run on every pull request, and fail there instead of being skipped
+  where the machine does not allow them
+  ([Tests that need rights](CONTRIBUTING.md#tests-that-need-rights)). Several
+  runs of `make guides-check` and `make tutorial-check` can share a machine.
+
 ### Fixed
 
 - **Fail2Ban bans with very long log lines are reported.** The Fail2Ban
