@@ -6,26 +6,39 @@ argument-hint: "[node|website] <version, e.g. 0.1.0 or 0.1.0-rc.1>"
 
 # OBIE release
 
-CI publishes every release; nothing is uploaded by hand. Pushing a tag
-starts a workflow that checks, builds and publishes. This skill brings the
-repository into the state the workflows expect, pushes the tag and checks
-what came out.
+Pushing a tag starts a workflow that checks, builds and publishes. This skill
+brings the repository into the state the workflows expect, pushes the tag and
+checks what came out.
+
+A node release takes one of two ways, decided by the tagged commit
+(ADR 0052):
+
+- **Without `security/release-key.pub`** (today): CI publishes the release and
+  moves `:latest`. The release is **unsigned** and says so. Tell the user that
+  too, in the plan and in the final report.
+- **With `security/release-key.pub`**: CI leaves a **draft** and `:latest` where
+  it is. The maintainer signs with a key that is never in CI; only then is the
+  release published (2.6). Nothing else publishes it.
 
 ## What publishes what
 
 | Tag | Workflow | Publishes |
 |---|---|---|
-| `vX.Y.Z` | `release.yml` | release `vX.Y.Z` (tarballs for amd64 and arm64, `*.cdx.json` SBOMs, `SHA256SUMS`) and image `obie:X.Y.Z` |
+| `vX.Y.Z` | `release.yml` | release `vX.Y.Z` (tarballs for amd64 and arm64, `*.cdx.json` SBOMs, `SHA256SUMS`, with a release key also `SHA256SUMS.sig`) and image `obie:X.Y.Z` with its component list |
 | `website-vX.Y.Z` | `website-release.yml` | image `obie-website:X.Y.Z` |
 
 - Registry: `ghcr.io/mncloudwerkstechnology/` on GitHub; on Gitea the
   Gitea host's own registry (`<gitea-host>/<owner>/`).
 - Both images are built for linux/amd64 and linux/arm64.
-- `:latest` moves only for final versions. A pre-release (`X.Y.Z-rc.1`)
+- `:latest` moves only for final versions, and for a signed release only when
+  it is signed. A pre-release (`X.Y.Z-rc.1`)
   publishes its own tag and leaves `:latest` alone; the node's becomes a
   GitHub pre-release.
 - A tag push runs the workflow file of the tagged commit. The tag must
   point at a commit that contains the workflow.
+- `vulnerability-watch.yml` publishes nothing: twice a day it scans what was
+  released. Forges run schedules from the default branch only, so it starts, and
+  changes to it take effect, with the next merge into `main`.
 - `ci.yml` builds both images on pull requests and on `develop`/`main` but
   never pushes them.
 - Every workflow exists byte for byte in `.gitea/workflows/` and
@@ -35,7 +48,7 @@ what came out.
 
 - Ask the user before every step that publishes or cannot be undone:
   merging into `main`, pushing a tag, deleting a tag, changing a package's
-  visibility. Approval for one step or one tag does not cover the next.
+  visibility, `make sign-attach`. Approval for one step or one tag does not cover the next.
 - `main` changes only through pull requests: the ruleset "Default
   Protection" requires a pull request and forbids force pushes and
   deletion. Never push to `main`.
@@ -43,6 +56,12 @@ what came out.
   so the next `develop` → `main` pull request stays free of conflicts.
 - Never move or reuse a tag whose release or image is published. Fix
   forward with the next patch version or the next `-rc.N`.
+- Never create, ask for, read or handle the private release key or its
+  passphrase, and never put it into a secret of GitHub or Gitea. The step that
+  needs it (`sign-release.sh sign`) is the maintainer's, on their own machine.
+- Never publish a draft of a signed release by hand (`gh release edit
+  --draft=false`, the button in the browser), never move `:latest` by hand, and
+  never remove `security/release-key.pub` to get around the signature.
 - GitHub needs no secrets: the workflows push with `GITHUB_TOKEN` and ask
   for `contents: write` and `packages: write` themselves. Never write a
   token into a command, file or commit.
@@ -74,6 +93,8 @@ These commands only read:
 
 ```sh
 gh run list --workflow ci.yml --branch develop --limit 1   # "success" on develop's tip
+git ls-tree origin/develop security/release-key.pub         # empty: the release will be unsigned
+make vuln-watch-status                                     # the scan of the released versions still runs
 grep -F '**OBIE X.Y.Z**' documentation/capabilities.md
 grep -n 'vX.Y.Z' README.md documentation/getting-started.md
 grep -n '^## \[' CHANGELOG.md | head -3
@@ -142,23 +163,54 @@ gh run list --event push --limit 5     # the run "release" with branch vX.Y.Z
 gh run watch <run-id> --exit-status
 ```
 
-It takes up to 40 minutes, in this order: `make ci`, `make release`,
-`make check-unit`, image build and push, then
-`packaging/publish-release.sh`. The release appears only once the image is
-pushed.
+It takes up to 40 minutes, in this order: a check that the version is not
+signed yet, `make ci`, `make release`, `make check-unit`, image build and push,
+a check of the image's component list, then `packaging/publish-release.sh`. The
+release appears only once the image is pushed. Its last line says whether the
+release is published without a signature or is a draft. Unsigned: go on with
+2.7.
 
-### 2.6 Verify
+### 2.6 Sign (only with a release key)
+
+1. In a clean checkout of the tag, with Docker's login for `ghcr.io`:
+
+   ```sh
+   make sign-prepare VERSION=X.Y.Z
+   ```
+
+   It builds the release again and compares it with the draft and the image.
+   If they differ, stop and report the difference; do not work around it.
+2. Hand over to the maintainer: `dist/sign/X.Y.Z` goes to the machine with the
+   key, where they run `./sign-release.sh sign . <private key>`, and comes back
+   to the same place. Wait for it.
+3. Ask, then publish:
+
+   ```sh
+   make sign-attach VERSION=X.Y.Z
+   ```
+
+   It checks the signatures, attaches them, publishes the release and moves
+   `:latest`. It can be repeated after a failure.
+
+### 2.7 Verify
 
 ```sh
 gh release view vX.Y.Z    # obie-X.Y.Z-linux-{amd64,arm64}.tar.gz, *.cdx.json, SHA256SUMS
 docker buildx imagetools inspect ghcr.io/mncloudwerkstechnology/obie:X.Y.Z   # linux/amd64 and linux/arm64
 docker run --rm ghcr.io/mncloudwerkstechnology/obie:X.Y.Z --version         # prints X.Y.Z
+packaging/check-image-sbom.sh ghcr.io/mncloudwerkstechnology/obie:X.Y.Z     # the component list
+make vuln-watch                                                            # known vulnerabilities, final versions only
 ```
+
+The digest in the text of the release is the one `imagetools inspect` shows. A
+signed release also passes every command of
+`documentation/operations/verify.md`. A finding of `make vuln-watch` needs an
+assessment (`security/README.md`).
 
 For a final version, `imagetools inspect` of `:latest` shows the same
 digest as `:X.Y.Z`.
 
-### 2.7 First release only: make the package public
+### 2.8 First release only: make the package public
 
 A new package under the personal account `MNCloudwerksTechnology` is
 private although the repository is public: it inherits the repository's
@@ -204,7 +256,7 @@ docker buildx imagetools inspect ghcr.io/mncloudwerkstechnology/obie-website:X.Y
 
 ### 3.4 First release only: make the package public
 
-As in 2.7, for the package `obie-website`. If it stays private, the server
+As in 2.8, for the package `obie-website`. If it stays private, the server
 needs `docker login ghcr.io` before it can pull
 (`website/deploy/README.md`).
 
@@ -224,10 +276,15 @@ Flyway migrations only go forward, so the backup comes first.
 | `release.sh: documentation/capabilities.md does not describe OBIE X.Y.Z` | The capabilities gate (2.1) | Update the page through a pull request, delete the tag, tag again |
 | `make ci`, `make check-unit` or the smoke test fails | A flaky test, or a real defect | Flaky: `gh run rerun <run-id> --failed`. Real: fix through `develop` (and `main`), delete the tag, tag again |
 | `denied: permission_denied: write_package` on push | The package was first pushed with a personal token and the repository may not write it | Package settings → Manage Actions access → add the repository with role Write, then rerun |
-| `publish-release.sh` fails | The image is already pushed | `gh run rerun <run-id>`: the script reuses an existing release and uploads only missing files |
+| `publish-release.sh` fails | The image is already pushed | `gh run rerun <run-id>`: the script reuses an existing release or draft, uploads only missing files and names the new image digest |
+| `the release of vX.Y.Z is signed and never changes` | The workflow ran again for a signed release | Nothing to repair; release a new version for a change |
+| `check-image-sbom: … both must be there` | The image lacks its component list | Fix the build through `develop`, then the next version or `-rc.N`: the image is pushed |
+| `sign-release: the draft is not what vX.Y.Z builds` | The files of the draft, or the Go version on this machine, are not what the tag says | Do not sign. Compare with `make release` in a fresh clone; report the difference to the user |
+| `sign-release: … changed since it was signed` | The workflow ran again after `sign-prepare` | Start again with `make sign-prepare` |
+| `vuln-watch-status` says the scan stopped | GitHub switched the schedule off | `gh workflow enable vulnerability-watch.yml`, then `gh workflow run vulnerability-watch.yml` |
 
 Delete a tag only when nothing was published for it, that is, when both
-`gh release view <tag>` and `docker buildx imagetools inspect <image>:X.Y.Z`
+`gh release view <tag>` (drafts included: `gh release list`) and `docker buildx imagetools inspect <image>:X.Y.Z`
 fail. Ask first:
 
 ```sh
@@ -243,5 +300,8 @@ The same workflows run on Gitea Actions when a tag reaches the Gitea
 repository: the image goes to the Gitea host's registry and the node's
 release to Gitea. That needs a runner with Docker online and, where the
 workflow token cannot push packages, a repository secret `REGISTRY_TOKEN`
-with package write access. Whether tags reach Gitea depends on how the
+with package write access. With a release key, the Gitea release is a draft too
+and is signed on its own, since its image has another digest: run 2.6 with
+`GITEA_ACTIONS=true`, `SERVER_URL`, `REPO`, `IMAGE` and `TOKEN` set. The
+vulnerability watch on Gitea also checks that the one on GitHub still runs. Whether tags reach Gitea depends on how the
 mirror between Gitea and GitHub is set up; check with the user.

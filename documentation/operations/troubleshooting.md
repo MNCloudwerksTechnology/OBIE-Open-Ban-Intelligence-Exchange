@@ -38,6 +38,7 @@ The requirements check or the installation of
 | `curl: (22) The requested URL returned error: 404` | There is no file of that name. Check the version, which appears twice in the address (`v0.1.0` and `0.1.0`), and the processor (`amd64` or `arm64`, from `uname -m`). |
 | `curl: (6) Could not resolve host` or `(7) Failed to connect` | The server cannot reach GitHub. Download the two files on another computer and copy them over, for example with `scp`. |
 | `sha256sum` says `FAILED`, or `no file was verified` | The archive is incomplete, or its name does not match `SHA256SUMS`. Download both files again, into an empty directory. |
+| `openssl` says `Verification failure` | `SHA256SUMS` is not what the maintainer signed, or `obie-release-key.pub` is another key. Do not install the archive. Download the files again; if it fails again, [report it](../../SECURITY.md#reporting-a-vulnerability). |
 | `tar` says `Cannot open: No such file or directory` | The archive is not in the current directory. Run `tar` where you downloaded it. |
 | `install.sh: must run as root` | Run it with `sudo`. |
 | `install.sh: … is missing; run install.sh from an extracted release tarball` | The archive was not unpacked completely. Remove the directory `obie-<version>-linux-<arch>` and run `tar` again. |

@@ -113,7 +113,10 @@ curl -fsSLO https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence
 curl -fsSLO https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/releases/download/v0.1.0/SHA256SUMS
 ```
 
-Both commands print nothing when they succeed. Check the archive:
+Both commands print nothing when they succeed. A signature would show
+where the release comes from, but **no release is signed yet**
+([check where a release comes from](operations/verify.md)). Check that the
+archive is complete:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
@@ -905,7 +908,9 @@ docker run -d --name obie --restart unless-stopped -v obie-state:/var/lib/obie -
 0f0e1d7c4c9e2f3b8a6d5e4c3b2a19087f6e5d4c3b2a1908f7e6d5c4b3a29180
 ```
 
-Docker downloads the image first. The last line is the container's ID.
+Docker downloads the image first. Once releases are signed, you can
+[check the image](operations/verify.md#check-the-container-image) before you
+run it. The last line is the container's ID.
 Ask the node how it is:
 
 ```sh

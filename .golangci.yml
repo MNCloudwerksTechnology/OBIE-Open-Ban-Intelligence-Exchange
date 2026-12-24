@@ -7,8 +7,10 @@ run:
   tests: true
   # The soak test (make soak), the resource measurement (make resources),
   # the sandbox walkthrough check (make sandbox-check), the tutorial check
-  # (make tutorial-check), the Docker check (make docker-check) and the routing simulation (make sim-routing) are
-  # linted like every other test.
+  # (make tutorial-check), the Docker check (make docker-check), the routing
+  # simulation (make sim-routing), the signing check (make signing-check) and
+  # the check of the vulnerability scan (make vuln-watch-check) are linted
+  # like every other test.
   build-tags:
     - soak
     - resources
@@ -16,6 +18,8 @@ run:
     - tutorial
     - docker
     - sim
+    - signing
+    - vulnwatch
 
 linters:
   default: none

@@ -197,6 +197,10 @@ limits it and what is left. In short:
   addresses can be personal data, for example under the GDPR
   (threat model: [privacy leakage](../SECURITY.md#privacy-leakage)).
 
+- **You cannot check who made a download.** No release is signed yet. The
+  checksums only show that a download is complete
+  ([check a release](operations/verify.md)).
+
 OBIE's code is fuzzed and checked by static analysis before every release
 ([performance](operations/performance.md)), but no independent security
 audit has been done yet.

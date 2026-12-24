@@ -30,6 +30,23 @@ discussion.
    with you, by default at most 90 days after the report. We credit you in
    the advisory and the [changelog](CHANGELOG.md) unless you prefer not.
 
+### Advisories and known vulnerabilities
+
+- Published advisories are on GitHub, in the repository's **Security** tab, and
+  as files in the [OSV](https://ossf.github.io/osv-schema/) format in
+  `security/advisories/`. Each names the affected versions and the version with
+  the fix, so that a program can read it.
+- The archives and the image of every supported version are scanned twice a day
+  for vulnerabilities that became known after the release. What each finding
+  means for a version, not affected and why, affected, or fixed, is recorded in
+  `security/assessments.openvex.json` in the [OpenVEX](https://openvex.dev)
+  format, which vulnerability scanners read. There is no file before the first
+  finding ([how it works](security/README.md#vulnerabilities-in-released-versions)).
+- [Check where a release comes from](documentation/operations/verify.md)
+  describes how to check the signature of a release. No release is signed yet.
+
+### Scope
+
 In scope: the node (`obied`, `obiectl`), the Fail2Ban action, the release
 artefacts (tarballs, systemd unit, container image), the obie/0.1 protocol
 specification and its reference implementation in `pkg/obieproto`, and the
