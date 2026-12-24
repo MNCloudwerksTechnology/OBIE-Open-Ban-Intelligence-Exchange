@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
@@ -38,6 +39,15 @@ const (
 	// away.
 	rotatedFormat = "20060102T150405Z"
 )
+
+// file returns the file in use: the path of the log, or what that links to, so that
+// a link stays one and the file behind it is the one moved or rewritten.
+func (l *Log) file() string {
+	if target, err := filepath.EvalSymlinks(l.path); err == nil {
+		return target
+	}
+	return l.path // nothing is there, or no file, such as a pipe
+}
 
 // segment is the time a file is written to with Options.MaxAge.
 func (l *Log) segment() time.Duration { return l.maxAge / segments }
@@ -87,7 +97,7 @@ func (l *Log) applyMaxAge(ctx context.Context, now time.Time) error {
 	l.filesMu.Lock()
 	defer l.filesMu.Unlock()
 	var errs []error
-	if first, ok, err := l.firstRecord(l.path); err != nil {
+	if first, ok, err := l.firstRecord(l.file()); err != nil {
 		errs = append(errs, err)
 	} else if ok && !first.After(now.Add(-l.segment())) {
 		errs = append(errs, l.rotate(now))
@@ -151,8 +161,9 @@ func (l *Log) firstRecord(path string) (first time.Time, ok bool, err error) {
 // rotate moves the file in use away and starts a new one. Callers hold
 // filesMu.
 func (l *Log) rotate(now time.Time) error {
+	path := l.file()
 	l.mu.Lock()
-	info, err := os.Stat(l.path)
+	info, err := os.Stat(path)
 	open := l.f != nil
 	if open && err == nil {
 		mine, statErr := l.f.Stat()
@@ -162,14 +173,14 @@ func (l *Log) rotate(now time.Time) error {
 	if err != nil || !open || !info.Mode().IsRegular() {
 		return ignoreMissing(err) // logrotate moved it, and will say so
 	}
-	name := l.path + "." + now.UTC().Format(rotatedFormat)
+	name := path + "." + now.UTC().Format(rotatedFormat)
 	for i := 2; ; i++ {
 		if _, err := os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
 			break
 		}
-		name = fmt.Sprintf("%s.%s-%d", l.path, now.UTC().Format(rotatedFormat), i)
+		name = fmt.Sprintf("%s.%s-%d", path, now.UTC().Format(rotatedFormat), i)
 	}
-	if err := os.Rename(l.path, name); err != nil {
+	if err := os.Rename(path, name); err != nil {
 		return err
 	}
 	return l.Reopen()
@@ -178,7 +189,7 @@ func (l *Log) rotate(now time.Time) error {
 // rotated returns the files next to the audit log that were it: those the
 // node moved away and those logrotate did, whatever its options.
 func (l *Log) rotated() ([]string, error) {
-	dir, base := filepath.Split(l.path)
+	dir, base := filepath.Split(l.file())
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 	const part, packed = `[.-][0-9][0-9A-Za-z_-]*`, `(\.(gz|xz|bz2|zst|lz4|Z))?$`
@@ -227,22 +238,32 @@ func eachLine(path string, fn func(line []byte) error) error {
 		defer func() { _ = gz.Close() }()
 		r = gz
 	}
-	lines := bufio.NewReaderSize(r, 64<<10)
+	rest, err := readLines(bufio.NewReaderSize(r, 64<<10), nil, fn)
+	if err == nil && len(rest) > 0 {
+		err = fn(rest)
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// readLines calls fn with every whole line of r, without its newline; the
+// first one begins with begun. It returns what follows the last newline.
+func readLines(r *bufio.Reader, begun []byte, fn func(line []byte) error) (rest []byte, err error) {
 	for {
-		line, err := lines.ReadBytes('\n')
-		if len(line) > 0 {
-			if err := fn(bytes.TrimSuffix(line, []byte{'\n'})); err != nil {
-				if errors.Is(err, io.EOF) {
-					return nil
-				}
-				return err
-			}
+		line, err := r.ReadBytes('\n')
+		if len(begun) > 0 {
+			line, begun = append(begun, line...), nil
 		}
 		if errors.Is(err, io.EOF) {
-			return nil
+			return line, nil
+		}
+		if err == nil {
+			err = fn(line[:len(line)-1])
 		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			return nil, err
 		}
 	}
 }
@@ -250,12 +271,24 @@ func eachLine(path string, fn func(line []byte) error) error {
 // rewrite replaces the file at path by one with the lines keep is true for,
 // or deletes it if there are none, and returns how many are gone.
 func rewrite(path string, keep func(line []byte) bool) (removed int, err error) {
-	info, err := os.Stat(path)
+	return rewriteGrowing(path, keep, nil)
+}
+
+// rewriteGrowing is rewrite for a plain file that others append to: once it
+// has read the file, it calls hold, which must keep them from it from then on
+// and may fail, and reads what was added since. A nil hold is not called.
+func rewriteGrowing(path string, keep func(line []byte) bool, hold func(src *os.File) error) (removed int, err error) {
+	src, err := os.Open(path) // #nosec G304 -- the audit log and its siblings.
 	if err != nil {
 		return 0, ignoreMissing(err)
 	}
+	defer func() { _ = src.Close() }()
+	info, err := src.Stat()
+	if err != nil {
+		return 0, err
+	}
 	tmp := path + tmpSuffix
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm()) // #nosec G304 -- next to the audit log.
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- next to the audit log.
 	if err != nil {
 		return 0, err
 	}
@@ -265,15 +298,28 @@ func rewrite(path string, keep func(line []byte) bool) (removed int, err error) 
 			_ = os.Remove(tmp)
 		}
 	}()
+	// Whoever could read the file still can, whatever the umask; the group
+	// stays if the node may set it.
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		_ = out.Chown(-1, int(st.Gid))
+	}
+	if err := out.Chmod(info.Mode().Perm()); err != nil {
+		return 0, err
+	}
+	var in io.Reader = src
 	buf := bufio.NewWriterSize(out, 64<<10)
 	var w io.Writer = buf
 	var gz *gzip.Writer
 	if filepath.Ext(path) == ".gz" {
-		gz = gzip.NewWriter(buf)
+		unpacked, err := gzip.NewReader(src)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", path, err)
+		}
+		in, gz = unpacked, gzip.NewWriter(buf)
 		w = gz
 	}
 	kept := 0
-	err = eachLine(path, func(line []byte) error {
+	copyLine := func(line []byte) error {
 		if !keep(line) {
 			removed++
 			return nil
@@ -281,7 +327,21 @@ func rewrite(path string, keep func(line []byte) bool) (removed int, err error) 
 		kept++
 		_, err := w.Write(append(line, '\n'))
 		return err
-	})
+	}
+	lines := bufio.NewReaderSize(in, 64<<10)
+	rest, err := readLines(lines, nil, copyLine)
+	if err == nil && hold != nil {
+		// Most of it is on the disk before the others have to wait.
+		if err = errors.Join(buf.Flush(), out.Sync()); err == nil {
+			err = hold(src)
+		}
+		if err == nil {
+			rest, err = readLines(lines, rest, copyLine)
+		}
+	}
+	if err == nil && len(rest) > 0 {
+		err = copyLine(rest)
+	}
 	if err == nil && gz != nil {
 		err = gz.Close()
 	}
@@ -353,19 +413,20 @@ func (l *Log) Erase(p netip.Prefix) (Erased, error) {
 	}
 	l.filesMu.Lock()
 	defer l.filesMu.Unlock()
-	info, err := os.Stat(l.path)
+	path := l.file()
+	info, err := os.Stat(path)
 	if err == nil && !info.Mode().IsRegular() {
 		out.Unread = append(out.Unread, l.path+": not a regular file")
 		return out, nil
 	}
-	found, err := contains(l.path, about)
+	found, err := contains(path, about)
 	if errors.Is(err, fs.ErrPermission) {
 		out.Unread = append(out.Unread, l.path+": "+ErrWriteOnly.Error())
 	} else if err != nil {
 		return out, err
 	}
 	if found {
-		n, err := l.rewriteCurrent(func(line []byte) bool { return !about(line) })
+		n, err := l.rewriteCurrent(path, func(line []byte) bool { return !about(line) })
 		if err != nil {
 			return out, err
 		}
@@ -392,16 +453,39 @@ func (l *Log) Erase(p netip.Prefix) (Erased, error) {
 	return out, errors.Join(errs...)
 }
 
-// rewriteCurrent rewrites the file in use, as rewrite does, while no record
-// is written to it. Callers hold filesMu.
-func (l *Log) rewriteCurrent(keep func(line []byte) bool) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.f == nil {
-		return 0, errors.New("the audit log is not open")
+// errMoved: logrotate moved the file in use while it was rewritten.
+var errMoved = errors.New("the audit log was moved meanwhile")
+
+// rewriteCurrent rewrites the file in use, at path, as rewrite does. Records
+// wait only while the last ones are copied, since blocks wait for them. If
+// logrotate moves the file meanwhile, it is one of the files moved away, and
+// the new one is left alone. Callers hold filesMu.
+func (l *Log) rewriteCurrent(path string, keep func(line []byte) bool) (int, error) {
+	held := false
+	defer func() {
+		if held {
+			l.mu.Unlock()
+		}
+	}()
+	n, err := rewriteGrowing(path, keep, func(src *os.File) error {
+		l.mu.Lock()
+		held = true
+		if l.f == nil {
+			return errors.New("the audit log is not open")
+		}
+		at, err := os.Stat(path)
+		if err != nil {
+			return errors.Join(errMoved, err)
+		}
+		if info, err := src.Stat(); err != nil || !os.SameFile(at, info) || !sameFile(src, l.f) {
+			return errMoved
+		}
+		return nil
+	})
+	if errors.Is(err, errMoved) {
+		return 0, nil
 	}
-	n, err := rewrite(l.path, keep)
-	if err != nil {
+	if err != nil || !held {
 		return 0, err
 	}
 	f, readErr, err := l.open()

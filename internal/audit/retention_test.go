@@ -291,3 +291,113 @@ func TestMentions(t *testing.T) {
 		}
 	}
 }
+
+// TestLinkedLog: if audit.path is a link, the file behind it is the one that
+// is erased from and moved away, next to where it is, and the link stays.
+func TestLinkedLog(t *testing.T) {
+	const limit = 10 * 24 * time.Hour
+	dir, elsewhere := t.TempDir(), t.TempDir()
+	path, target := filepath.Join(dir, "audit.jsonl"), filepath.Join(elsewhere, "log.jsonl")
+	writeFile(t, target, line(t0.Add(-time.Hour), "203.0.113.7")+line(t0.Add(-time.Hour), "203.0.113.8"), t0)
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	c := &testClock{t: t0}
+	l := startLimited(t, path, limit, c)
+	if got, err := l.Erase(netip.MustParsePrefix("203.0.113.7/32")); err != nil || got.Records != 1 {
+		t.Fatalf("Erase = %+v, %v", got, err)
+	}
+	if text := readFile(t, target); strings.Contains(text, "203.0.113.7\"") || !strings.Contains(text, "203.0.113.8") {
+		t.Errorf("the file behind the link:\n%s", text)
+	}
+	for range 2 {
+		c.advance(limit)
+		if err := l.applyMaxAge(context.Background(), c.now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Write(about("203.0.113.9"))
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link: %v, %v", info, err)
+	}
+	for name, records := range allRecords(t, target) {
+		for _, e := range records {
+			if e.Obie.Indicator != "ipv4:203.0.113.9" {
+				t.Errorf("%s has %+v", name, e)
+			}
+		}
+	}
+	if got := allRecords(t, target)["log.jsonl"]; len(got) != 1 {
+		t.Errorf("records in the new file = %d, want 1", len(got))
+	}
+}
+
+// TestEraseWhileWriting: records written during an erasure are neither lost
+// nor written twice, and whoever could read the file still can.
+func TestEraseWhileWriting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	writeFile(t, path, strings.Repeat(line(t0, "198.51.100.1"), 20000)+line(t0, "203.0.113.7"), t0)
+	if err := os.Chmod(path, 0o664); err != nil { // #nosec G302 -- wider than the umask allows.
+		t.Fatal(err)
+	}
+	l := startLimited(t, path, 0, &testClock{t: t0})
+	stop, written := make(chan struct{}), make(chan int)
+	go func() {
+		n := 0
+		for {
+			select {
+			case <-stop:
+				written <- n
+				return
+			default:
+				l.Write(about("198.51.100.2"))
+				n++
+			}
+		}
+	}()
+	got, err := l.Erase(netip.MustParsePrefix("203.0.113.7/32"))
+	close(stop)
+	n := <-written
+	if err != nil || got.Records != 1 {
+		t.Fatalf("Erase = %+v, %v", got, err)
+	}
+	counts := map[string]int{}
+	for _, e := range allRecords(t, path)["audit.jsonl"] {
+		counts[e.Obie.Indicator]++
+	}
+	if counts["ipv4:198.51.100.1"] != 20000 || counts["ipv4:198.51.100.2"] != n || len(counts) != 2 {
+		t.Errorf("records = %v; want 20000 and the %d written meanwhile", counts, n)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o664 {
+		t.Errorf("rewritten file: %v, %v", info, err)
+	}
+}
+
+// TestEraseWhileMoved: a file logrotate moves while it is rewritten is not
+// put back over the new one.
+func TestEraseWhileMoved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	writeFile(t, path, line(t0, "203.0.113.7"), t0)
+	l := startLimited(t, path, 0, &testClock{t: t0})
+	moved := false
+	n, err := l.rewriteCurrent(path, func([]byte) bool {
+		if !moved {
+			moved = true
+			if err := os.Rename(path, path+".1"); err != nil {
+				t.Error(err)
+			}
+			if err := l.Reopen(); err != nil {
+				t.Error(err)
+			}
+			l.Write(about("203.0.113.8"))
+		}
+		return false
+	})
+	if n != 0 || err != nil {
+		t.Errorf("rewriteCurrent = %d, %v", n, err)
+	}
+	files := allRecords(t, path)
+	if len(files) != 2 || len(files["audit.jsonl"]) != 1 || files["audit.jsonl"][0].Obie.Indicator != "ipv4:203.0.113.8" {
+		t.Errorf("files = %v", files)
+	}
+}
