@@ -1,4 +1,4 @@
-# ADR 0041: Publishers of one group count once
+# ADR 0042: Publishers of one group count once
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

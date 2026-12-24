@@ -48,7 +48,7 @@ const (
 	// indicator with verdicts from being blocked.
 	ActionAllowed Action = "allowed-by-allowlist"
 	// ActionGroupLimited: an indicator would be blocked if every publisher
-	// of a group counted, and is not (ADR 0041).
+	// of a group counted, and is not (ADR 0042).
 	ActionGroupLimited Action = "group-limited"
 	// ActionOverrideSet: the operator set or replaced an override.
 	ActionOverrideSet Action = "override-set"
@@ -100,12 +100,12 @@ type Contributor struct {
 	Weight     float64 `json:"weight"`
 	Confidence float64 `json:"confidence"`
 	VerdictID  string  `json:"verdict_id"`
-	// Group is the publisher's group, if any (ADR 0041).
+	// Group is the publisher's group, if any (ADR 0042).
 	Group string `json:"group,omitempty"`
 }
 
 // Group is how a group of publishers counts in a decision: one entry of
-// obie.groups (ADR 0041).
+// obie.groups (ADR 0042).
 type Group struct {
 	Group string `json:"group"`
 	// Publishers counts its publishers among the contributors; Score is the

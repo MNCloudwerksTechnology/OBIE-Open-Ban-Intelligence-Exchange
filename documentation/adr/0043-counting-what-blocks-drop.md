@@ -1,4 +1,4 @@
-# ADR 0042: Counting what the blocks drop, and who reported first
+# ADR 0043: Counting what the blocks drop, and who reported first
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

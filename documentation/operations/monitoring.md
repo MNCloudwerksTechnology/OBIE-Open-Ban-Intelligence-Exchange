@@ -140,7 +140,7 @@ Ended blocks are forgotten after `store.ended_retention`, 30 days by default;
 set it to `62d` to sum up any whole month. The summary says when its counts
 begin if that is later than the period. On kernels before Linux 5.8 the
 packets of single addresses may be unknown; the totals are right.
-[ADR 0042](../adr/0042-counting-what-blocks-drop.md) has the details.
+[ADR 0043](../adr/0043-counting-what-blocks-drop.md) has the details.
 
 ## Audit log
 

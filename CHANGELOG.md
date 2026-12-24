@@ -47,14 +47,14 @@ All notable changes to OBIE are recorded in this file. The format follows
   publishers of a group report an address, they count once towards the quorum,
   with their strongest verdict. `obiectl explain`, the console and the audit
   log (`group-limited`) show when that prevented a block
-  ([ADR 0041](documentation/adr/0041-publisher-groups.md)).
+  ([ADR 0042](documentation/adr/0042-publisher-groups.md)).
 
 - **What the blocks did.** With the nftables backend, the node counts the
   packets each block drops, across restarts and replaced blocks, and remembers
   whether it or another node reported the address first. `obiectl enforced`,
   `obiectl explain`, the console and `obie_enforcer_dropped_packets_total` show
   it; `obiectl summary` sums up a period without naming anyone
-  ([ADR 0042](documentation/adr/0042-counting-what-blocks-drop.md)).
+  ([ADR 0043](documentation/adr/0043-counting-what-blocks-drop.md)).
 
 ### Changed
 

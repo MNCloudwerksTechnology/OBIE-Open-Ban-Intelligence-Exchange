@@ -43,7 +43,7 @@ type Policy struct {
 	Names   map[string]string
 	Weights map[string]float64
 	// Groups are the group labels of the publishers that have one; the
-	// publishers of a group count once (ADR 0041). This node has none.
+	// publishers of a group count once (ADR 0042). This node has none.
 	Groups map[string]string
 	// DefaultWeight applies to publishers not listed.
 	DefaultWeight float64
@@ -204,7 +204,7 @@ func firstReport(d *Decision, first map[string]time.Time) Report {
 }
 
 // GroupTally is how a group of publishers counts in a decision: once,
-// however many of them report (ADR 0041).
+// however many of them report (ADR 0042).
 type GroupTally struct {
 	Group string
 	// Publishers counts the group's contributing publishers.

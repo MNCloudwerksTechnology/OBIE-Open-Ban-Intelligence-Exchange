@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-09-28
 - **Work package:** [#1659](https://openproject.niew.dev/work_packages/1659)
-- **Amended by:** [ADR 0041](0041-publisher-groups.md): the publishers of a
+- **Amended by:** [ADR 0042](0042-publisher-groups.md): the publishers of a
   group count once
 
 ## Context

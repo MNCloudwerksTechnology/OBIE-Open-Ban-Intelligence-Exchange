@@ -50,7 +50,7 @@ type DecisionResponse struct {
 	Publishers []ContributionResponse `json:"publishers,omitempty"`
 	// Groups lists the groups with a contributing publisher (without
 	// Publishers it is omitted); GroupsPreventedBlock is set if the
-	// indicator is not blocked only because a group counts once (ADR 0041).
+	// indicator is not blocked only because a group counts once (ADR 0042).
 	Groups               []GroupResponse `json:"groups,omitempty"`
 	GroupsPreventedBlock bool            `json:"groups_prevented_block,omitempty"`
 	// FirstReport is the first report that counts; omitted without one, and

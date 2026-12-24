@@ -232,7 +232,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	if err != nil {
 		return err
 	}
-	// What the blocks drop is counted where the backend counts (ADR 0042).
+	// What the blocks drop is counted where the backend counts (ADR 0043).
 	counts := &blockCounts{}
 	var tallySink enforce.Tally
 	if _, ok := backend.(enforce.Meter); ok {
