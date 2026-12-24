@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -38,6 +39,11 @@ const (
 	// rotatedFormat is what the node appends to the name of a file it moves
 	// away.
 	rotatedFormat = "20060102T150405Z"
+	// A rewrite follows the records written meanwhile in up to maxSteps steps,
+	// until one finds at most fewBytes or does not catch up (another). The rest
+	// is copied while they wait.
+	fewBytes = 64 << 10
+	maxSteps = 8
 )
 
 // file returns the file in use: the path of the log, or what that links to, so that
@@ -133,12 +139,12 @@ func (l *Log) trim(path string, due, keep time.Time) error {
 		return nil
 	}
 	keeping := false
-	_, err = rewrite(path, func(line []byte) bool {
+	_, err = l.rewrite(path, func(line []byte) bool {
 		if e, ok := parseEntry(line); ok {
 			keeping = !e.Time().Before(keep)
 		}
 		return keeping // a line that is no record goes with the one before
-	})
+	}, nil)
 	return err
 }
 
@@ -218,27 +224,29 @@ func readable(path string) bool {
 	return !slices.Contains([]string{".xz", ".bz2", ".zst", ".lz4", ".Z"}, filepath.Ext(path))
 }
 
-// eachLine calls fn with every line of the file at path, without its
-// newline, until fn fails; io.EOF ends it without an error.
+// eachLine calls fn with every line the file at path has now, without its
+// newline, until fn fails; io.EOF ends it without an error. What is added
+// meanwhile is not read, since it may come faster than fn takes it.
 func eachLine(path string, fn func(line []byte) error) error {
 	f, err := os.Open(path) // #nosec G304 -- the audit log and its siblings.
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
 		return err
 	}
-	var r io.Reader = f
+	r := io.LimitReader(f, info.Size())
 	if filepath.Ext(path) == ".gz" {
-		gz, err := gzip.NewReader(f)
+		gz, err := gzip.NewReader(r)
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		defer func() { _ = gz.Close() }()
 		r = gz
 	}
-	rest, err := readLines(bufio.NewReaderSize(r, 64<<10), nil, fn)
+	rest, err := readLines(bufio.NewReaderSize(r, 64<<10), fn)
 	if err == nil && len(rest) > 0 {
 		err = fn(rest)
 	}
@@ -248,14 +256,11 @@ func eachLine(path string, fn func(line []byte) error) error {
 	return nil
 }
 
-// readLines calls fn with every whole line of r, without its newline; the
-// first one begins with begun. It returns what follows the last newline.
-func readLines(r *bufio.Reader, begun []byte, fn func(line []byte) error) (rest []byte, err error) {
+// readLines calls fn with every whole line of r, without its newline. It
+// returns what follows the last newline.
+func readLines(r *bufio.Reader, fn func(line []byte) error) (rest []byte, err error) {
 	for {
 		line, err := r.ReadBytes('\n')
-		if len(begun) > 0 {
-			line, begun = append(begun, line...), nil
-		}
 		if errors.Is(err, io.EOF) {
 			return line, nil
 		}
@@ -268,22 +273,41 @@ func readLines(r *bufio.Reader, begun []byte, fn func(line []byte) error) (rest 
 	}
 }
 
-// rewrite replaces the file at path by one with the lines keep is true for,
-// or deletes it if there are none, and returns how many are gone.
-func rewrite(path string, keep func(line []byte) bool) (removed int, err error) {
-	return rewriteGrowing(path, keep, nil)
+// size returns the size of f, a file of the audit log. No record is being
+// written then, so what is below it is final: whole records, but for a part of
+// one that a crash or a full disk left at the end.
+func (l *Log) size(f *os.File) (int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return sizeOf(f)
 }
 
-// rewriteGrowing is rewrite for a plain file that others append to: once it
-// has read the file, it calls hold, which must keep them from it from then on
-// and may fail, and reads what was added since. A nil hold is not called.
-func rewriteGrowing(path string, keep func(line []byte) bool, hold func(src *os.File) error) (removed int, err error) {
+func sizeOf(f *os.File) (int64, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
+}
+
+// rewrite replaces the file at path by one with the lines keep is true for,
+// or deletes it if there are none, and returns how many are gone. It asks keep
+// only about what the file had at the start: the time it takes does not depend
+// on how fast others append to it. What they do follows as it is.
+//
+// A file in use needs hold, which must keep them from it from then on and may
+// fail. By then nearly all of it is on the disk. A nil hold is not called.
+func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *os.File) error) (removed int, err error) {
 	src, err := os.Open(path) // #nosec G304 -- the audit log and its siblings.
 	if err != nil {
 		return 0, ignoreMissing(err)
 	}
 	defer func() { _ = src.Close() }()
 	info, err := src.Stat()
+	if err != nil {
+		return 0, err
+	}
+	at, err := l.size(src)
 	if err != nil {
 		return 0, err
 	}
@@ -306,12 +330,12 @@ func rewriteGrowing(path string, keep func(line []byte) bool, hold func(src *os.
 	if err := out.Chmod(info.Mode().Perm()); err != nil {
 		return 0, err
 	}
-	var in io.Reader = src
+	var in io.Reader = io.NewSectionReader(src, 0, at)
 	buf := bufio.NewWriterSize(out, 64<<10)
 	var w io.Writer = buf
 	var gz *gzip.Writer
 	if filepath.Ext(path) == ".gz" {
-		unpacked, err := gzip.NewReader(src)
+		unpacked, err := gzip.NewReader(in)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", path, err)
 		}
@@ -328,19 +352,49 @@ func rewriteGrowing(path string, keep func(line []byte) bool, hold func(src *os.
 		_, err := w.Write(append(line, '\n'))
 		return err
 	}
-	lines := bufio.NewReaderSize(in, 64<<10)
-	rest, err := readLines(lines, nil, copyLine)
-	if err == nil && hold != nil {
-		// Most of it is on the disk before the others have to wait.
-		if err = errors.Join(buf.Flush(), out.Sync()); err == nil {
-			err = hold(src)
-		}
-		if err == nil {
-			rest, err = readLines(lines, rest, copyLine)
-		}
-	}
+	rest, err := readLines(bufio.NewReaderSize(in, 64<<10), copyLine)
+	next := at // where to go on
 	if err == nil && len(rest) > 0 {
 		err = copyLine(rest)
+		next++ // the next record begins by ending this line
+	}
+	// follow copies what was added up to end, and returns how much it was.
+	follow := func(end int64) (n int64, err error) {
+		if end < at {
+			return 0, errMoved // logrotate copied and emptied it
+		}
+		if at = end; end <= next {
+			return 0, nil
+		}
+		n, err = io.Copy(buf, io.NewSectionReader(src, next, end-next))
+		if err == nil && n < end-next {
+			err = errMoved
+		}
+		next += n
+		kept++
+		return n, err
+	}
+	last := int64(math.MaxInt64)
+	for step := 0; err == nil && gz == nil && step < maxSteps; step++ {
+		var end, n int64
+		if end, err = l.size(src); err != nil {
+			break
+		}
+		if n, err = follow(end); err != nil || hold == nil {
+			break // nobody writes to a file that was moved away
+		}
+		if err = errors.Join(buf.Flush(), out.Sync()); !another(n, last) {
+			break
+		}
+		last = n
+	}
+	if err == nil && hold != nil {
+		if err = hold(src); err == nil {
+			var end int64
+			if end, err = sizeOf(src); err == nil {
+				_, err = follow(end)
+			}
+		}
 	}
 	if err == nil && gz != nil {
 		err = gz.Close()
@@ -362,6 +416,12 @@ func rewriteGrowing(path string, keep func(line []byte) bool, hold func(src *os.
 	}
 	return removed, nil
 }
+
+// another reports whether a rewrite takes another step after one that copied n
+// bytes, and the one before it last. If n is not less, records come at least
+// as fast as they are copied: every further step would only leave more for the
+// end, when they wait.
+func another(n, last int64) bool { return n > fewBytes && n < last }
 
 func ignoreMissing(err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
@@ -397,7 +457,8 @@ type Erased struct {
 
 // Erase removes every record about an address or range that p contains, from
 // memory, from the audit log and from the files it was moved to; also those
-// whose text names p itself, such as a note.
+// whose text names p itself, such as a note. A record written after it began
+// may stay.
 func (l *Log) Erase(p netip.Prefix) (Erased, error) {
 	var out Erased
 	if l == nil {
@@ -445,7 +506,7 @@ func (l *Log) Erase(p netip.Prefix) (Erased, error) {
 		found, err := contains(f, about)
 		if err == nil && found {
 			var n int
-			n, err = rewrite(f, func(line []byte) bool { return !about(line) })
+			n, err = l.rewrite(f, func(line []byte) bool { return !about(line) }, nil)
 			out.Records += n
 		}
 		errs = append(errs, err)
@@ -453,13 +514,13 @@ func (l *Log) Erase(p netip.Prefix) (Erased, error) {
 	return out, errors.Join(errs...)
 }
 
-// errMoved: logrotate moved the file in use while it was rewritten.
+// errMoved: logrotate moved or emptied the file while it was rewritten.
 var errMoved = errors.New("the audit log was moved meanwhile")
 
 // rewriteCurrent rewrites the file in use, at path, as rewrite does. Records
 // wait only while the last ones are copied, since blocks wait for them. If
-// logrotate moves the file meanwhile, it is one of the files moved away, and
-// the new one is left alone. Callers hold filesMu.
+// logrotate moves the file meanwhile, or copies and empties it, it is one of
+// the files moved away, and the new one is left alone. Callers hold filesMu.
 func (l *Log) rewriteCurrent(path string, keep func(line []byte) bool) (int, error) {
 	held := false
 	defer func() {
@@ -467,7 +528,7 @@ func (l *Log) rewriteCurrent(path string, keep func(line []byte) bool) (int, err
 			l.mu.Unlock()
 		}
 	}()
-	n, err := rewriteGrowing(path, keep, func(src *os.File) error {
+	n, err := l.rewrite(path, keep, func(src *os.File) error {
 		l.mu.Lock()
 		held = true
 		if l.f == nil {

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
 )
 
 // fakeForge is a minimal release API of GitHub or Gitea: one repository with
@@ -196,13 +198,11 @@ func (f *fakeForge) env() []string {
 		"GITHUB_API_URL=" + f.url + "/api", fmt.Sprintf("GITEA_ACTIONS=%s", map[bool]string{true: "true"}[f.gitea])}
 }
 
-// requireTools skips the test unless curl and jq work.
+// requireTools skips the test unless curl and jq work; in CI, it fails then.
 func requireTools(t *testing.T) {
 	t.Helper()
 	for _, tool := range []string{"curl", "jq"} {
-		if err := exec.Command(tool, "--version").Run(); err != nil { // #nosec G204 -- fixed tool names.
-			t.Skipf("%s not usable: %v", tool, err)
-		}
+		testrights.Program(t, tool, "--version")
 	}
 }
 
@@ -271,9 +271,7 @@ func TestPublishRelease(t *testing.T) {
 // security/README.md says, and returns the private and the public file.
 func writeKeyPair(t *testing.T) (private, public string) {
 	t.Helper()
-	if err := exec.Command("openssl", "version").Run(); err != nil {
-		t.Skipf("openssl not usable: %v", err)
-	}
+	testrights.Program(t, "openssl", "version")
 	dir := t.TempDir()
 	private, public = filepath.Join(dir, "key.pem"), filepath.Join(dir, "release-key.pub")
 	for _, args := range [][]string{
