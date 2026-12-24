@@ -51,6 +51,7 @@ func externalPeering(cfg *config.Config) mesh.Peering {
 	}
 	for _, pub := range cfg.Trust.Publishers {
 		if listed[pub.PeerID] {
+			pub.External = false // that bars it from the mesh, not from here
 			p.Trust.Publishers = append(p.Trust.Publishers, pub)
 		}
 	}

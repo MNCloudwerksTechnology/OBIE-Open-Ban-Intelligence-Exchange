@@ -33,3 +33,30 @@ func TestExcludedPeersTakeNoPart(t *testing.T) {
 		})
 	}
 }
+
+// TestExternalPublishersMayNotConnect: the events of an external publisher
+// are taken in, but the node neither lets it connect nor dials it; a reload
+// that marks a connected peer disconnects it.
+func TestExternalPublishersMayNotConnect(t *testing.T) {
+	idHub, idPeer := newIdentity(t), newIdentity(t)
+	hub := startMesh(t, idHub, quick(Options{Membership: config.MembershipClosed, Trust: trusting(idPeer)}))
+	startMesh(t, idPeer, quick(Options{Bootstrap: []string{addrOf(t, hub, idHub, codeTCP)}}))
+	waitFor(t, 5*time.Second, "the peer to connect", func() bool { return connectedTo(hub, idPeer) })
+	trust := trusting(idPeer)
+	trust.Publishers[0].External = true
+	if err := hub.SetPeers(Peering{Membership: config.MembershipClosed, Trust: trust,
+		Bootstrap: []string{"/ip4/127.0.0.1/tcp/1/p2p/" + idPeer.PeerID()}}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "the peer to be disconnected", func() bool { return !connectedTo(hub, idPeer) })
+	stays(t, "the refusal", func() bool { return !connectedTo(hub, idPeer) })
+	if !hub.gate.admitsPublisher(idPeer.PeerID()) {
+		t.Error("its events are refused")
+	}
+	if c := hub.PeerCounts(); c.Configured != 0 {
+		t.Errorf("the node dials %d peers, want none", c.Configured)
+	}
+	if known := hub.KnownPeers(); len(known) != 1 || !known[0].Publisher || known[0].Connected {
+		t.Errorf("KnownPeers = %+v, want the publisher, not connected", known)
+	}
+}

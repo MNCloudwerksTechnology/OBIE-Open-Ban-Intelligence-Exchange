@@ -39,6 +39,8 @@ type RosterPeer struct {
 	Group string `yaml:"group,omitempty"`
 	// Export is Publisher.Export.
 	Export bool `yaml:"export,omitempty"`
+	// External is Publisher.External.
+	External bool `yaml:"external,omitempty"`
 	// Addresses are where the node dials the peer, as transport multiaddrs
 	// with or without the peer's own /p2p/<peer-id>; without any, the peer
 	// connects to this node.
@@ -94,7 +96,8 @@ func (e *RosterError) Unwrap() error { return e.Err }
 // group if it gives one, else the roster's still applies: servers of one
 // group must not count apart because one of them got its own weight. A
 // roster never removes an address of mesh.bootstrap. A publisher that both
-// list is exported only if both say so. The external peers are added to
+// list is exported only if both say so, and is external if either does; an
+// external one is never dialed. The external peers are added to
 // trust.publishers in the same way, with the addresses to dial them left in
 // External (ADR 0056). The result shares nothing that a later reload
 // changes; it is f.Config itself without roster entries and external peers.
@@ -121,13 +124,16 @@ func (f *File) Effective() *Config {
 	for _, r := range f.rosters {
 		for _, p := range r.peers {
 			if i, listed := index[p.PeerID]; !listed {
-				cfg.Trust.Publishers = append(cfg.Trust.Publishers, Publisher{PeerID: p.PeerID, Name: p.Name, Weight: p.Weight, Group: p.Group, Export: p.Export})
+				cfg.Trust.Publishers = append(cfg.Trust.Publishers, Publisher{PeerID: p.PeerID, Name: p.Name, Weight: p.Weight, Group: p.Group, Export: p.Export, External: p.External})
 				inRoster[p.PeerID] = true
 			} else {
 				if cfg.Trust.Publishers[i].Group == "" {
 					cfg.Trust.Publishers[i].Group = p.Group
 				}
 				cfg.Trust.Publishers[i].Export = cfg.Trust.Publishers[i].Export && p.Export
+				if cfg.Trust.Publishers[i].External = cfg.Trust.Publishers[i].External || p.External; cfg.Trust.Publishers[i].External {
+					continue
+				}
 			}
 			for _, addr := range p.Addresses {
 				if !dialed[addr] {
@@ -148,13 +154,13 @@ func (f *File) Effective() *Config {
 	return &cfg
 }
 
-// Overruled counts the roster entries whose name, weight, group or export the
-// configuration file changes in trust.publishers.
+// Overruled counts the roster entries whose name, weight, group, export or
+// external the configuration file changes in trust.publishers.
 func (f *File) Overruled() int {
 	own, n := f.ownPublishers(), 0
 	for _, r := range f.rosters {
 		for _, p := range r.peers {
-			if o, ok := own[p.PeerID]; ok && (o.Name != p.Name || o.Weight != p.Weight || (o.Group != "" && o.Group != p.Group) || o.Export != p.Export) {
+			if o, ok := own[p.PeerID]; ok && (o.Name != p.Name || o.Weight != p.Weight || (o.Group != "" && o.Group != p.Group) || o.Export != p.Export || (o.External && !p.External)) {
 				n++
 			}
 		}
@@ -182,8 +188,9 @@ func canonicalOr(id string) string {
 
 // readRosters reads the roster files at paths. They are accepted or
 // rejected together: a peer may be listed only once in all of them. A file
-// that cannot be read is a *RosterError if there is no other problem.
-func readRosters(paths []string) ([]rosterFile, error) {
+// that cannot be read is a *RosterError if there is no other problem. cfg is
+// the configuration that names them.
+func readRosters(cfg *Config, paths []string) ([]rosterFile, error) {
 	var files []rosterFile
 	var all problems
 	var unreadable *RosterError
@@ -195,7 +202,7 @@ func readRosters(paths []string) ([]rosterFile, error) {
 			all = append(all, ProblemsOf(unreadable)...)
 			continue
 		}
-		peers, ps := parseRoster(data, path, listed)
+		peers, ps := parseRoster(cfg, data, path, listed)
 		all = append(all, limitProblems(ps, path)...)
 		files = append(files, rosterFile{path: path, peers: peers})
 	}
@@ -210,7 +217,7 @@ func readRosters(paths []string) ([]rosterFile, error) {
 
 // parseRoster decodes and checks the roster file read from path, adding
 // its peers to listed.
-func parseRoster(data []byte, path string, listed map[string]string) ([]RosterPeer, problems) {
+func parseRoster(cfg *Config, data []byte, path string, listed map[string]string) ([]RosterPeer, problems) {
 	if !documentComplete(data) {
 		return nil, incompleteDocument()
 	}
@@ -232,6 +239,12 @@ func parseRoster(data []byte, path string, listed map[string]string) ([]RosterPe
 	}
 	for i := range doc.Peers {
 		v.rosterPeer(fmt.Sprintf("peers[%d]", i), &doc.Peers[i], path, listed)
+		if p := &doc.Peers[i]; p.External {
+			v.externalPublisher(fmt.Sprintf("peers[%d]", i), cfg, p.PeerID, p.Export)
+			if len(p.Addresses) > 0 {
+				v.addf(fmt.Sprintf("peers[%d].addresses", i), "must be empty with external: true: the node never connects to that peer")
+			}
+		}
 	}
 	return doc.Peers, v.problems
 }

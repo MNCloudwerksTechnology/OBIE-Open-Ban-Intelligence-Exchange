@@ -90,7 +90,7 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 		}
 	}
 
-	v.publishers(c.Trust.Publishers)
+	v.publishers(c)
 	v.weight("trust.default_weight", c.Trust.DefaultWeight)
 	v.weight("trust.local_weight", c.Trust.LocalWeight)
 
@@ -217,7 +217,8 @@ func (v *validator) connections(c Connections) {
 	v.between(prefix+"per_address", c.PerAddress, 1, MaxConnections)
 }
 
-func (v *validator) publishers(pubs []Publisher) {
+func (v *validator) publishers(c *Config) {
+	pubs := c.Trust.Publishers
 	firstIndex := make(map[string]int, len(pubs))
 	for i, p := range pubs {
 		prefix := fmt.Sprintf("trust.publishers[%d]", i)
@@ -231,6 +232,9 @@ func (v *validator) publishers(pubs []Publisher) {
 		v.nonEmpty(prefix+".name", p.Name)
 		v.weight(prefix+".weight", p.Weight)
 		v.group(prefix+".group", p.Group)
+		if p.External {
+			v.externalPublisher(prefix, c, p.PeerID, p.Export)
+		}
 	}
 }
 

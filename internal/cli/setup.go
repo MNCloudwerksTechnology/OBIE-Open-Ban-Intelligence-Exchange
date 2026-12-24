@@ -856,12 +856,18 @@ func peerLines(peers []setup.Peer) []string {
 		if p.Export {
 			trust += ", export"
 		}
+		if p.External {
+			trust += ", external"
+		}
 		if p.Untrusted {
 			name, trust = p.PeerID, "not trusted"
 		}
 		addrs := strings.Join(p.Addresses(), " ")
 		if addrs == "" {
 			addrs = p.PeerID + ", without an address: it connects to this node"
+			if p.External {
+				addrs = p.PeerID + ", which may not connect to this node"
+			}
 		}
 		lines[i] = fmt.Sprintf("%s (%s) %s", name, trust, addrs)
 	}

@@ -509,6 +509,9 @@ func roles(p *Peer) []string {
 	if p.Publisher {
 		out = append(out, "Trusted publisher")
 	}
+	if p.External {
+		out = append(out, "External: may not connect")
+	}
 	if len(out) == 0 {
 		out = append(out, "Not configured")
 	}
@@ -539,6 +542,8 @@ func addrsFrom(p *Peer) string {
 		return "of the open connections"
 	case len(p.Addrs) > 0:
 		return "from the configuration"
+	case p.External:
+		return "none: the peer may not connect to this node; other nodes deliver its verdicts"
 	case p.Publisher:
 		return "none known: no address of the peer is configured, so this node does not dial it"
 	default:

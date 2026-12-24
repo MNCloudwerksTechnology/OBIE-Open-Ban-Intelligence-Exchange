@@ -66,7 +66,7 @@ parsed and compared with the built-in default.
 |-----|---------|------------|---------|
 | `mesh.listen` | `[/ip4/0.0.0.0/tcp/4001, /ip4/0.0.0.0/udp/4001/quic-v1, /ip6/::/tcp/4001, /ip6/::/udp/4001/quic-v1]` | restart | libp2p multiaddrs to listen on (TCP and QUIC on port 4001). They must not contain `/p2p/<peer-id>`. Open these ports in your firewall for the peers you federate with. |
 | `mesh.bootstrap` | `[]` | reload | Peers to connect to and keep connected. A reload dials added peers at once, closes the connections it opened to removed ones, and leaves every other connection alone. Each is a transport address ending in the peer's ID, e.g. `/dns4/obie.example.org/tcp/4001/p2p/12D3KooW…`. Only the addresses named here are never blocked (a DNS name: those it resolves to at start and at every reload; if it does not resolve, the last known ones, and the node tries again every 30 seconds), not the peer's other ones: if you name its IPv4 address, add its IPv6 address to `allowlist.cidrs`. See [Federation](federation.md). |
-| `mesh.membership` | `open` | reload | `open`: any node that reaches this one may connect; it receives every event, and its own are stored and relayed, but count only if you trust it. `closed`: only listed peers may connect, and only events signed by a listed peer (or this node) are stored and relayed. Listed are the peers in `mesh.bootstrap`, `trust.publishers` and the [roster files](#roster), also with weight 0. See [Closed mesh](federation.md#run-a-closed-mesh). |
+| `mesh.membership` | `open` | reload | `open`: any node that reaches this one may connect; it receives every event, and its own are stored and relayed, but count only if you trust it. `closed`: only listed peers may connect, and only events signed by a listed peer (or this node) are stored and relayed. Listed are the peers in `mesh.bootstrap`, `trust.publishers` and the [roster files](#roster), also with weight 0, except publishers with `external: true`. See [Closed mesh](federation.md#run-a-closed-mesh). |
 | `mesh.rate_limit.publisher.events_per_second` | `10` | restart | Events accepted per second, on average, that were signed by one publisher. Greater than 0. |
 | `mesh.rate_limit.publisher.burst` | `50` | restart | Events one publisher may send at once. At least 1. |
 | `mesh.rate_limit.peer.events_per_second` | `50` | restart | Events accepted per second, on average, that one directly connected peer forwards (for every publisher together). Keep it well above the publisher limit. Greater than 0. |
@@ -136,6 +136,12 @@ peers:
 - `export: true` says that the publisher agreed that its events go to the
   external peers, if [`external.export`](#external) is `opted_in`. If
   `trust.publishers` lists it too, both must say so.
+- `external: true` says that the publisher is a node of somebody else whose
+  events a hub delivers, as in [Exchange with other
+  operators](federation.md#exchange-with-other-operators). Its verdicts count,
+  but it may not connect to this node, and the node never dials it. It needs
+  `mesh.membership: closed`, no `addresses` and no `export`. If
+  `trust.publishers` lists the publisher too, one of them saying so is enough.
 - `addresses` are where this node dials the peer, like `mesh.bootstrap`, and
   are never blocked. `/p2p/<peer-id>` at the end may be left out. Without
   addresses the node does not dial the peer; the peer connects to this node.
@@ -163,7 +169,7 @@ How to keep a roster while servers come and go:
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `trust.publishers` | `[]` | reload | The publishers whose verdicts count, each `{peer_id, name, weight, group, export}`: `peer_id` is the publisher's peer ID (unique in the list), `name` a label for you (not empty), `weight` between 0 (ignored) and 1 (fully trusted). These three are required. `group` is optional: publishers with the same group [count once](federation.md#count-customers-not-servers). At most 64 bytes, without blanks at its ends; capitals matter. `export` is optional: `true` if the publisher agreed to [`external.export`](#external). |
+| `trust.publishers` | `[]` | reload | The publishers whose verdicts count, each `{peer_id, name, weight, group, export, external}`: `peer_id` is the publisher's peer ID (unique in the list), `name` a label for you (not empty), `weight` between 0 (ignored) and 1 (fully trusted). These three are required. `group` is optional: publishers with the same group [count once](federation.md#count-customers-not-servers). At most 64 bytes, without blanks at its ends; capitals matter. `export` is optional: `true` if the publisher agreed to [`external.export`](#external). `external` is optional: `true` counts the publisher without letting it connect, as in a [roster file](#roster). |
 | `trust.default_weight` | `0` | reload | Weight of publishers not listed in `trust.publishers`, 0 to 1. Keep 0: any stranger can create keys. |
 | `trust.local_weight` | `1.0` | reload | Weight of this node's own verdicts, 0 to 1. 0 means the node's own reports only count for its peers. |
 

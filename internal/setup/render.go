@@ -114,6 +114,9 @@ func Render(a Answers, path string) ([]byte, error) {
 			if p.Export {
 				w("      export: true\n")
 			}
+			if p.External {
+				w("      external: true\n")
+			}
 		}
 	}
 	w("%s", a.keptLines("trust.", "  "))

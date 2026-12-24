@@ -345,3 +345,134 @@ func TestUnpublishedReportsStayHere(t *testing.T) {
 		t.Error("the report or its withdrawal reached the peer")
 	}
 }
+
+// guideBlock returns the YAML block of the guide "Exchange with other
+// operators" that holds text.
+func guideBlock(t *testing.T, text string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "documentation", "operations", "federation.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(string(data), "\n## Exchange with other operators\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	for i, block := range strings.Split(section, "```") {
+		if yaml, ok := strings.CutPrefix(block, "yaml\n"); ok && i%2 == 1 && strings.Contains(yaml, text) {
+			return yaml
+		}
+	}
+	t.Fatalf("the guide has no YAML block with %q", text)
+	return ""
+}
+
+// try connects to addr if it can, as a partner that wants more than it was
+// offered.
+func (w *wiretap) try(addr string) {
+	if pi, err := peer.AddrInfoFromString(addr); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = w.host.Connect(ctx, *pi)
+	}
+}
+
+// TestPartnerCannotConnectToTheFleet follows the guide "Exchange with other
+// operators" with import: every node reads one roster that lists the partner
+// as the guide says. The partner's verdicts count on a server that is not
+// the hub. The partner also connects to the servers directly, again and
+// again, and still learns nothing of the server that did not agree.
+func TestPartnerCannotConnectToTheFleet(t *testing.T) {
+	c := &cluster{byName: map[string]*node{}}
+	hub, agreed, private, partner := newNode(t, "hub"), newNode(t, "agreed"), newNode(t, "private"), newNode(t, "partner")
+	c.nodes = []*node{hub, agreed, private, partner}
+	tap := newWiretap(t) // a second node of the partner, which writes down what it gets
+	t.Cleanup(func() { c.stopAll(t) })
+	replace := func(text string, pairs ...string) string {
+		t.Helper()
+		for i := 0; i < len(pairs); i += 2 {
+			if !strings.Contains(text, pairs[i]) {
+				t.Fatalf("the guide does not hold %q:\n%s", pairs[i], text)
+			}
+			text = strings.ReplaceAll(text, pairs[i], pairs[i+1])
+		}
+		return text
+	}
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := guideBlock(t, "external: true")
+	_, entry, _ := strings.Cut(listed, "\n")
+	roster := filepath.Join(hub.dir, "roster.yaml")
+	write(roster, replace(listed, "12D3KooWPartner", partner.peerID)+replace(entry, "12D3KooWPartner", tap.host.ID().String())+
+		fmt.Sprintf("  - {peer_id: %s, name: hub, weight: 0}\n  - {peer_id: %s, name: agreed, weight: 0.5, export: true}\n"+
+			"  - {peer_id: %s, name: private, weight: 0.5}\n...\n", hub.peerID, agreed.peerID, private.peerID))
+	useRoster := fmt.Sprintf("roster: {files: [%s]}\n", roster)
+	write(hub.config, baseConfig(hub)+useRoster+replace(guideBlock(t, "export: opted_in"),
+		"/ip4/0.0.0.0/tcp/4001", "/ip4/127.0.0.1/tcp/0", "/ip4/0.0.0.0/tcp/4002", "/ip4/127.0.0.2/tcp/0",
+		"      addresses: [/dns4/hub.partner.example/tcp/4001] # leave out if they dial you\n",
+		fmt.Sprintf("    - {peer_id: %s, name: tap, weight: 0}\n", tap.host.ID()),
+		"12D3KooWPartner", partner.peerID))
+	hub.start(t)
+	for _, n := range []*node{agreed, private} {
+		write(n.config, baseConfig(n)+useRoster+fmt.Sprintf("mesh: {membership: closed, listen: [/ip4/127.0.0.1/tcp/0], bootstrap: [%s/p2p/%s]}\n",
+			hub.endpoints.Mesh[0], hub.peerID))
+		n.start(t)
+	}
+	servers := []string{agreed.endpoints.Mesh[0] + "/p2p/" + agreed.peerID, private.endpoints.Mesh[0] + "/p2p/" + private.peerID,
+		hub.endpoints.Mesh[0] + "/p2p/" + hub.peerID}
+	outside := hub.endpoints.External[0] + "/p2p/" + hub.peerID
+	write(partner.config, baseConfig(partner)+fmt.Sprintf("mesh: {listen: [/ip4/127.0.0.1/tcp/0], bootstrap: [%s, %s, %s]}\n",
+		outside, servers[0], servers[1]))
+	partner.start(t)
+
+	tap.connect(t, outside)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			for _, addr := range servers {
+				tap.try(addr)
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+
+	c.awaitMesh(t, private, hub, agreed)
+	c.awaitMesh(t, agreed, hub, private)
+	c.awaitMesh(t, partner, hub, agreed, private) // through the hub only
+	exported := agreed.report(t, "203.0.113.1", 0.9, "ban")
+	held := private.report(t, "203.0.113.2", 0.9, "ban")
+	partner.awaitVerdict(t, "203.0.113.1", agreed, true)
+	agreed.awaitVerdict(t, "203.0.113.2", private, true)
+	private.revoke(t, "203.0.113.2")
+	agreed.awaitVerdict(t, "203.0.113.2", private, false)
+	agreed.revoke(t, "203.0.113.1")
+	partner.awaitVerdict(t, "203.0.113.1", agreed, false)
+	time.Sleep(heartbeats)
+
+	for _, n := range []*node{agreed, private} {
+		resp, err := n.client.Peers(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Peers) != 1 || resp.Peers[0].PeerID != hub.peerID {
+			t.Errorf("%s is connected to %+v, want the hub only", n.name, resp.Peers)
+		}
+	}
+	if !tap.saw(exported.Event.ID) {
+		t.Error("the partner did not see the exported verdict: the test proves nothing")
+	}
+	if tap.saw(held.Event.ID) || tap.saw("203.0.113.2") || tap.saw(private.peerID) {
+		t.Error("something of the server that did not agree reached the partner")
+	}
+	if err := call(func(ctx context.Context) error { return partner.hasVerdict(ctx, "203.0.113.2", private, "ban") }); err == nil {
+		t.Error("the partner holds the private verdict")
+	}
+}

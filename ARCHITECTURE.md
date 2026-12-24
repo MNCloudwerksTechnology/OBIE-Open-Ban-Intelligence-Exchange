@@ -298,7 +298,9 @@ Only the packages that exist today are listed in detail; the remaining
 - **External peers.** With `external.listen` the node has a second `mesh.Mesh`
   (`external`): its own libp2p host and topic, always closed. The two share the
   store and nothing else; a peer in `external.peers` is excluded from the first
-  whatever else lists it. Only `internal/external` moves events between them,
+  whatever else lists it. A publisher with `external: true`, on nodes without such
+  a group, may not connect either, but its events are taken in when a hub
+  delivers them (ADR 0057). Only `internal/external` moves events between them,
   after `gossip` stored them: it asks the policy (`external.export` and the
   publisher's `export`, `external.import`), records the crossing in the store
   *before* it sends, and passes a revocation if and only if its verdict was

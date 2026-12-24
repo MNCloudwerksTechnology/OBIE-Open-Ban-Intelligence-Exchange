@@ -90,6 +90,9 @@ type KnownPeer struct {
 	Connected bool
 	// Publisher is set for peers listed in trust.publishers.
 	Publisher bool
+	// External is set for a publisher that may not connect to this node
+	// (config.Publisher.External).
+	External bool
 	// LastSeen is when a configured peer that is not connected was last
 	// connected; zero if it was not since obied started.
 	LastSeen time.Time
@@ -137,7 +140,7 @@ func (m *Mesh) KnownPeers() []KnownPeer {
 	}
 	out := make([]KnownPeer, 0, len(known))
 	for id, k := range known {
-		k.Publisher = m.isPublisher(id)
+		k.Publisher, k.External = m.isPublisher(id), m.peers.Load().external[id]
 		k.Events = m.tally.Counts(id)
 		if !k.Connected {
 			k.LastSeen, k.DialError, k.DialFailedAt = m.history(id)

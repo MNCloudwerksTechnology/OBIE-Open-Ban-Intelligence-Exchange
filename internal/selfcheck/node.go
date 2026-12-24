@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -191,10 +192,21 @@ func (r *run) checkPeers() Check {
 		bootstrap = append(bootstrap, addr)
 	}
 	publishers := make([]config.Publisher, 0, len(r.cfg.Trust.Publishers))
+	delivered := 0 // publishers that may not connect: others deliver their verdicts
+	external := r.cfg.External.PeerIDs()
 	for _, p := range r.cfg.Trust.Publishers {
-		if p.PeerID != selfID {
+		switch {
+		case p.PeerID == selfID:
+		case p.External && !slices.Contains(external, p.PeerID):
+			delivered++
+		default:
 			publishers = append(publishers, p)
 		}
+	}
+	if len(bootstrap) == 0 && len(publishers) == 0 && delivered > 0 {
+		return newCheck(id, name, append([]finding{warn(fmt.Sprintf("%s listed with external: true, and no peer that delivers their verdicts",
+			plural(delivered, "publisher")), "list the hub that exchanges verdicts with them in mesh.bootstrap or a roster file and reload; "+
+			"see documentation/operations/federation.md#exchange-with-other-operators")}, self...)...)
 	}
 	if len(bootstrap) == 0 && len(publishers) == 0 {
 		return newCheck(id, name, append([]finding{warn("stand-alone node: no peers are configured, so the node acts only on what this server detects",

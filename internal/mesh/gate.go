@@ -79,7 +79,7 @@ func (g *gate) admitsPublisher(publisher string) bool {
 		return true
 	}
 	id, err := peer.Decode(publisher)
-	return err == nil && (id == g.self || peers.admits(id))
+	return err == nil && (id == g.self || peers.admitsPublisher(id))
 }
 
 // refuse counts a connection refused for the reason why and logs it, at
@@ -145,9 +145,11 @@ func (g *gate) InterceptUpgraded(network.Conn) (allow bool, reason control.Disco
 
 // notifiee closes a connection that was opened while a reload removed its
 // peer: it passed the gate before, and is in the host's list only after
-// SetPeers closed the peer's connections.
+// SetPeers closed the peer's connections. A listed peer that found the
+// connections taken makes the node close one of a stranger.
 func (g *gate) notifiee() network.Notifiee {
-	return &network.NotifyBundle{ConnectedF: func(_ network.Network, c network.Conn) {
+	return &network.NotifyBundle{ConnectedF: func(n network.Network, c network.Conn) {
+		// Close waits for the notifications.
 		if g.connection(c.RemotePeer()) != admitted {
 			go func() { _ = c.Close() }() // Close waits for the notifications.
 		}
