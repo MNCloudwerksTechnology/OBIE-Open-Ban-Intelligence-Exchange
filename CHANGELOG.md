@@ -105,6 +105,11 @@ All notable changes to OBIE are recorded in this file. The format follows
   holds. OBIE's action now logs reports that arrive too (tag
   `obie-fail2ban`, priority `daemon.info`): install the new action and run
   `sudo fail2ban-client reload`.
+- **The self-check names why a node does not start**: a port that another
+  process uses, a state directory of a newer version, or an
+  `admin.socket_group` the service may not use, each with the next step. The
+  `obied failed` log line points to the self-check only for causes it can
+  name.
 
 ## [0.1.0] - 2026-10-01
 

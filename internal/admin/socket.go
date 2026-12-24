@@ -102,10 +102,23 @@ func setOwnership(path, group string, log *slog.Logger) error {
 		return nil
 	}
 	if err := chown(path, -1, gid); err != nil {
-		return fmt.Errorf("chgrp admin socket to %s: %w", group, err)
+		return &SocketGroupError{Group: group, Err: err}
 	}
 	return nil
 }
+
+// SocketGroupError means that the process may not give the admin socket to
+// admin.socket_group, a group it does not run in.
+type SocketGroupError struct {
+	Group string
+	Err   error
+}
+
+func (e *SocketGroupError) Error() string {
+	return fmt.Sprintf("chgrp admin socket to %s: %v", e.Group, e.Err)
+}
+
+func (e *SocketGroupError) Unwrap() error { return e.Err }
 
 // chown changes the group of the socket; tests replace it.
 var chown = os.Chown

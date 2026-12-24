@@ -12,6 +12,7 @@ import (
 	"os/user"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
@@ -41,6 +42,7 @@ func HostEnv(configPath, serviceUser, version string) Env {
 		InGroup:     inGroup,
 		Node:        func(socket string) NodeClient { return admin.NewClient(socket) },
 		Dial:        dialer.DialContext,
+		Listen:      listen,
 		Now:         time.Now,
 		Clock:       KernelClock,
 		LookPath:    exec.LookPath,
@@ -53,6 +55,22 @@ func HostEnv(configPath, serviceUser, version string) Env {
 		Session:     func() (netip.Addr, bool) { return session.ClientAddr(session.Env{}) },
 		Allowlist:   sovereignty.Env{},
 	}
+}
+
+// listen listens on a TCP or UDP address and closes it at once.
+func listen(network, address string) error {
+	if strings.HasPrefix(network, "udp") {
+		conn, err := net.ListenPacket(network, address)
+		if err != nil {
+			return err
+		}
+		return conn.Close()
+	}
+	ln, err := net.Listen(network, address)
+	if err != nil {
+		return err
+	}
+	return ln.Close()
 }
 
 // userName returns the name of the user with uid, or the uid.
@@ -92,7 +110,7 @@ func inGroup(name, gid string) (bool, error) {
 // output runs a program and returns its standard output; a failure carries
 // the first line of what the program wrote to its standard error.
 func output(ctx context.Context, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- fixed programs of the checks (fail2ban-client, journalctl).
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- fixed programs of the checks (fail2ban-client, journalctl, systemctl).
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	out, err := cmd.Output()
 	var exitErr *exec.ExitError

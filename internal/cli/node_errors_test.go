@@ -142,8 +142,32 @@ func TestStartNext(t *testing.T) {
 		return fmt.Errorf("mesh: start libp2p host: no listen address could be bound: %w",
 			fmt.Errorf("failed to listen on any addresses: %s", []error{bindErr(errno), bindErr(errno)}))
 	}
+	// The self-check names the taken port, the newer format, the socket group,
+	// the full disk of the store and the key; for anything else the log must
+	// not send the operator there.
+	const named = "sudo obied self-check names what is wrong"
+	newer := fmt.Errorf("state directory: %w: /var/lib/obie has format 2; run a newer obied", statedir.ErrNewerFormat)
+	for err, names := range map[error]bool{
+		meshErr(syscall.EADDRINUSE):                            true,
+		fmt.Errorf("metrics: %w", bindErr(syscall.EADDRINUSE)): true,
+		newer: true,
+		fmt.Errorf("start subsystem admin: %w", &admin.SocketGroupError{Group: "adm", Err: syscall.EPERM}): true,
+		fmt.Errorf("start subsystem store: %w", &store.SpaceError{}):                                       true,
+		fmt.Errorf("node identity: %w /var/lib/obie/node.key: not a key", identity.ErrCorrupt):             true,
+		errors.New("something else"):                       false,
+		fmt.Errorf("open audit log: %w", syscall.ENOSPC):   false,
+		fmt.Errorf("open audit log: %w", syscall.EROFS):    false,
+		fmt.Errorf("admin socket: %w", fs.ErrPermission):   false,
+		fmt.Errorf("metrics: %w", bindErr(syscall.EACCES)): false,
+	} {
+		if got := startNext(err, config.DefaultPath); strings.Contains(got, "self-check") != names || strings.Contains(got, named) != names {
+			t.Errorf("startNext(%v) = %q, want the self-check in it: %v", err, got, names)
+		}
+	}
 	for err, want := range map[error]string{
-		fmt.Errorf("mesh: listen: %w", syscall.EADDRINUSE):                         "another process uses the address",
+		newer: "run the newer obied again",
+		fmt.Errorf("start subsystem admin: %w", &admin.SocketGroupError{Group: "adm", Err: syscall.EPERM}): "set admin.socket_group to the group the service runs in",
+		fmt.Errorf("mesh: listen: %w", syscall.EADDRINUSE):                                                 "another process uses the address",
 		meshErr(syscall.EADDRINUSE):                                                "another process uses the address",
 		fmt.Errorf("admin socket: %w", fs.ErrPermission):                           "obied lacks a permission for what the error names: run it as the service",
 		fmt.Errorf("metrics: %w", bindErr(syscall.EACCES)):                         "only root may listen on a port below 1024",
@@ -151,10 +175,10 @@ func TestStartNext(t *testing.T) {
 		fmt.Errorf("start subsystem store: %w", &store.SpaceError{}):               "free up disk space",
 		fmt.Errorf("open audit log: %w", syscall.ENOSPC):                           "free up disk space",
 		fmt.Errorf("start subsystem store: %w", &store.SpaceError{ReadOnly: true}): "make the file system that the error names writable again",
-		errors.New("something else"):                                               "sudo obied self-check names what is wrong",
+		errors.New("something else"):                                               "documentation/operations/troubleshooting.md#obied-does-not-start",
 		// A Unix socket is a file: its permission is the directory's.
 		fmt.Errorf("admin: %w", &net.OpError{Op: "listen", Net: "unix", Err: os.NewSyscallError("bind", syscall.EACCES)}): "obied lacks a permission for what the error names",
-		errors.New("listen unix /run/x/obie.sock: bind: permission denied"):                                               "sudo obied self-check",
+		errors.New("listen unix /run/x/obie.sock: bind: permission denied"):                                               "documentation/operations/troubleshooting.md",
 		fmt.Errorf("x: %w", fmt.Errorf("y: %w", syscall.EACCES)):                                                          "obied lacks a permission",
 	} {
 		if got := startNext(err, config.DefaultPath); !strings.HasPrefix(got, want) || !strings.Contains(got, "troubleshooting.md#obied-does-not-start") {
@@ -162,7 +186,7 @@ func TestStartNext(t *testing.T) {
 		}
 	}
 	// The self-check it suggests checks the configuration the node used.
-	if got := startNext(errors.New("boom"), "/srv/node-a/obie.yaml"); !strings.HasPrefix(got, "sudo obied self-check --config /srv/node-a/obie.yaml names") {
+	if got := startNext(newer, "/srv/node-a/obie.yaml"); !strings.Contains(got, "; sudo obied self-check --config /srv/node-a/obie.yaml names") {
 		t.Errorf("startNext with --config = %q", got)
 	}
 }

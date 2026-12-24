@@ -197,7 +197,7 @@ done unless it repeats; then report it with the line.
 
 | Message | Level | Meaning and what to do |
 |---------|-------|------------------------|
-| `obied failed` | error | The node could not start or stopped with an error (`error`); `next` names the step, and [obied does not start](troubleshooting.md#obied-does-not-start) lists the usual causes. |
+| `obied failed` | error | The node could not start or stopped with an error (`error`); `next` names the step, with `sudo obied self-check` where that names the cause, and [obied does not start](troubleshooting.md#obied-does-not-start) lists the usual causes. |
 | `subsystem failed to start; stopping started subsystems` | error | One part could not start (`subsystem`, `error`); the node stops and logs `obied failed` with the next step. |
 | `subsystem failed to stop` | error | A part did not stop cleanly at shutdown. Report. |
 | `cannot record enforce.nftables.teardown_on_stop; the configuration file decides when the node stops` | warn | The runtime directory (`/run/obie`) could not be written (`error`). Keep `obie.yaml` valid until the node has stopped, or remove the table yourself: `sudo obied teardown-firewall`. |

@@ -252,7 +252,10 @@ missing for good.
 
 `sudo systemctl status obied` and `sudo journalctl -u obied -n 20` show the reason:
 a problem with the configuration comes with its next steps, anything else
-is in the `obied failed` line, whose `next` says what to do. Common ones:
+is in the `obied failed` line, whose `next` says what to do. While the node
+is stopped, `sudo obied self-check` names a taken port, a state directory of
+a newer format, a socket group the service may not use, a full or read-only
+disk and an unusable key, and the `next` of those points there. Common ones:
 
 | Error | Fix |
 |-------|-----|
@@ -261,5 +264,5 @@ is in the `obied failed` line, whose `next` says what to do. Common ones:
 | `chgrp admin socket to … operation not permitted` | `admin.socket_group` differs from the unit's `Group=`; make them equal ([install.md](install.md#the-service-sandbox)). |
 | `state directory has a newer format` | A newer `obied` used the state directory. Run that version again, or restore the backup taken before the upgrade. |
 | `the disk is full: …; the stored verdicts and overrides are not damaged` / `the file system of … is read-only` | Free up disk space, or find out why the file system is read-only (`sudo dmesg`). The node then starts by itself; leave its data in place ([The disk is full](#the-disk-is-full)). |
-| `address already in use` | Another process has port 4001 or 9464; change `mesh.listen` or `metrics.listen`. |
+| `address already in use` | Another process has port 4001 or 9464: `sudo ss -ltnp 'sport = :9464'` names it. Stop it, or change `mesh.listen` or `metrics.listen`. |
 | `listen tcp …:80: bind: permission denied` | Only root may listen on a port below 1024, and the service runs as `obie`; use a port of 1024 or higher in `mesh.listen`, `metrics.listen` or `console.listen`. |

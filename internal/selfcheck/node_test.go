@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -72,6 +74,99 @@ func TestCheckNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertCheck(t, h.run(t, "node"), Warning, "the node has not been started yet", "sudo systemctl enable --now obied")
+}
+
+// TestCheckNodeStartFailures: a node that does not run and cannot start is
+// reported with the cause, not with the advice to start it.
+func TestCheckNodeStartFailures(t *testing.T) {
+	const mesh = "mesh:\n  listen: [/ip4/0.0.0.0/tcp/4001, /ip6/::/tcp/4001, /ip4/0.0.0.0/udp/4001/quic-v1]\n"
+	inUse := os.NewSyscallError("bind", syscall.EADDRINUSE)
+	for _, tt := range []struct {
+		name, config string
+		host         func(*testing.T, *testHost)
+		text         string // empty: no cause is found
+		next         []string
+	}{
+		{"nothing wrong", mesh, nil, "", nil},
+		{"metrics port taken", "", func(_ *testing.T, h *testHost) { h.listenErr = map[string]error{"tcp 127.0.0.1:9464": inUse} },
+			"another process uses TCP port 9464 (metrics.listen: 127.0.0.1:9464)", []string{"sudo ss -ltnp 'sport = :9464'; stop it, or change metrics.listen in "}},
+		{"other metrics port taken", "metrics:\n  listen: 127.0.0.1:9999\n", func(_ *testing.T, h *testHost) { h.listenErr = map[string]error{"tcp 127.0.0.1:9999": inUse} },
+			"another process uses TCP port 9999", []string{"'sport = :9999'"}},
+		{"every mesh address taken", mesh, func(_ *testing.T, h *testHost) {
+			h.listenErr = map[string]error{"tcp4 0.0.0.0:4001": inUse, "tcp6 [::]:4001": syscall.EAFNOSUPPORT, "udp4 0.0.0.0:4001": inUse}
+		}, "another process uses TCP port 4001 (mesh.listen: 0.0.0.0:4001)", []string{"sudo ss -ltnp 'sport = :4001'", "sudo ss -lunp 'sport = :4001'"}},
+		// The node starts on the address that is left.
+		{"one mesh address taken", mesh, func(_ *testing.T, h *testHost) { h.listenErr = map[string]error{"tcp4 0.0.0.0:4001": inUse} }, "", nil},
+		{"newer state format", "", func(t *testing.T, h *testHost) {
+			if err := os.WriteFile(filepath.Join(h.stateDir, "FORMAT"), []byte("2\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "state directory has a newer format: ", []string{"Run that newer obied again, or restore a backup"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHost(t, tt.config)
+			h.stampFormat(t)
+			if tt.host != nil {
+				tt.host(t, h)
+			}
+			c := h.run(t, "node")
+			if tt.text == "" {
+				assertCheck(t, c, Problem, "the node is not running: nothing answers on", "sudo systemctl start obied")
+				return
+			}
+			assertCheck(t, c, Problem, "the node is not running and cannot start: "+tt.text, tt.next...)
+
+			// A running node uses its own ports.
+			h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
+			assertCheck(t, h.run(t, "node"), OK, "is running and ready")
+		})
+	}
+}
+
+// TestCheckSocketGroupOfTheService: the shipped unit gives the admin socket
+// only to the group the service runs in, so another admin.socket_group keeps
+// the node from starting.
+func TestCheckSocketGroupOfTheService(t *testing.T) {
+	const locked = "SystemCallFilter=read write fchmod\n"
+	for _, tt := range []struct {
+		name, unit string // what systemctl show prints; empty: no systemd
+		member     bool   // of the service user in the group
+		wrong      string // empty: the node may use the group
+	}{
+		{"the unit's group", "LoadState=loaded\nGroup=obie-test\n" + locked, false, ""},
+		{"another group", "LoadState=loaded\nGroup=obie\n" + locked, false, ", because it runs in the group obie"},
+		// Membership does not help: the unit's filter leaves out chown.
+		{"another group, member", "LoadState=loaded\nGroup=obie\nSupplementaryGroups=obie-test\n" + locked, true, ", because it runs in the group obie"},
+		{"unit that may chown", "LoadState=loaded\nGroup=obie\nSupplementaryGroups=obie-test\nSystemCallFilter=chown read\n", false, ""},
+		{"unit with a deny list", "LoadState=loaded\nGroup=obie\nSupplementaryGroups=obie-test\nSystemCallFilter=~mount chown\n", true, ", because it runs in the group obie"},
+		{"unit without a filter, no member", "LoadState=loaded\nGroup=obie\n", false, ", because it runs in the group obie"},
+		{"no systemd, no member", "", false, "admin.socket_group)"},
+		{"no systemd, member", "", true, ""},
+		{"no unit, member", "LoadState=not-found\n", true, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHost(t, "")
+			h.stampFormat(t)
+			// Not the primary group of the service user, as in the other tests.
+			h.env.LookupGroup = func(name string) (*user.Group, error) { return &user.Group{Name: name, Gid: "4711"}, nil }
+			h.env.InGroup = func(name, gid string) (bool, error) { return name == "obie-test" && gid == "4711" && tt.member, nil }
+			if tt.unit != "" {
+				h.commands["systemctl"] = func([]string) ([]byte, error) { return []byte(tt.unit), nil }
+			}
+			admin, node := h.run(t, "admin"), h.run(t, "node")
+			if tt.wrong == "" {
+				assertCheck(t, admin, OK, "appears when the node runs")
+				assertCheck(t, node, Problem, "the node is not running: nothing answers on", "sudo systemctl start obied")
+				return
+			}
+			const text = "the service may not give the admin socket to the group obie-test (admin.socket_group"
+			assertCheck(t, admin, Problem, text, "set admin.socket_group to ")
+			assertCheck(t, node, Problem, "the node is not running and cannot start: "+text, "set admin.socket_group to ")
+			if !strings.Contains(node.Summary, tt.wrong) {
+				t.Errorf("summary = %q, want %q in it", node.Summary, tt.wrong)
+			}
+		})
+	}
 }
 
 const (
