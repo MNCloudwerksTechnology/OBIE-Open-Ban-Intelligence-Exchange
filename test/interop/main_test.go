@@ -112,7 +112,7 @@ func TestWrongProgramsFail(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			l := limits{connect: 3 * time.Second, relay: 3 * time.Second, quiet: 1500 * time.Millisecond, settle: 500 * time.Millisecond}
+			l := limits{connect: 10 * time.Second, relay: 10 * time.Second, quiet: 2500 * time.Millisecond, settle: 2 * time.Second}
 			results, _, err := checkNode(context.Background(), options{node: startFake(t, tt.topic, tt.opts...), listen: "/ip4/127.0.0.1/tcp/0", limits: l}, keys)
 			if err != nil {
 				t.Fatal(err)

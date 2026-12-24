@@ -18,7 +18,8 @@ type limits struct {
 	// connect is for the program to start, connect and subscribe; relay for
 	// an event to pass; quiet is how long nothing may arrive.
 	connect, relay, quiet time.Duration
-	// settle is for the peers to join each other's GossipSub mesh.
+	// settle is for the peers to join each other's GossipSub mesh; longer
+	// than a heartbeat (1 s). An event sent before is not passed on.
 	settle time.Duration
 }
 
@@ -84,6 +85,11 @@ func (c *checker) topic(ctx context.Context) bool {
 				}
 				return c.report("TRN-1", what, problem)
 			}
+		}
+	}
+	for _, p := range []*probe{c.a, c.b} {
+		if err := p.join(); err != nil {
+			return c.report("TRN-1", what, "probe "+p.name+" cannot join its mesh: "+err.Error())
 		}
 	}
 	c.b.await(ctx, c.limits.settle, func() bool { return false })

@@ -205,6 +205,13 @@ func (p *probe) announce(ids ...string) error {
 	return p.send(&pb.RPC{Control: &pb.ControlMessage{Ihave: []*pb.ControlIHave{{TopicID: proto.String(topicName), MessageIDs: ids}}}})
 }
 
+// join asks the peer to take the probe into its mesh of the topic. The answer
+// to its subscription asked already, but is lost if the peer subscribed
+// before the probe's own stream was open.
+func (p *probe) join() error {
+	return p.send(&pb.RPC{Control: &pb.ControlMessage{Graft: []*pb.ControlGraft{{TopicID: proto.String(topicName)}}}})
+}
+
 // request asks the peer for the event with an ID.
 func (p *probe) request(id string) error {
 	return p.send(&pb.RPC{Control: &pb.ControlMessage{Iwant: []*pb.ControlIWant{{MessageIDs: []string{id}}}}})
