@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -147,4 +148,30 @@ func BenchmarkEnded100k(b *testing.B) {
 			}
 		}
 	})
+}
+
+// BenchmarkPut stores verdicts one after the other, as in a burst: those of
+// a peer, which are written back later, and those of this node, which are on
+// disk when Put returns (ADR 0037). The difference is what a sync costs on
+// the disk of the temporary directory, which TMPDIR moves.
+func BenchmarkPut(b *testing.B) {
+	for _, bm := range []struct{ name, publisher string }{{"peer", pubB}, {"own", pubA}} {
+		b.Run(bm.name, func(b *testing.B) {
+			clk := newClock()
+			db := startDB(b, New(filepath.Join(b.TempDir(), "db"), discardLogger(), Options{Now: clk.Now, Self: pubA}))
+			took := make([]time.Duration, 0, b.N)
+			b.ResetTimer()
+			for i := range b.N {
+				ev := verdict(bm.publisher, ipv4(ipv4Value(i)), clk.Now(), time.Hour)
+				start := time.Now()
+				if ok, err := db.Put(ev); err != nil || !ok {
+					b.Fatalf("Put = %v, %v", ok, err)
+				}
+				took = append(took, time.Since(start))
+			}
+			b.StopTimer()
+			slices.Sort(took)
+			b.ReportMetric(float64(took[len(took)*99/100].Microseconds())/1000, "p99-ms")
+		})
+	}
 }

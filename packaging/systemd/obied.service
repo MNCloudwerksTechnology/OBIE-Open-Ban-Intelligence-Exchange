@@ -25,7 +25,8 @@ Group=obie
 ExecStartPre=/usr/local/bin/obied --config /etc/obie/obie.yaml --check-config
 ExecStart=/usr/local/bin/obied --config /etc/obie/obie.yaml
 ExecReload=/bin/kill -HUP $MAINPID
-# Removes the table inet obie only with enforce.nftables.teardown_on_stop.
+# Removes the table inet obie only if the node was started with
+# enforce.nftables.teardown_on_stop, which it records in RUNTIME_DIRECTORY.
 ExecStopPost=-/usr/local/bin/obied teardown-firewall --on-stop --config /etc/obie/obie.yaml
 Restart=on-failure
 RestartSec=5s

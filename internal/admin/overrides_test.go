@@ -12,8 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/store"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
+
+// fullDiskIndicator is an address fakeOverrides has no space for.
+const fullDiskIndicator = "203.0.113.67"
+
+var errFullDisk = fmt.Errorf("set override: %w", &store.SpaceError{Dir: "/var/lib/obie/db"})
 
 // fakeOverrides keeps overrides in memory; indicator 203.0.113.66 fails.
 type fakeOverrides struct {
@@ -40,6 +46,9 @@ func (f *fakeOverrides) Set(_ context.Context, ind obieproto.Indicator, action s
 	if ind.Value == failingIndicator {
 		return OverrideResponse{}, errStore
 	}
+	if ind.Value == fullDiskIndicator {
+		return OverrideResponse{}, errFullDisk
+	}
 	if len(note) > 10 {
 		return OverrideResponse{}, fmt.Errorf("%w: note longer than 10 bytes", ErrInvalid)
 	}
@@ -57,6 +66,9 @@ func (f *fakeOverrides) Set(_ context.Context, ind obieproto.Indicator, action s
 func (f *fakeOverrides) Delete(_ context.Context, ind obieproto.Indicator) (bool, error) {
 	if ind.Value == failingIndicator {
 		return false, errStore
+	}
+	if ind.Value == fullDiskIndicator {
+		return false, errFullDisk
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -113,6 +125,8 @@ func TestOverrideHandlers(t *testing.T) {
 			code: http.StatusBadRequest, want: "invalid override: note longer"},
 		{name: "store failure", method: http.MethodPost, path: OverridesPath, body: `{"indicator":"` + failingIndicator + `","action":"force_allow"}`,
 			code: http.StatusInternalServerError, want: "see the obied log"},
+		{name: "full disk", method: http.MethodPost, path: OverridesPath, body: `{"indicator":"` + fullDiskIndicator + `","action":"force_allow"}`,
+			code: http.StatusInsufficientStorage, want: "the disk is full: 0.0 MiB free for /var/lib/obie/db"},
 		{name: "unavailable", method: http.MethodPost, path: OverridesPath, info: func(i *Info) { i.Overrides = nil },
 			body: `{}`, code: http.StatusServiceUnavailable, want: "not available"},
 		{name: "list empty", method: http.MethodGet, path: OverridesPath, code: http.StatusOK, want: `{"overrides":[]}` + "\n"},
@@ -123,6 +137,8 @@ func TestOverrideHandlers(t *testing.T) {
 		{name: "delete bad", method: http.MethodDelete, path: OverridesPath + "/nope", code: http.StatusBadRequest, want: "invalid indicator"},
 		{name: "delete failure", method: http.MethodDelete, path: OverridesPath + "/" + failingIndicator, code: http.StatusInternalServerError,
 			want: "see the obied log"},
+		{name: "delete on a full disk", method: http.MethodDelete, path: OverridesPath + "/" + fullDiskIndicator,
+			code: http.StatusInsufficientStorage, want: "free up disk space"},
 		{name: "delete unavailable", method: http.MethodDelete, path: OverridesPath + "/185.0.0.1", info: func(i *Info) { i.Overrides = nil },
 			code: http.StatusServiceUnavailable, want: "not available"},
 	}

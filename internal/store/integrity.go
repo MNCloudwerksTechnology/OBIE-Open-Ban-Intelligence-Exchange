@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -215,15 +214,55 @@ func readUint32(r io.ReaderAt, off int64) (uint32, error) {
 	return binary.BigEndian.Uint32(buf[:]), nil
 }
 
-// openError explains why the database in dir did not open.
+// environmentErrors are the ways the host, not the database, keeps it from
+// opening, with what to do.
+var environmentErrors = []struct {
+	errno syscall.Errno
+	next  string
+}{
+	{syscall.ENOSPC, "free up disk space"},
+	{syscall.EDQUOT, "raise the disk quota of the user obied runs as, or free up space"},
+	{syscall.EROFS, "the file system is read-only: look for disk errors (sudo dmesg) and make it writable again"},
+	{syscall.EACCES, "it must belong to the user obied runs as"},
+	{syscall.EPERM, "it must belong to the user obied runs as"},
+	{syscall.EMFILE, "raise the limit of open files (LimitNOFILE= in the systemd unit)"},
+	{syscall.ENFILE, "the system has too many open files; raise fs.file-max"},
+	{syscall.ENOMEM, "free up memory"},
+	{syscall.EIO, "the disk reports errors: check it (sudo dmesg)"},
+}
+
+// hostError is a failure the host caused: the text of the library's error
+// with the errno it only names.
+type hostError struct {
+	text  string
+	errno syscall.Errno
+}
+
+func (e hostError) Error() string { return e.text }
+
+func (e hostError) Unwrap() error { return e.errno }
+
+// openError explains why the database in dir did not open. Badger passes
+// most causes on as text only, so they are looked for in the text, too.
 func openError(dir string, err error) error {
+	const intact = "the stored verdicts and overrides are not damaged, leave them in place"
+	var space *SpaceError
+	if errors.As(err, &space) {
+		return fmt.Errorf("open database %s: %w; %s", dir, err, intact)
+	}
+	text := strings.ReplaceAll(err.Error(), dir, "")
+	for _, e := range environmentErrors {
+		if errors.Is(err, e.errno) || strings.Contains(text, e.errno.Error()) {
+			cause := hostError{text: strings.TrimPrefix(err.Error(), ErrCorrupt.Error()+": "), errno: e.errno}
+			if e.errno == syscall.EIO {
+				return fmt.Errorf("open database %s: %w; %s", dir, cause, e.next) // it may be damaged
+			}
+			return fmt.Errorf("open database %s: %w; %s; %s", dir, cause, e.next, intact)
+		}
+	}
 	switch {
 	case strings.Contains(err.Error(), "Cannot acquire directory lock"):
 		return fmt.Errorf("open database %s: it is in use by another process (is another obied running?): %w", dir, err)
-	case errors.Is(err, fs.ErrPermission):
-		return fmt.Errorf("open database %s: %w; it must belong to the user obied runs as", dir, err)
-	case errors.Is(err, syscall.ENOSPC):
-		return fmt.Errorf("open database %s: %w; free up disk space", dir, err)
 	}
 	if !errors.Is(err, ErrCorrupt) {
 		err = fmt.Errorf("%w: %w", ErrCorrupt, err)

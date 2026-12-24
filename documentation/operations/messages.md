@@ -122,6 +122,7 @@ shortened here; the tools print them in full.
 | `unknown-command` | both tools | `unknown command "statu"; did you mean "status"?`, then the commands grouped by task | Next: choose one of them; `help <command>` explains it. Exit status 2. |
 | `invalid-address` | `obiectl allow`, `block`, `unoverride`, `explain`, `show`, `report`, `revoke` | `"10.0.0.300" is not an IP address or range`; for `revoke`, `… is neither an event ID nor an IP address or range`; for a range OBIE does not act on, the reason, e.g. `"10.0.0.0/8" is broader than /16` | Next: give an address such as `203.0.113.7` or `2001:db8::7`, or a range such as `203.0.113.0/24`. For a range that is too broad, Why: OBIE acts on ranges of at most /16 in IPv4 and /32 in IPv6; Next: a narrower range or single addresses. Checked before the node is asked; exit status 2. |
 | `node-not-running` | `obiectl` | `obied is not running: there is no admin socket /run/obie/obie.sock`, or `… nothing answers on the admin socket …` | Why: the node was not started, has stopped, or uses another socket. Next: `sudo systemctl start obied`; if it does not stay up, `sudo journalctl -u obied -n 20` or `sudo obied self-check`; another socket: `obiectl --socket <path>`. |
+| `node-disk-full` | `obiectl` | `the node cannot store the change: the disk is full: …`, or `… is read-only` | Why: the node keeps its blocks and goes on by itself once its disk takes writes again; `obiectl allow` and `block` work on a full disk, reports and withdrawals do not. Next: free up disk space, or make the file system writable; `sudo df -h /var/lib/obie`; then `sudo obiectl status`. |
 | `admin-permission-denied` | `obiectl` | `permission denied: user alice may not use the admin socket /run/obie/obie.sock` | Why: only root and members of the group `obie` (`admin.socket_group`) may control the node. Next: run it with `sudo`, or join the group: `sudo usermod -aG obie alice`, then log in again. |
 | `node-timeout` | `obiectl` | `obied did not answer in time (--timeout)` | Why: the node is busy, still starting, or stuck. Next: the same command again with more time, `sudo obiectl --timeout 30s <command> <arguments>` (twice the `--timeout` given, at least 30s; log lines read from standard input piped in again); `sudo obiectl status` and `sudo journalctl -u obied -n 50`. With `--socket`, the commands keep it. |
 | `node-unreachable` | `obiectl` | `cannot talk to obied: <error>` | Next: `sudo obied self-check` checks the node and its admin socket. |
@@ -165,7 +166,7 @@ These say what happened and what follows; they are no errors.
 | `obiectl console --rotate` | `issued a new console token; the old one no longer works …` | Every browser must sign in again. |
 | `obied --check-config` | `configuration /etc/obie/obie.yaml is valid` | Standard output, exit status 0. |
 | `obied keygen` | `wrote a new node key to /var/lib/obie/node.key`; with `--force` also `a running obied keeps its old key until it is restarted` | Restart the node to use the new key. |
-| `obied teardown-firewall` | `table inet obie removed; nothing is blocked by OBIE anymore`; with `--on-stop`, `keeping table inet obie: enforce.nftables.teardown_on_stop is not set` | The blocks are gone, or were kept on purpose. |
+| `obied teardown-firewall` | `table inet obie removed; nothing is blocked by OBIE anymore`; with `--on-stop`, `keeping table inet obie: enforce.nftables.teardown_on_stop is not set` | The blocks are gone, or were kept on purpose: the setting the node was started with decides. |
 | `obied setup` | `Nothing was written.` | You answered no to the last question. |
 | every command | `writing <what>: <error>` | The output could not be written, e.g. to a full disk; exit status 3. |
 
@@ -192,6 +193,7 @@ done unless it repeats; then report it with the line.
 | `obied failed` | error | The node could not start or stopped with an error (`error`); `next` names the step, and [obied does not start](troubleshooting.md#obied-does-not-start) lists the usual causes. |
 | `subsystem failed to start; stopping started subsystems` | error | One part could not start (`subsystem`, `error`); the node stops and logs `obied failed` with the next step. |
 | `subsystem failed to stop` | error | A part did not stop cleanly at shutdown. Report. |
+| `cannot record enforce.nftables.teardown_on_stop; the configuration file decides when the node stops` | warn | The runtime directory (`/run/obie`) could not be written (`error`). Keep `obie.yaml` valid until the node has stopped, or remove the table yourself: `sudo obied teardown-firewall`. |
 | `configuration reload rejected; the running configuration is kept` | error | A reload found a mistake (`error`); the node runs on unchanged. `sudo obied --check-config` names every problem; fix them and reload again. |
 | `configuration changes that need a restart were not applied` | warn | A reload changed settings that only a restart applies (`keys`): `sudo systemctl restart obied`. |
 | `bootstrap peer unreachable` | warn | A [bootstrap peer](../glossary.md#bootstrap-peer) could not be reached; the node retries (`retry_in`). Check that its node runs, that port 4001 is open both ways and that the peer ID is right ([No peers](troubleshooting.md#no-peers)). |
@@ -232,12 +234,12 @@ done unless it repeats; then report it with the line.
 | `the console cannot show the audit log's history` | warn | The audit log could not be read back (`reason`); the console shows only what happened since the start. |
 | `reopening the audit log failed; writing on to the previous file` | error | After a reload or log rotation the audit log could not be opened (`path`, `error`); check the directory and its permissions. |
 | `closing the previous audit log failed` | warn | The old audit log did not close cleanly after a rotation. Report if it repeats. |
-| `audit log is not open; record lost` | error | An audit record could not be written because the log is not open; fix the cause of the earlier audit log error. |
-| `writing the audit log failed; record lost` | error | The audit log could not be written (`error`), e.g. a full disk; free space. |
+| `audit log is not open; record lost` | error | An audit record could not be written because the log is not open; fix the cause of the earlier audit log error. `obiectl status` counts the lost records. |
+| `writing the audit log failed; record lost` | error | The audit log could not be written (`error`), e.g. a full disk; free space. The node is not ready until a record is written again, and `obiectl status` counts the lost ones; see [The disk is full](troubleshooting.md#the-disk-is-full). |
 | `writing the event trace failed; records are lost` | error | The per-event trace at `mesh.trace_path` could not be written (`path`, `error`), e.g. a full disk; the lines of that write are lost, and the node tries again with the next ones. Logged once until a write succeeds. Free space, or empty `mesh.trace_path` and restart to switch the trace off. |
 | `the event trace falls behind the disk; records are lost` | warn | More than 16 MiB of per-event trace lines wait for the disk (`path`), so new ones are dropped until it catches up. Put `mesh.trace_path` on a faster disk, or trace fewer nodes. |
 | `closing the event trace failed` | warn | The per-event trace did not close cleanly as the mesh stopped (`error`); its last lines may be missing. |
-| `encoding an audit record failed` | error | Report. |
+| `encoding an audit record failed` | error | The record is lost and counted as such. Report. |
 | `reading overrides failed; using the previous ones` | error | The node's database could not be read; it keeps working with what it had. Report if it repeats. |
 | `reading overrides failed; keeping the previous decisions and retrying` | error | As above. |
 | `reading verdicts failed; keeping the previous decision and retrying` | error | As above. |
@@ -251,6 +253,10 @@ done unless it repeats; then report it with the line.
 | `verdict request failed` | error | `obiectl report`, `revoke`, `indicators` or `show` failed inside the node (`action`, `error`); `obiectl` says `node-failed`. The `error` names the cause, such as a mesh that is not started yet; report it otherwise. |
 | `duplicate check failed` | error | A received event could not be checked against the database. Report. |
 | `storing received event failed` | error | A received event could not be stored. Report. |
+| `the event store takes no new verdicts: its disk is full or read-only` | error | The node keeps running and enforcing, but stores no new verdicts (`error`); `next` names the step. See [The disk is full](troubleshooting.md#the-disk-is-full). |
+| `cannot reserve space for overrides; none can be changed while the disk is full` | warn | `db/OVERRIDES` in the state directory could not be created (`error`); free up disk space, the node tries again at the next start. |
+| `storing the overrides changed while the disk was full failed; the node tries again` | error | The overrides are safe in `db/OVERRIDES` and in effect, but could not move to the database yet (`error`). Report if it repeats. |
+| `the database is left as after a crash, because its disk is full or read-only; the next start recovers it` | warn | The node stopped while its disk took no writes. Nothing is lost; free up disk space before the next start. |
 | `expiry sweep failed` | error | Expired verdicts could not be removed this time; the node tries again. Report if it repeats. |
 | `value log GC failed` | warn | The database could not reclaim space this time; it tries again. |
 | `evicting undecodable verdict` | error | A damaged entry in the database was removed. Report. |

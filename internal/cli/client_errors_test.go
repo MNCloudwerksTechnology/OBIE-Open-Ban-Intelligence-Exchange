@@ -17,6 +17,7 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/store"
 )
 
 func TestProblemWrite(t *testing.T) {
@@ -107,6 +108,9 @@ func TestClientProblems(t *testing.T) {
 			id: "node-unavailable", what: "the decision engine is not available", why: "still starting", next: []string{ctl + " status"}},
 		{name: "internal error", program: "obiectl report", socket: stale, err: api(http.StatusInternalServerError, "reporting failed; see the obied log"),
 			id: "node-failed", what: "reporting failed; see the obied log", next: []string{"sudo journalctl -u obied -n 50"}},
+		{name: "full disk", program: "obiectl report", socket: stale, err: api(http.StatusInsufficientStorage, (&store.SpaceError{Dir: "/var/lib/obie/db"}).Error()),
+			id: "node-disk-full", what: "the node cannot store the change: the disk is full", why: "allow and block work on a full disk",
+			next: []string{"free up disk space", "df -h", ctl + " status"}},
 		{name: "other status", program: "obiectl report", socket: stale, err: api(http.StatusTeapot, "tea"),
 			id: "node-error", what: "the node answered 418 I'm a teapot: tea", next: []string{"journalctl"}},
 		{name: "timeout repeats the arguments", program: "obiectl unoverride", socket: stale,

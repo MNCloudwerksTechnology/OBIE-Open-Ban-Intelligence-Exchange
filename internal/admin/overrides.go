@@ -131,6 +131,9 @@ func handleOverrides(mux *http.ServeMux, info Info, log *slog.Logger) {
 			return
 		case err != nil:
 			log.Error("setting an override failed", "indicator", ind.Key(), "error", err)
+			if writeStorageError(w, err) {
+				return
+			}
 			http.Error(w, "setting the override failed; see the obied log", http.StatusInternalServerError)
 			return
 		}
@@ -152,6 +155,9 @@ func handleOverrides(mux *http.ServeMux, info Info, log *slog.Logger) {
 		switch {
 		case err != nil:
 			log.Error("deleting an override failed", "indicator", ind.Key(), "error", err)
+			if writeStorageError(w, err) {
+				return
+			}
 			http.Error(w, "deleting the override failed; see the obied log", http.StatusInternalServerError)
 			return
 		case !deleted:
