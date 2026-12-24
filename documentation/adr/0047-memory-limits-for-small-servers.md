@@ -27,7 +27,12 @@ largest process, usually the database.
 - **Model**, from the [measurements](../operations/performance.md#on-a-server-with-1-or-2-gb):
   with a limit a node needs 210 MiB plus 3.1 KiB per verdict; without one
   it peaks at 240 MiB plus 3.5 KiB per verdict. `internal/memory` holds these
-  figures, and setup and self-check share them.
+  figures, and setup and self-check share them. *Added with
+  [#4203](https://openproject.niew.dev/work_packages/4203):* every connection
+  of `mesh.connections.high` above the default of 128 adds 0.21 MiB, from the
+  [measurements of a hub](../operations/performance.md#capacity-of-a-hub); of
+  `max_inbound`, if only that was raised, since a node never trims the peers it
+  knows. A normal node's proposal does not change.
 - **`obied setup`** reads the memory from `/proc/meminfo`, or the limit of the
   container if that is lower. If the default limits do not fit, it proposes
   `node.memory_limit`, `store.max_indicators` and `enforce.max_entries`:
@@ -36,6 +41,8 @@ largest process, usually the database.
   and writes what it did before.
 - **`obied self-check`** warns if the limits do not fit the server or each
   other, and names values that do. It is part of the configuration check.
+  `obied --check-config` (since #4203) warns only if `node.memory_limit` is too
+  small for the other limits: the file may be meant for another server.
 - **The systemd unit is the backstop**, in case the figures are wrong:
   `OOMScoreAdjust=500` makes `obied`, which starts again and loses nothing,
   the kernel's first choice, and `MemoryMax=80%` keeps the last fifth of the

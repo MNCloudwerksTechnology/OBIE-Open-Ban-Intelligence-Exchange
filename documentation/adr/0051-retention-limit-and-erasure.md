@@ -73,6 +73,16 @@ must obey the limit.
   while the node goes on writing, as long as each step is smaller than the one
   before; only the last one, normally small, makes records and blocks wait
   ([#4196](https://openproject.niew.dev/work_packages/4196)).
+- **A rewritten file takes the node along.** Between logrotate's rename and its
+  signal the node writes on to the moved file. If an erasure or the limit
+  rewrites that file, the node goes on in the new one, in the same place, until
+  the signal comes; before, it wrote to the replaced file and the records were
+  lost. A copy replaces only the file it was made of: if logrotate moved the
+  files on meanwhile, the erasure looks for the address again where they are
+  now ([#4202](https://openproject.niew.dev/work_packages/4202)). That check and
+  the rename are two calls, so a few microseconds remain. Opening the log right
+  away instead would make the new file before logrotate does, which then moves
+  it out of the way under a name that no rotation and no erasure knows.
 
 ### The clean exit
 

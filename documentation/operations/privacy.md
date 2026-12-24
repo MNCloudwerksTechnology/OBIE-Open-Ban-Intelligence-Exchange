@@ -118,6 +118,9 @@ rotated files, also records whose note names it. A range, such as
 - **Records that arrive meanwhile may stay.** The audit log is erased up to
   where it was when the command began, so that it ends during an attack, too. If
   the address is still attacking you, run the command again afterwards.
+- **It needs disk space:** as much as the largest file of the audit log takes,
+  for a copy without the address. If the disk is too full, the command says so
+  and the address stays in the audit log; free up space and run it again.
 - **Ranges stay.** A verdict or a rule on a wider range that contains the
   address is not removed. `sudo obiectl explain 203.0.113.7` shows whether one
   applies.

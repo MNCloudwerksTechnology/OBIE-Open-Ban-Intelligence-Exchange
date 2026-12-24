@@ -408,13 +408,13 @@ const renewBatch = 5000
 
 // groups maps the change to the messages of each of its transactions.
 //
-// An entry in both add and remove with less than enforce.ExpiryTolerance
-// left may be gone when the kernel comes to its removal, which would fail
-// the transaction, and adding it without the removal leaves its timeout on
-// kernels before Linux 6.12. So it is added, removed and added: the first
-// addition does nothing unless the entry is gone. The entries renewed that
-// way overlap no other one of the change, so they need not share its
-// transaction.
+// An entry in remove with less than enforce.ExpiryTolerance left may be gone
+// when the kernel comes to its removal, which would fail the transaction, and
+// renewing it without the removal leaves its timeout on kernels before Linux
+// 6.12. So it is added, removed, and what replaces it added: the first
+// addition does nothing unless the entry is gone. The entries renewed that way
+// overlap no other one of the change, so they need not share its transaction;
+// what replaces an entry with another range does.
 func (b *Backend) groups(add, remove []enforce.Entry) ([][]chunk, error) {
 	now := b.opts.Now()
 	dying := map[netip.Prefix]bool{}
@@ -434,6 +434,12 @@ func (b *Backend) groups(add, remove []enforce.Entry) ([][]chunk, error) {
 		}
 	}
 	remove = slices.DeleteFunc(slices.Clone(remove), func(e enforce.Entry) bool { return renewed[e.Prefix] })
+	var ensure []enforce.Entry // so that their removal finds them
+	for _, e := range remove {
+		if dying[e.Prefix] {
+			ensure = append(ensure, enforce.Entry{Prefix: e.Prefix, Expires: now.Add(enforce.ExpiryTolerance)})
+		}
+	}
 	var groups [][]chunk
 	for batch := range slices.Chunk(renew, renewBatch) {
 		g, err := b.chunks(now, change{entries: batch}, change{entries: batch, del: true}, change{entries: batch})
@@ -442,7 +448,7 @@ func (b *Backend) groups(add, remove []enforce.Entry) ([][]chunk, error) {
 		}
 		groups = append(groups, g)
 	}
-	g, err := b.chunks(now, change{entries: remove, del: true}, change{entries: others})
+	g, err := b.chunks(now, change{entries: ensure}, change{entries: remove, del: true}, change{entries: others})
 	if err == nil && len(g) > 0 {
 		groups = append(groups, g)
 	}

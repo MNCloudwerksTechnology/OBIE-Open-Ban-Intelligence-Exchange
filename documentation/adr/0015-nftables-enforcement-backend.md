@@ -60,12 +60,17 @@ CAP_NET_ADMIN.
   kernel: the first addition does nothing unless the element is gone, and the
   kernel switches to the result at once. These renewals go in transactions of
   5,000 entries ahead of the rest of the change, since each costs an addition
-  more and an emergency stop waits for the transaction in progress. An addition
-  overlapping another entry that stays applied (e.g. a /25 under a /24
-  about to expire) is deferred, and the next pass runs after
-  `ExpiryTolerance` + 1 s instead of a full interval. A block withdrawn in
-  its last 5 s (revoked, or refused by a changed allow-list) thus stays in
-  the kernel until it expires.
+  more and an emergency stop waits for the transaction in progress. *Changed
+  with [#4201](https://openproject.niew.dev/work_packages/4201):* an addition
+  overlapping such an entry, e.g. a /24 around an address, waited until the
+  entry had expired, and the address was free until the next pass, for two to
+  six seconds. Now the entry is replaced in the same way, whatever its range:
+  one transaction adds it, deletes it and adds what takes its place. So no
+  addition is deferred any more. If a narrower block takes the place of a wider
+  one, which the reconciler leaves out in its last second, the rest of the
+  wider one ends up to a second early. A block withdrawn in its last 5 s
+  (revoked, or refused by a changed allow-list) that nothing overlaps still
+  stays in the kernel until it expires.
 - **Apply** deletes, then adds, in one netlink transaction made of
   messages of at most 1000 elements (and 56 KiB, below the 64 KiB
   attribute limit). The kernel acks every message, so the socket's send

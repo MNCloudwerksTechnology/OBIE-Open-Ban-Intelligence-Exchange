@@ -161,6 +161,8 @@ proposes the least it works with: 226 MiB for 5,000 verdicts.
 To change the limits later, set all three in `/etc/obie/obie.yaml` and
 restart `obied`. The self-check warns when they do not fit the server, or
 `node.memory_limit` is too small for the verdicts, and names values that do.
+So does `obied --check-config` for a limit that is too small. Both count the
+connections of a [hub](federation.md#size-a-hub), too.
 A node that was set up without them, or before OBIE proposed them, can be
 limited the same way.
 

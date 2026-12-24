@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net/netip"
 	"os"
@@ -550,5 +552,221 @@ func TestEraseWhileTruncated(t *testing.T) {
 	}
 	if text := readFile(t, path); text != "" {
 		t.Errorf("the emptied file has\n%s", text)
+	}
+}
+
+// indicators counts the records in every file next to path, by indicator.
+func indicators(t *testing.T, path string) map[string]int {
+	t.Helper()
+	counts := map[string]int{}
+	for _, records := range allRecords(t, path) {
+		for _, e := range records {
+			counts[strings.TrimPrefix(e.Obie.Indicator, "ipv4:")]++
+		}
+	}
+	return counts
+}
+
+// TestMovedLogStillWritten: logrotate has moved the log, and the node writes on
+// to the moved file until it is told to reopen the log. Whatever rewrites that
+// file meanwhile, no record is lost.
+func TestMovedLogStillWritten(t *testing.T) {
+	const erased, old, before, after = "203.0.113.7", "203.0.113.6", "198.51.100.1", "198.51.100.2"
+	const limit = 10 * 24 * time.Hour
+	erase := func(t *testing.T, l *Log) {
+		if got, err := l.Erase(netip.MustParsePrefix(erased + "/32")); err != nil || got.Records != 1 {
+			t.Errorf("Erase = %+v, %v; want 1 record", got, err)
+		}
+	}
+	for _, tt := range []struct {
+		name    string
+		text    string
+		create  bool // logrotate made a new file already
+		maxAge  time.Duration
+		rewrite func(*testing.T, *Log)
+		want    map[string]int
+	}{
+		{"erasure", line(t0, erased) + line(t0, before), false, 0, erase, map[string]int{before: 1, after: 2}},
+		{"erasure, new file made", line(t0, erased) + line(t0, before), true, 0, erase, map[string]int{before: 1, after: 2}},
+		{"erasure of every record", line(t0, erased), true, 0, erase, map[string]int{after: 2}},
+		{"retention limit", line(t0.Add(-limit), old) + line(t0, before), true, limit, func(t *testing.T, l *Log) {
+			if err := l.applyMaxAge(context.Background(), t0); err != nil {
+				t.Error(err)
+			}
+		}, map[string]int{before: 1, after: 2}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.jsonl")
+			writeFile(t, path, tt.text, t0)
+			l := New(path, Options{Mode: func() string { return "enforce" }, Now: func() time.Time { return t0 }, MaxAge: tt.maxAge},
+				slog.New(slog.DiscardHandler))
+			f, readErr, err := l.open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.use(f, readErr) // without the checks Start begins
+			t.Cleanup(func() { _ = l.Stop(context.Background()) })
+			if err := os.Rename(path, path+".1"); err != nil {
+				t.Fatal(err)
+			}
+			if tt.create {
+				writeFile(t, path, "", t0)
+			}
+			tt.rewrite(t, l)
+			l.Write(about(after))
+			if err := l.Reopen(); err != nil {
+				t.Fatal(err)
+			}
+			l.Write(about(after))
+			if got := indicators(t, path); !maps.Equal(got, tt.want) || l.lost != 0 {
+				t.Errorf("records = %v and %d lost, want %v", got, l.lost, tt.want)
+			}
+			if got := allRecords(t, path); len(got["audit.jsonl"]) != 1 {
+				t.Errorf("files = %v, want one record in the new log", got)
+			}
+		})
+	}
+}
+
+// TestMovedWhileErased: logrotate moves the log while it is rewritten, and the
+// node is not told before the erasure ended.
+func TestMovedWhileErased(t *testing.T) {
+	const erased, other = "203.0.113.7", "198.51.100.1"
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	writeFile(t, path, line(t0, erased)+line(t0, other), t0)
+	l := startLimited(t, path, 0, &testClock{t: t0})
+	n, err := l.rewriteCurrent(path, func(text []byte) bool {
+		if err := os.Rename(path, path+".1"); err != nil && !os.IsNotExist(err) {
+			t.Error(err)
+		}
+		return !mentions(text, netip.MustParsePrefix(erased+"/32"))
+	})
+	if n != 0 || err != nil {
+		t.Fatalf("rewriteCurrent = %d, %v", n, err)
+	}
+	if got, err := l.Erase(netip.MustParsePrefix(erased + "/32")); err != nil || got.Records != 1 {
+		t.Errorf("Erase = %+v, %v", got, err)
+	}
+	l.Write(about(other))
+	if err := l.Reopen(); err != nil {
+		t.Fatal(err)
+	}
+	if got := indicators(t, path); got[erased] != 0 || got[other] != 2 {
+		t.Errorf("records = %v, want 2 of %s", got, other)
+	}
+}
+
+// TestShiftedWhileErased: logrotate moves every file on by one while an old one
+// is rewritten. The rewritten copy takes the place of no other file, and the
+// address is found where the file went.
+func TestShiftedWhileErased(t *testing.T) {
+	const erased, other = "203.0.113.7", "198.51.100.1"
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	writeFile(t, path, line(t0, other), t0)
+	writeFile(t, path+".1", line(t0, erased)+line(t0, other), t0)
+	l := startLimited(t, path, 0, &testClock{t: t0})
+	shifted := false
+	_, err := l.rewriteMoved(path+".1", func(text []byte) bool {
+		if !shifted {
+			shifted = true
+			for _, move := range [][2]string{{path + ".1", path + ".2"}, {path, path + ".1"}} {
+				if err := os.Rename(move[0], move[1]); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		return !mentions(text, netip.MustParsePrefix(erased+"/32"))
+	})
+	if !errors.Is(err, errMoved) {
+		t.Errorf("rewriteMoved = %v, want errMoved", err)
+	}
+	if got, err := l.Erase(netip.MustParsePrefix(erased + "/32")); err != nil || got.Records != 1 {
+		t.Errorf("Erase = %+v, %v", got, err)
+	}
+	l.Write(about(other))
+	if got := indicators(t, path); got[erased] != 0 || got[other] != 3 {
+		t.Errorf("records = %v, want 3 of %s", got, other)
+	}
+}
+
+// TestSearchAgainAfterAMove: logrotate moves the file with the address on before
+// the erasure comes to it, or between finding the address and rewriting the
+// file. The erasure does not take the address for gone.
+func TestSearchAgainAfterAMove(t *testing.T) {
+	const erased, other = "203.0.113.7", "198.51.100.1"
+	p := netip.MustParsePrefix(erased + "/32")
+	for _, trigger := range []string{other, erased} {
+		t.Run("while reading "+trigger, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.jsonl")
+			writeFile(t, path+".1", line(t0, other), t0)
+			writeFile(t, path+".2", line(t0, erased), t0)
+			l := startLimited(t, path, 0, &testClock{t: t0})
+			moved := false
+			n, _, err := l.eraseMoved(func(text []byte) bool {
+				if !moved && strings.Contains(string(text), trigger) {
+					moved = true
+					if err := os.Rename(path+".2", path+".3"); err != nil {
+						t.Error(err)
+					}
+				}
+				return mentions(text, p)
+			})
+			if n != 0 || !errors.Is(err, errMoved) {
+				t.Errorf("eraseMoved = %d, %v; want errMoved", n, err)
+			}
+			if got, err := l.Erase(p); err != nil || got.Records != 1 {
+				t.Errorf("Erase = %+v, %v", got, err)
+			}
+			if got := indicators(t, path); got[erased] != 0 || got[other] != 1 {
+				t.Errorf("records = %v", got)
+			}
+		})
+	}
+}
+
+// TestReopenWhileErasing: reloads, which open the log again, and rotations
+// happen all the time while addresses are erased; no record is lost.
+func TestReopenWhileErasing(t *testing.T) {
+	const erased, other = "203.0.113.7", "198.51.100.1"
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	l := startLimited(t, path, 0, &testClock{t: t0})
+	l.Write(about(other))
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	loop := func(f func(i int)) {
+		wg.Go(func() {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+					f(i)
+				}
+			}
+		})
+	}
+	written := 1
+	loop(func(int) { l.Write(about(other)); written++; time.Sleep(20 * time.Microsecond) })
+	loop(func(i int) {
+		if i%8 == 0 && i < 80 { // logrotate, which tells the node a little later
+			if err := os.Rename(path, fmt.Sprintf("%s.%d", path, i+1)); err != nil && !os.IsNotExist(err) {
+				t.Error(err)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if err := l.Reopen(); err != nil {
+			t.Error(err)
+		}
+	})
+	for range 40 {
+		l.Write(about(erased))
+		if _, err := l.Erase(netip.MustParsePrefix(erased + "/32")); err != nil && !errors.Is(err, errMoved) {
+			t.Error(err)
+		}
+	}
+	close(stop)
+	wg.Wait()
+	if got := indicators(t, path)[other]; got != written || l.lost != 0 {
+		t.Errorf("%d records, want the %d written; %d counted as lost", got, written, l.lost)
 	}
 }

@@ -34,7 +34,8 @@ removes it on time even if `obied` is not running. Inspect it with
 `nft list table inet obie` or `obiectl enforced`.
 
 A block that is extended stays in force without a gap: the element is replaced
-in one step. Two limits remain. An extension that arrives in the last moment
+in one step. So is the element of an address when a whole range around it is
+blocked. Two limits remain. An extension that arrives in the last moment
 before the end, less than about half a second on a small table, is applied just
 after it. And one that adds 5 seconds or less may only take effect with the next
 extension.

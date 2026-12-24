@@ -271,7 +271,6 @@ func TestFirewallCell(t *testing.T) {
 			"by the allow-list right before apply"},
 		{"capped with a wider one", block(Coverage{Skipped: SkipMaxEntries, Within: pfx("203.0.0.0/16")}), enforcingPass,
 			stateWarning, "Left out", "over enforce.max_entries, with 203.0.0.0/16"},
-		{"deferred", block(Coverage{Deferred: true}), enforcingPass, stateWarning, "Waiting", "until an entry it overlaps expires"},
 		{"decided after the pass", late, enforcingPass, stateWarning, "Not applied yet", "decided after the last pass; the next one applies it"},
 		{"about to expire", dying, enforcingPass, stateWarning, "Not applied yet", "it expires within a second"},
 		{"otherwise", block(Coverage{}), enforcingPass, stateWarning, "Not applied yet", "the next pass applies it"},

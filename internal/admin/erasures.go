@@ -19,6 +19,10 @@ const ErasuresPath = "/v1/erasures"
 // the compressed ones.
 const ErasureTimeout = 10 * time.Minute
 
+// AuditNotErased starts the answer to an erasure that removed the address
+// everywhere but from the audit log, whose disk is full or read-only.
+const AuditNotErased = "the address is still in the audit log: "
+
 // The widest ranges that can be erased at once.
 const (
 	minEraseBits4 = 24

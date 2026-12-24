@@ -193,6 +193,13 @@ func apiProblem(program, socket string, e *admin.APIError) problem {
 		return problem{id: "node-unavailable", what: msg, why: "the node is still starting, or one of its parts failed",
 			next: []string{"see which part is not ready and why: " + ctl + " status; sudo journalctl -u obied -n 50"}}
 	case http.StatusInsufficientStorage:
+		if log, ok := strings.CutPrefix(msg, admin.AuditNotErased); ok {
+			what, next, _ := strings.Cut(log, "; ")
+			return problem{id: "erasure-disk-full", what: admin.AuditNotErased + what,
+				why: "the node writes a copy of a log without the address before it replaces the log; the address was erased " +
+					"everywhere else",
+				next: []string{next, "then erase it again: " + ctl + " erase <address>"}}
+		}
 		what, next, _ := strings.Cut(msg, "; ")
 		return problem{id: "node-disk-full", what: "the node cannot store the change: " + what,
 			why: "the node keeps its blocks and goes on by itself once its disk takes writes again; " +
