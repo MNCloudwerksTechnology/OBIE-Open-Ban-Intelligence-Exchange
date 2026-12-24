@@ -264,6 +264,10 @@ under 1 % of a core and 1 MiB of disk; with 10,000 verdicts and 5,000 blocks,
   none at the end. A flood from a trusted peer can do that on a server of any
   size; a lower limit makes it sooner. Alert on
   `obie_store_evictions_total`.
+- **Reports of peers without trust** cost about the same. On the 1 GB server,
+  96,000 verdicts of two peers with weight 0 in under 5 minutes took the node
+  to 313 MiB at the most (32 %), ended no process and left every WordPress
+  request answered (95 % within 77 ms).
 - **Without the limits**, an earlier build on the 1 GB server peaked at
   374 MiB with 50,000 verdicts, and nothing would have stopped it there.
 
