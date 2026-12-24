@@ -222,7 +222,7 @@ func copyOwnFiles(t *testing.T, conf string) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(conf, file), data, 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(conf, file), data, 0o600); err != nil { // #nosec G703 -- the names of files of this directory.
 				t.Fatal(err)
 			}
 		}
