@@ -105,8 +105,8 @@ func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (
 		entries = append(entries, fileEntries...)
 		files = append(files, load)
 	}
-	self, selfWarnings := selfEntries(cfg.Mesh.Listen, env, log)
-	peers := env.Named.resolvePeers(ctx, cfg.Mesh.Bootstrap, env)
+	self, selfWarnings := selfEntries(cfg.Listens(), env, log)
+	peers := env.Named.resolvePeers(ctx, cfg.Dialed(), env)
 	bootstrap, bootstrapWarnings := bootstrapEntries(peers)
 	learned.Names = peerNames(peers)
 	found := env.Named.load(ctx, cfg.Allowlist, env)

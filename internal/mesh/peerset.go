@@ -25,6 +25,9 @@ type Peering struct {
 	// Membership is closed to admit only the peers listed in Bootstrap or
 	// Trust.Publishers (mesh.membership); empty is open.
 	Membership config.Membership
+	// Excluded are peer IDs that take no part, whatever else lists them: in
+	// the node's own mesh, those of the external peers (ADR 0056).
+	Excluded []string
 }
 
 // peerSet is a parsed Peering. It never changes: SetPeers replaces it.
@@ -32,6 +35,7 @@ type peerSet struct {
 	publishers    map[peer.ID]config.Publisher
 	defaultWeight float64
 	closed        bool
+	excluded      map[peer.ID]bool
 	// bootstrap are the peers to dial without this node, in the order of
 	// the configuration; dialed is the same by peer ID.
 	bootstrap []peer.AddrInfo
@@ -43,7 +47,7 @@ type peerSet struct {
 // newPeerSet parses p for the node with the peer ID self.
 func newPeerSet(p Peering, self string) (*peerSet, error) {
 	s := &peerSet{publishers: make(map[peer.ID]config.Publisher, len(p.Trust.Publishers)), defaultWeight: p.Trust.DefaultWeight,
-		dialed: make(map[peer.ID]peer.AddrInfo, len(p.Bootstrap))}
+		dialed: make(map[peer.ID]peer.AddrInfo, len(p.Bootstrap)), excluded: make(map[peer.ID]bool, len(p.Excluded))}
 	switch p.Membership {
 	case config.MembershipOpen, "":
 	case config.MembershipClosed:
@@ -51,10 +55,20 @@ func newPeerSet(p Peering, self string) (*peerSet, error) {
 	default:
 		return nil, fmt.Errorf("unknown membership %q", p.Membership)
 	}
+	for _, ext := range p.Excluded {
+		id, err := peer.Decode(ext)
+		if err != nil {
+			return nil, fmt.Errorf("external peer %q: %w", ext, err)
+		}
+		s.excluded[id] = true
+	}
 	for _, pub := range p.Trust.Publishers {
 		id, err := peer.Decode(pub.PeerID)
 		if err != nil {
 			return nil, fmt.Errorf("trusted publisher %q: %w", pub.PeerID, err)
+		}
+		if s.excluded[id] {
+			continue
 		}
 		s.publishers[id] = pub
 	}
@@ -65,6 +79,9 @@ func newPeerSet(p Peering, self string) (*peerSet, error) {
 	for _, pi := range bootstrap {
 		if pi.ID.String() == self {
 			s.self = pi.Addrs
+			continue
+		}
+		if s.excluded[pi.ID] {
 			continue
 		}
 		s.bootstrap = append(s.bootstrap, pi)
@@ -106,8 +123,9 @@ func (s *peerSet) lists(id peer.ID) bool {
 }
 
 // admits reports whether peer id may take part in the mesh: everybody in
-// an open mesh, the listed peers in a closed one, whatever their weight.
-func (s *peerSet) admits(id peer.ID) bool { return !s.closed || s.lists(id) }
+// an open mesh, the listed peers in a closed one, whatever their weight;
+// never an excluded one.
+func (s *peerSet) admits(id peer.ID) bool { return !s.excluded[id] && (!s.closed || s.lists(id)) }
 
 // dialer keeps the node connected to one bootstrap peer.
 type dialer struct {
@@ -133,8 +151,13 @@ func (m *Mesh) SetPeers(p Peering) error {
 		return err
 	}
 	if next.closed && len(next.dialed) == 0 && !next.listsOther(m.id.PeerID()) {
-		m.log.Warn("the mesh is closed and no peer is listed: every connection is refused",
-			"next", "list the peers in a roster file (roster.files) or in trust.publishers and reload, or set mesh.membership: open")
+		if m.opts.External {
+			m.log.Warn("no external peer is listed: every connection to external.listen is refused",
+				"next", "list the peers in external.peers and reload, or empty external.listen and restart")
+		} else {
+			m.log.Warn("the mesh is closed and no peer is listed: every connection is refused",
+				"next", "list the peers in a roster file (roster.files) or in trust.publishers and reload, or set mesh.membership: open")
+		}
 	}
 	for _, addr := range next.self {
 		m.log.Info("ignoring bootstrap peer: it is this node", "address", addr.String())
@@ -181,7 +204,7 @@ func (m *Mesh) applyPeers(h host.Host, next *peerSet) {
 			m.startDialer(h, pi)
 		}
 	}
-	if next.closed {
+	if next.closed || len(next.excluded) > 0 {
 		for _, id := range h.Network().Peers() {
 			if !next.admits(id) {
 				m.log.Info("disconnecting a peer that is not listed", "peer_id", id.String())
@@ -189,7 +212,7 @@ func (m *Mesh) applyPeers(h host.Host, next *peerSet) {
 			}
 		}
 	}
-	peersConfigured.Set(float64(len(next.bootstrap)))
+	m.configuredGauge().Set(float64(len(next.bootstrap)))
 }
 
 // protectKnown keeps the connection manager from trimming the peers next

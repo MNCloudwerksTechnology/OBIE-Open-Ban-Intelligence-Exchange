@@ -120,7 +120,7 @@ Parameters are passed in brackets after the action name, for example
 | Parameter         | Default          | Meaning |
 |-------------------|------------------|---------|
 | `protocol`        | from jail name   | Attacked service, e.g. `ssh`, `http`, `smtp`. If empty, it is derived from the jail name: `*ssh*`/`*dropbear*` → `ssh`; `*postfix*`/`*exim*`/`*sendmail*`/`*smtp*` → `smtp`; `*dovecot*`/`*courier*`/`*imap*` → `imap`; `*ftp*` → `ftp`; `*nginx*`/`*apache*`/`*lighttpd*`/`*http*` → `http`; otherwise the jail name in lower case, with every character outside `a-z0-9_-` replaced by `_` and cut to 32 characters. |
-| `reason`          | `bruteforce`     | Behavior class of the attack, `[a-z0-9_]+`, e.g. `password_bruteforce` or `web_scan`. |
+| `reason`          | `bruteforce`     | Behavior class of the attack, `[a-z0-9_]+`, e.g. `password_bruteforce` or `web_scan`; use a name [other programs know](../spec/obie-0.1.md#43-names-of-services-and-reasons) where one fits. |
 | `confidence`      | `0.8` (obiectl)  | Your confidence in the verdict, in `[0, 1]`. [Peers](../glossary.md#peer) weight it with the [trust weight](../glossary.md#trust-weight) they give your node. |
 | `mitre`           | `T1110`          | Comma-separated MITRE ATT&CK technique IDs. `T1110` (Brute Force) fits authentication jails. For other jails, set it to something else, or to empty (`mitre=`) to send none. |
 | `evidence`        | `false`          | `true`: add the hash of the matched log lines to the verdict. Only for jails whose log lines are short: bans with 128 KiB of matched lines or more are then not reported (see above). |

@@ -122,10 +122,10 @@ Table 1 lists every member. Column "V" is for verdicts, "R" for revocations:
 | `indicator.kind`              | req | req | string  | `ipv4`, `ipv6` or `cidr`                                                                                    |
 | `indicator.value`             | req | req | string  | canonical address or network (section 6.2)                                                                  |
 | `indicator.scope`             | req | req | string  | `/` + prefix length, derived from `kind` and `value` (section 6.2)                                          |
-| `protocol`                    | req | —   | string  | attacked service, `^[a-z0-9_-]{1,32}$`, e.g. `ssh`, `http`, `smtp`                                          |
+| `protocol`                    | req | —   | string  | attacked service (section 4.3), `^[a-z0-9_-]{1,32}$`, e.g. `ssh`, `http`, `any`                             |
 | `evidence`                    | req | —   | object  | what the publisher observed                                                                                 |
 | `evidence.events`             | req |     | integer | number of malicious events observed, 1 to 2^53−1                                                            |
-| `evidence.reason`             | req |     | string  | behaviour class, `^[a-z0-9_]{1,64}$`, e.g. `password_bruteforce`                                            |
+| `evidence.reason`             | req |     | string  | behaviour class (section 4.3), `^[a-z0-9_]{1,64}$`, e.g. `password_bruteforce`                              |
 | `evidence.log_hash`           | opt |     | string  | `sha256:` + 64 lower-case hex digits: SHA-256 of the log excerpt the publisher keeps (section 13)            |
 | `evidence.honeypot`           | req |     | boolean | whether the activity hit a honeypot                                                                         |
 | `verdict`                     | req | —   | object  | the publisher's recommendation                                                                              |
@@ -134,7 +134,7 @@ Table 1 lists every member. Column "V" is for verdicts, "R" for revocations:
 | `verdict.ttl_seconds`         | req |     | integer | lifetime of the verdict, 60 to 2592000 (30 days)                                                            |
 | `mitre`                       | opt | —   | array   | 1 or more distinct MITRE ATT&CK technique IDs, each `^T[0-9]{4}(\.[0-9]{3})?$`                             |
 | `revokes`                     | —   | req | string  | `id` of the withdrawn verdict (UUIDv7 as for `id`), different from this event's `id`                        |
-| `reason`                      | —   | req | string  | why the verdict is withdrawn, `^[a-z0-9_]{1,64}$`, e.g. `false_positive`                                    |
+| `reason`                      | —   | req | string  | why the verdict is withdrawn (section 4.3), `^[a-z0-9_]{1,64}$`, e.g. `false_positive`                      |
 | `publisher`                   | req | req | object  | section 8                                                                                                   |
 | `publisher.peer_id`           | req | req | string  | libp2p peer ID of the signing key (section 8)                                                               |
 | `publisher.asn`               | opt | opt | integer | the publisher's autonomous system number, 1 to 4294967295, self-declared                                    |
@@ -156,6 +156,62 @@ bound: old events are handled by expiry (section 5.3).
 Publishers SHOULD create `id` from the event's creation time as UUIDv7
 specifies. Receivers treat an event whose `id` they have seen before as a
 duplicate, so a publisher that reuses an `id` loses the later event.
+
+### 4.3 Names of services and reasons
+
+`protocol`, `evidence.reason` and `reason` hold names that publishers choose
+within the pattern of Table 1. This section lists names with one meaning, so
+that verdicts of different programs can be compared. The list is open.
+
+**[NAM-1]** A receiver MUST NOT drop or change an event because it does not
+know a name in `protocol`, `evidence.reason` or `reason`.
+
+Publishers SHOULD use a listed name where one fits. Receivers SHOULD show an
+unknown name as it is and SHOULD NOT base a decision to block on a name alone.
+Adding a name to the list does not change the protocol version.
+
+Table 2: `protocol`, the attacked service. If the attack was not aimed at one
+service, for example a scan of many ports, or if the publisher cannot tell,
+the value SHOULD be `any`.
+
+| Name | Meaning |
+|------|---------|
+| `any` | no single service, or not known |
+| `ssh` | remote login over SSH |
+| `rdp` | remote desktop |
+| `telnet` | remote login over Telnet |
+| `http` | web servers and web applications, also over TLS |
+| `smtp` | sending and receiving mail |
+| `imap` | reading mail, also over POP3 |
+| `ftp` | file transfer over FTP |
+| `dns` | name servers |
+| `sip` | internet telephony |
+| `vpn` | access to a private network |
+| `database` | databases, whatever the product |
+
+Table 3: `evidence.reason`, what the address did.
+
+| Name | Meaning |
+|------|---------|
+| `password_bruteforce` | tried many passwords or user names |
+| `bruteforce` | the same, where the publisher does not know what was tried |
+| `port_scan` | looked for open ports on one or many hosts; some publishers send `scanning` |
+| `web_scan` | looked for secrets, known holes or hidden pages on web servers |
+| `exploit_attempt` | tried to use a known hole |
+| `ids_alert` | matched a rule of an intrusion detection system |
+| `traffic_anomaly` | sent unusual traffic, such as a flood |
+| `web_attack` | attacked a web application in another way |
+| `spam` | sent unwanted mail or posts |
+| `detection` | nothing more precise is known |
+
+Table 4: `reason`, why a verdict is withdrawn.
+
+| Name | Meaning |
+|------|---------|
+| `false_positive` | the address did no harm |
+| `resolved` | the cause is gone, for example a cleaned server |
+| `operator_unblock` | an operator lifted the block |
+| `operator_allowlist` | an operator decided never to block the address |
 
 `publisher.signature` is the empty string only while a publisher builds an
 event; the reference implementation's decoder accepts such events so that
@@ -626,6 +682,11 @@ implementation SHOULD reproduce the canonical bytes and signatures of all
 valid vectors and reject the negative ones. The seeds are the RFC 8032
 test keys; they are public and for tests only.
 
+[`test-cases/`](test-cases/README.md) contains sequences of messages and what a
+receiver does with them: replacement, withdrawal, expiry, clocks that differ,
+events to drop and unknown names (sections 4.3, 5 and 10). They are data files
+too. An implementation SHOULD pass every case of level `must`.
+
 ## 17. References
 
 - [RFC 2119]: Key words for use in RFCs to Indicate Requirement Levels.
@@ -665,7 +726,8 @@ reference implementation states them (`Event.Supersedes`,
 `Event.Withdraws`, `Event.Expired`); the node's event store applies them.
 For [TRN-1] the test pins the topic constant that the mesh layer uses;
 [ID-3] and [TRN-3] are tested in the node's gossip layer
-(`internal/gossip`).
+(`internal/gossip`). `TestPublishedCases` runs the [test cases](test-cases/README.md)
+against the node, and `TestObied` the [network check](../../test/interop/README.md).
 
 | Requirement | Tests |
 |-------------|-------|
@@ -677,10 +739,11 @@ For [TRN-1] the test pins the topic constant that the mesh layer uses;
 | ENV-2  | `TestValidate`, `TestDecodeInvalid`, `TestTimestampUnmarshal`, `TestSchemaAgreesWithDecode`, `TestSchemaLimits` |
 | ENV-3  | `TestValidate`, `TestSchemaLimits` |
 | ENV-4  | `TestValidate`, `TestReceive` |
-| SEM-1  | `TestSupersedes` |
-| SEM-2  | `TestSupersedes` |
-| SEM-3  | `TestWithdraws` |
-| SEM-4  | `TestExpired`, `TestExpiresAt` |
+| NAM-1  | `TestPublishedCases`, `TestObied` |
+| SEM-1  | `TestSupersedes`, `TestPublishedCases` |
+| SEM-2  | `TestSupersedes`, `TestPublishedCases` |
+| SEM-3  | `TestWithdraws`, `TestPublishedCases` |
+| SEM-4  | `TestExpired`, `TestExpiresAt`, `TestPublishedCases` |
 | IND-1  | `TestIndicatorNormalize`, `TestIndicatorValidate`, `TestDecodeInvalid`, `TestSchemaAgreesWithDecode` |
 | IND-2  | `TestIndicatorValidate`, `TestIndicatorNormalize`, `TestSchemaAgreesWithDecode`, `TestSchemaLimits` |
 | IND-3  | `TestIndicatorValidate`, `TestValidateDoesNotModify`, `TestDecodeInvalid` |
@@ -693,10 +756,10 @@ For [TRN-1] the test pins the topic constant that the mesh layer uses;
 | ID-1   | `TestPeerIDRoundTrip`, `TestPublicKeyFromPeerIDRejects`, `TestVerifyRejects` |
 | ID-2   | `TestVerifyRejects`, `TestSignRejects`, `TestVectorFiles` |
 | ID-3   | `TestReceive`, `TestGossipDropsAuthoredMessages` |
-| TRN-1  | `TestTopic` |
-| TRN-2  | `TestDecodeInvalid`, `TestReceive` |
-| TRN-3  | `TestMessageID` |
-| RCV-1  | `TestReceive`, `TestReceiveVectors` |
+| TRN-1  | `TestTopic`, `TestObied` |
+| TRN-2  | `TestDecodeInvalid`, `TestReceive`, `TestObied` |
+| TRN-3  | `TestMessageID`, `TestObied` |
+| RCV-1  | `TestReceive`, `TestReceiveVectors`, `TestPublishedCases`, `TestObied` |
 | RCV-2  | `TestReceive` |
 | RCV-3  | `TestValidateDoesNotModify`, `TestIndicatorValidate`, `TestDecodeRoundTripIsByteIdentical` |
 | VER-1  | `TestValidate`, `TestDecodeInvalid` |

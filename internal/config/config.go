@@ -73,6 +73,7 @@ type Config struct {
 	Node      Node      `yaml:"node"`
 	Admin     Admin     `yaml:"admin"`
 	Mesh      Mesh      `yaml:"mesh"`
+	External  External  `yaml:"external"`
 	Store     Store     `yaml:"store"`
 	Roster    Roster    `yaml:"roster"`
 	Trust     Trust     `yaml:"trust"`
@@ -125,6 +126,9 @@ type Mesh struct {
 	// once. Peers beyond it learn of an event from the periodic gossip, and
 	// some never do; a hub sets it to the peers it serves (ADR 0055).
 	RelayPeers int `yaml:"relay_peers"`
+	// Publish sends the node's own reports to its peers. Without it they
+	// count on this node only (ADR 0056).
+	Publish bool `yaml:"publish"`
 	// SendLimit paces the node's own events; see gossip.SendLimit.
 	SendLimit TokenBucket `yaml:"send_limit"`
 	// TracePath is the file the node appends a line to for every copy of
@@ -227,6 +231,9 @@ type Publisher struct {
 	// publishers with the same group count once towards decision.quorum, with
 	// the strongest of their scores (ADR 0043). Empty: it counts on its own.
 	Group string `yaml:"group,omitempty"`
+	// Export says that the publisher agreed that its events go to the
+	// external peers (External.Export, ADR 0056).
+	Export bool `yaml:"export,omitempty"`
 }
 
 // Decision configures the weighted-consensus decision.
@@ -329,6 +336,7 @@ func Default() Config {
 			},
 			Bootstrap:  []string{},
 			Membership: MembershipOpen,
+			Publish:    true,
 			SendLimit:  TokenBucket{EventsPerSecond: 8, Burst: 16},
 			RateLimit: RateLimit{
 				Publisher: TokenBucket{EventsPerSecond: 10, Burst: 50},
@@ -338,6 +346,7 @@ func Default() Config {
 			Connections: Connections{Low: DefaultConnectionsLow, High: DefaultConnectionsHigh, PerAddress: DefaultConnectionsPerAddress},
 			RelayPeers:  DefaultRelayPeers,
 		},
+		External:  External{Listen: []string{}, Peers: []ExternalPeer{}, Export: ExportNone},
 		Store:     Store{MaxIndicators: 1_000_000, EndedRetention: Duration(30 * day)},
 		Roster:    Roster{Files: []string{}},
 		Trust:     Trust{Publishers: []Publisher{}, DefaultWeight: 0, LocalWeight: 1.0},

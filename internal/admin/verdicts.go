@@ -117,6 +117,9 @@ type ReportResponse struct {
 	Coalesced bool `json:"coalesced"`
 	// Supersedes is the ID of the verdict the new one refreshes.
 	Supersedes string `json:"supersedes,omitempty"`
+	// Local is set if the verdict counts on this node only, because it does
+	// not publish its reports (mesh.publish).
+	Local bool `json:"local,omitempty"`
 }
 
 // RevocationRequest is the JSON body of POST /v1/revocations: exactly one
@@ -198,7 +201,7 @@ func handleVerdicts(mux router, info Info, log *slog.Logger) {
 		if res.Coalesced {
 			status = http.StatusOK
 		}
-		writeJSONStatus(w, status, ReportResponse{Event: res.Event, Coalesced: res.Coalesced, Supersedes: res.Supersedes}, log)
+		writeJSONStatus(w, status, ReportResponse{Event: res.Event, Coalesced: res.Coalesced, Supersedes: res.Supersedes, Local: res.Local}, log)
 	})
 	mux.HandleFunc("POST "+RevocationsPath, func(w http.ResponseWriter, r *http.Request) {
 		var req RevocationRequest

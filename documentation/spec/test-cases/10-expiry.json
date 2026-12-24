@@ -1,0 +1,31 @@
+{
+  "name": "10-expiry",
+  "description": "A verdict is in effect until issued_at + ttl_seconds, and not in that second.",
+  "level": "must",
+  "requirements": [
+    "SEM-4"
+  ],
+  "steps": [
+    {
+      "note": "ten minutes",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:7CFFnP7za5rgHVoiyc-uB-e_MgNMBSmytdzTMrpFeZKA8X_p-8HAHzj_KHDYHSorrgSQruFDjL8a3GoEu1RmCw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    },
+    {
+      "note": "the last second",
+      "at": "2126-09-27T12:09:59Z",
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    },
+    {
+      "note": "expired",
+      "at": "2126-09-27T12:10:00Z",
+      "in_effect": []
+    }
+  ]
+}

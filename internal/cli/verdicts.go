@@ -295,6 +295,10 @@ func writeReport(w io.Writer, r *admin.ReportResponse) error {
 	default:
 		headline = fmt.Sprintf("Reported %s: verdict %s issued and published.", ev.Key(), ev.ID)
 	}
+	if r.Local {
+		headline = strings.Replace(headline, " issued and published.", " issued.", 1) +
+			" It counts on this node only, because mesh.publish is false."
+	}
 	if _, err := fmt.Fprintf(w, "%s\n\n", headline); err != nil {
 		return err
 	}

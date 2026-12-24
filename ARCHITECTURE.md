@@ -117,6 +117,7 @@ internal/           all non-public code (one package per concern listed above)
   blocking/         emergency stop and trial above node.mode, kept in the state directory (ADR 0040)
   enforce/          mode gate, reconciler and enforcement backends (dryrun)
   eventtrace/       per-event trace (mesh.trace_path): write, read, join into hop counts and paths
+  external/         passes events between the mesh and the external peers, by consent, with a ledger for withdrawals (ADR 0056)
   gossip/           GossipSub topic: validation, dedupe, rate limits, Publish, metrics, tracer, peer scores
   httpserver/       HTTP server as a lifecycle subsystem
   identity/         persistent Ed25519 node key (<state_dir>/node.key); peer ID, signing
@@ -168,6 +169,7 @@ test/
   docker/           a blocked source in front of real Docker containers; `make docker-check` (ADR 0039)
   e2e/              four complete obied nodes in one process: report → quorum block → revoke (ADR 0016)
   sandbox/          the sandbox's configurations, script and walkthrough; `make sandbox-check` runs documentation/sandbox.md (ADR 0029)
+  interop/          network check of any obie/0.1 program, given as command or address; `make interop-check`
   sim/              routing simulation: real mesh and gossip nodes on a mocknet in virtual time, Sybils, scenarios, reports; `make sim-routing` (ADR 0035)
   simtrust/         trust simulation: traces, publisher behavior models, replay through the real engine, metrics and report; `make sim-trust` (ADR 0034)
   tutorial/         the forms of the tutorial and the how-to guides; `make tutorial-check` and `make guides-check` run documentation/getting-started.md and documentation/guides/ on a systemd host (ADR 0030, 0031)
@@ -293,6 +295,17 @@ Only the packages that exist today are listed in detail; the remaining
   peers ignore for good what comes too fast. Outcomes are counted in
   `obie_events_received_total` and reported through the `gossip.Metrics`
   interface (ADR 0009).
+- **External peers.** With `external.listen` the node has a second `mesh.Mesh`
+  (`external`): its own libp2p host and topic, always closed. The two share the
+  store and nothing else; a peer in `external.peers` is excluded from the first
+  whatever else lists it. Only `internal/external` moves events between them,
+  after `gossip` stored them: it asks the policy (`external.export` and the
+  publisher's `export`, `external.import`), records the crossing in the store
+  *before* it sends, and passes a revocation if and only if its verdict was
+  recorded. Never connect the hosts, publish on the external one
+  (`gossip.Options.OnlyPass`) or relay between them in another way. With
+  `mesh.publish: false` the node's verdicts go to `store.PutLocal` and never
+  into the outgoing queue (ADR 0056).
 - **Retention and erasure.** A new store of addresses must obey
   `node.retention` and be covered by `obiectl erase`: `daemon.eraser` withdraws
   the node's own verdicts, then erases `store`, the firewall, `tally` and

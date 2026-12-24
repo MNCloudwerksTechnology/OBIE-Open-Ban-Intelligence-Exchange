@@ -76,6 +76,7 @@ parsed and compared with the built-in default.
 | `mesh.connections.max_inbound` | `0` | restart | Most connections other nodes may open to this one; further ones are refused and counted in `obie_peers_refused_total{reason="connection_limit"}`. `0` derives it from the memory of the server: 64, plus 8 for each GiB (80 at 2 GiB, 128 at 8 GiB), but not less than a `mesh.connections.high` above its default. A container's memory limit is not seen, so set a number there. Otherwise at least `mesh.connections.high`, at most 100000. The limits for streams, open files and memory inside libp2p follow it. |
 | `mesh.connections.per_address` | `8` | restart | Most connections from one IPv4 address or one IPv6 /56 network, and eight times as many from one IPv6 /48; twice as many may be opened at once, and one more every five seconds for each eight. Beyond it connections are refused (`address_limit`, `address_rate`). Raise it if the node sees many peers under one address; see [Size a hub](federation.md#size-a-hub). From 1 to 100000. |
 | `mesh.relay_peers` | `12` | restart | Most peers the node passes every event on to at once. The peers beyond it are only told that there is an event and may ask for it; some are never told. On a node that is the only neighbor of many servers, set it to at least their number; see [Size a hub](federation.md#size-a-hub). Each such peer costs one copy of every event. From 12 to 100000. |
+| `mesh.publish` | `true` | restart | `false`: this node's own reports count and block on this node only, and no peer learns of them. It still receives, relays and acts on the events of others. A withdrawal of a verdict that peers already have is still sent. See [Keep reports to yourself](federation.md#keep-reports-to-yourself). |
 | `mesh.send_limit.events_per_second` | `8` | restart | Events this node sends per second, on average: its reports and withdrawals. More of them wait [on disk](monitoring.md#events-waiting-to-be-sent), withdrawals first. Peers ignore for good what exceeds their `mesh.rate_limit.publisher`, so raise this only after that limit was raised on every peer. The node never sends faster than 80 % of its own `mesh.rate_limit.publisher.events_per_second`. Greater than 0. |
 | `mesh.send_limit.burst` | `16` | restart | Events this node sends at once, at most half its own `mesh.rate_limit.publisher.burst`. At least 1. |
 | `mesh.trace_path` | `""` | restart | Per-event trace for simulations and short diagnostics; empty (the default) switches it off. An absolute file path in an existing directory: the node appends one JSON line for every copy of an event it receives and every event it publishes — its peer ID (`node`), the event ID (`event`), the peer that forwarded it (`from`; the node itself for its own), when (`at`, to the nanosecond) and what became of it (`outcome`: `published`, a validation outcome such as `accepted` or `duplicate`, or a reason GossipSub dropped it such as `queue_full`). Joined across nodes, the files show the hops and path each event took ([ADR 0032](../adr/0032-gossip-instrumentation-and-attribution.md)). About 230 bytes per copy; the node never rotates or reads the file. It names peers, not addresses. |
@@ -84,6 +85,18 @@ Events beyond a rate limit are dropped and not relayed, and counted as
 `obie_events_received_total{outcome="rate_limited"}`. The peer that
 forwarded them is not penalised. An event counts against both limits only
 if both admit it.
+
+## external
+
+A second group of peers next to the mesh, for nodes of other operators. How
+to use it: [Exchange with other operators](federation.md#exchange-with-other-operators).
+
+| Key | Default | Applied on | Meaning |
+|-----|---------|------------|---------|
+| `external.listen` | `[]` | restart | Addresses the node listens on for its external peers, like `mesh.listen` but other ones, e.g. `[/ip4/0.0.0.0/tcp/4002]`. Empty: the node has no external group. Needs `mesh.membership: closed`. The limits below `mesh.rate_limit` and `mesh.connections` hold for this group too, on its own count. |
+| `external.peers` | `[]` | reload | The external peers, each `{peer_id, name, weight, group, addresses}` with the meaning they have in a [roster file](#roster); `peer_id`, `name` and `weight` are required. Only they are admitted to `external.listen`, and only events they signed are taken in. None of them is admitted to the mesh, whatever `trust.publishers` or a roster file says; a name, weight and group given there apply. Naming one in `mesh.bootstrap` is an error. |
+| `external.export` | `none` | reload | Whose events go to the external peers. `none`: nobody's. `opted_in`: those of publishers listed with `export: true` in `trust.publishers` or a roster file. `all`: those of every publisher of the mesh. This node's own reports follow the same rule, so list its own peer ID to export them. The withdrawal of a verdict that went out always follows, whatever is set later. |
+| `external.import` | `false` | reload | `true`: events signed by the external peers are stored, count with their weight, and are passed on to the mesh. `false`: they are ignored, except the withdrawal of a verdict taken in before. |
 
 ## store
 
@@ -120,6 +133,9 @@ peers:
   trusting it.
 - `group` is optional: peers with the same group
   [count once](federation.md#count-customers-not-servers) in a decision.
+- `export: true` says that the publisher agreed that its events go to the
+  external peers, if [`external.export`](#external) is `opted_in`. If
+  `trust.publishers` lists it too, both must say so.
 - `addresses` are where this node dials the peer, like `mesh.bootstrap`, and
   are never blocked. `/p2p/<peer-id>` at the end may be left out. Without
   addresses the node does not dial the peer; the peer connects to this node.
@@ -147,7 +163,7 @@ How to keep a roster while servers come and go:
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `trust.publishers` | `[]` | reload | The publishers whose verdicts count, each `{peer_id, name, weight, group}`: `peer_id` is the publisher's peer ID (unique in the list), `name` a label for you (not empty), `weight` between 0 (ignored) and 1 (fully trusted). These three are required. `group` is optional: publishers with the same group [count once](federation.md#count-customers-not-servers). At most 64 bytes, without blanks at its ends; capitals matter. |
+| `trust.publishers` | `[]` | reload | The publishers whose verdicts count, each `{peer_id, name, weight, group, export}`: `peer_id` is the publisher's peer ID (unique in the list), `name` a label for you (not empty), `weight` between 0 (ignored) and 1 (fully trusted). These three are required. `group` is optional: publishers with the same group [count once](federation.md#count-customers-not-servers). At most 64 bytes, without blanks at its ends; capitals matter. `export` is optional: `true` if the publisher agreed to [`external.export`](#external). |
 | `trust.default_weight` | `0` | reload | Weight of publishers not listed in `trust.publishers`, 0 to 1. Keep 0: any stranger can create keys. |
 | `trust.local_weight` | `1.0` | reload | Weight of this node's own verdicts, 0 to 1. 0 means the node's own reports only count for its peers. |
 

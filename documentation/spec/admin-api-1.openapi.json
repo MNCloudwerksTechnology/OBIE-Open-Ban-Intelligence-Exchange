@@ -846,6 +846,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "external": {
+            "type": "boolean"
+          },
           "gossip_score": {
             "$ref": "#/components/schemas/GossipScoreResponse"
           },
@@ -1071,6 +1074,9 @@
           },
           "event": {
             "$ref": "obie-0.1.schema.json"
+          },
+          "local": {
+            "type": "boolean"
           },
           "supersedes": {
             "type": "string"

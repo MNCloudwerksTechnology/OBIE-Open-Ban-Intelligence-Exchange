@@ -72,10 +72,22 @@ type outcome struct {
 }
 
 // Put stores ev; see Store.
-func (s *DB) Put(ev *obieproto.Event) (bool, error) { return s.store(ev, false) }
+func (s *DB) Put(ev *obieproto.Event) (bool, error) { return s.store(ev, putOnly) }
 
-// store is Put and, if send is set, PutOutgoing.
-func (s *DB) store(ev *obieproto.Event, send bool) (bool, error) {
+// destination is what a stored event is for.
+type destination int
+
+const (
+	// putOnly: nothing else happens with it.
+	putOnly destination = iota
+	// putOutgoing: an event of this node, to be sent to the peers.
+	putOutgoing
+	// putLocal: a verdict of this node that no peer is to learn of.
+	putLocal
+)
+
+// store is Put, PutOutgoing or PutLocal, depending on to.
+func (s *DB) store(ev *obieproto.Event, to destination) (bool, error) {
 	if err := checkEvent(ev); err != nil {
 		return false, err
 	}
@@ -95,7 +107,7 @@ func (s *DB) store(ev *obieproto.Event, send bool) (bool, error) {
 	var syncErr error
 	err := s.update(func(txn *badger.Txn) error {
 		var err error
-		out, err = s.put(txn, ev, now, send)
+		out, err = s.put(txn, ev, now, to)
 		return err
 	})
 	if err == nil {
@@ -161,7 +173,7 @@ func checkEvent(ev *obieproto.Event) error {
 	return nil
 }
 
-func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time, send bool) (outcome, error) {
+func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time, to destination) (outcome, error) {
 	for _, key := range [][]byte{eventKey(ev.ID), seenKey(ev.ID)} {
 		_, err := txn.Get(key)
 		switch {
@@ -176,7 +188,7 @@ func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time, send bool)
 		apply = s.putRevoke
 	}
 	var own *record
-	if send {
+	if to != putOnly {
 		var err error
 		if own, err = getRecord(txn, verdictKey(ev.Key(), ev.Publisher.PeerID)); err != nil && !errors.Is(err, ErrNotFound) {
 			return outcome{}, err
@@ -187,8 +199,11 @@ func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time, send bool)
 		return out, err
 	}
 	if out.result == resultAccepted {
-		if send {
+		switch to {
+		case putOutgoing:
 			err = s.enqueue(txn, ev, own, now, &out)
+		case putLocal:
+			err = s.keepLocal(txn, ev, own, now, &out)
 		}
 		return out, err
 	}

@@ -119,6 +119,10 @@ mesh:
   # needs at least as many as it has servers; each costs it one more copy of
   # every event.
   relay_peers: 12
+  # true: this node sends its own reports to its peers. false: they count and
+  # block on this node only, and nobody learns of them; the node still
+  # receives and relays the events of others.
+  publish: true
   # How fast this node sends its own events. A peer ignores for good what
   # exceeds its rate_limit.publisher, so more wait on disk, withdrawals
   # first; `obiectl status` counts them. Raise it only after the publisher
@@ -132,6 +136,30 @@ mesh:
   # for simulations and short diagnostics; about 230 bytes per copy, never
   # rotated. Empty switches it off.
   trace_path: ""
+
+external:
+  # A second group of peers next to the mesh: nodes of other operators. The
+  # node keeps the two apart, passes nothing between them by default, and so
+  # needs an address of its own for them, such as /ip4/0.0.0.0/tcp/4002.
+  # Empty: no such group. It needs mesh.membership: closed. See "Exchange
+  # with other operators" in documentation/operations/federation.md.
+  listen: []
+  # The only peers admitted there, and never to the mesh. For example:
+  #   - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
+  #     name: partner-1
+  #     weight: 0.5
+  #     group: partner                          # optional, see trust below
+  #     addresses: [/ip4/192.0.2.17/tcp/4002]   # optional: dial it here
+  peers: []
+  # Whose events go to them: none; opted_in: only those of publishers listed
+  # with "export: true" in trust.publishers or a roster file; all: those of
+  # every publisher of the mesh. This node's own count like any other's: list
+  # its peer ID. A withdrawal follows every verdict that went out, whatever
+  # is set here later.
+  export: none
+  # true: the events the external peers signed are stored, count with the
+  # weight above and are passed on to the mesh. false: they are ignored.
+  import: false
 
 store:
   # Most verdicts the event store holds (>= 1): one per publisher and
@@ -164,6 +192,7 @@ roster:
   #       name: node-0017
   #       weight: 0.8
   #       group: customer-a                       # optional, see trust below
+  #       export: true                            # optional, see external above
   #       addresses: [/ip4/192.0.2.17/tcp/4001]   # optional: dial it here
   #   ...
   # For a peer that trust.publishers lists too, the name, weight and group
@@ -178,6 +207,7 @@ trust:
   #     name: seed.example.org
   #     weight: 0.8
   #     group: partner-a    # optional
+  #     export: true        # optional: it agreed to external.export
   # Publishers with the same group count once: together they are one of the
   # publishers decision.quorum asks for, and only the strongest of their
   # verdicts adds to the score. Use it for servers that share one

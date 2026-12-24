@@ -62,6 +62,13 @@ type Store interface {
 	// a waiting one takes its place, and one withdrawn before any peer could
 	// know of it is not sent, nor is its revocation (ADR 0050).
 	PutOutgoing(ev *obieproto.Event) (accepted bool, err error)
+	// PutLocal is Put for a verdict of this node that no peer is to learn of.
+	// PutOutgoing of its revocation sends nothing either (ADR 0056).
+	PutLocal(ev *obieproto.Event) (accepted bool, err error)
+	// PeersHave reports whether the verdict with the given ID is local: one
+	// that PutLocal stored. If so, instead is the ID of the verdict of this
+	// node that it replaced here and peers may still count, "" for none.
+	PeersHave(id string) (instead string, local bool, err error)
 	// NextOutgoing returns the event to be sent next, or ErrNotFound if none
 	// waits: revocations first, then verdicts, each in the order they were
 	// put. It waits on until Sent.

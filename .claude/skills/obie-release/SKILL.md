@@ -106,14 +106,18 @@ A final version needs everything that `CONTRIBUTING.md`, section
 
 1. `documentation/capabilities.md` names **OBIE X.Y.Z** and is current.
    `make release` refuses a final version it does not name.
-2. The measurements in `documentation/operations/performance.md` are
+2. `INTEROP_NAME='<name> <version>' INTEROP_TARGET='<command>' make
+   interop-release` passes. Ask the user for the other implementation. If it is
+   missing or a check fails, stop: do not tag. Never write its name, its command
+   or the output into the repository, a release, an issue or a commit.
+3. The measurements in `documentation/operations/performance.md` are
    current. They come from `make resources
    RESOURCESVERDICTS=10000,100000,1000000` (about 90 minutes) and `make
    fail2ban-versions` (Docker). Do not start them unasked: show the user
    the date in the page and ask.
-3. The install commands in `README.md` and
+4. The install commands in `README.md` and
    `documentation/getting-started.md` download `vX.Y.Z`.
-4. `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD`
+5. `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD`
    under a new, empty `## [Unreleased]`. At the bottom, add
    `[X.Y.Z]: https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/releases/tag/vX.Y.Z`
    and point `[Unreleased]` at
@@ -178,8 +182,10 @@ release is published without a signature or is a draft. Unsigned: go on with
    make sign-prepare VERSION=X.Y.Z
    ```
 
-   It builds the release again and compares it with the draft and the image.
-   If they differ, stop and report the difference; do not work around it.
+   It needs `INTEROP_NAME` and `INTEROP_TARGET` (`CONTRIBUTING.md`,
+   "Releasing", step 4). It builds the release again, compares it with the draft
+   and the image, and repeats the cross-test. If they differ or the test fails,
+   stop and report it; do not work around it.
 2. Hand over to the maintainer: `dist/sign/X.Y.Z` goes to the machine with the
    key, where they run `./sign-release.sh sign . <private key>`, and comes back
    to the same place. Wait for it.

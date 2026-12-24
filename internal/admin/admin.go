@@ -99,6 +99,8 @@ type PeerResponse struct {
 	TrustWeight float64 `json:"trust_weight"`
 	// Bootstrap is set for peers listed in mesh.bootstrap.
 	Bootstrap bool `json:"bootstrap"`
+	// External is set for an external peer (external.peers).
+	External bool `json:"external,omitempty"`
 	// GossipScore is the peer's GossipSub score at the last reading;
 	// omitted while it has none (ADR 0032).
 	GossipScore *GossipScoreResponse `json:"gossip_score,omitempty"`

@@ -148,14 +148,16 @@ func configFacts(rec loadRecord) console.ConfigFacts {
 // cheap, and on request one publisher's verdicts from the store
 // (ADR 0021). Every read works while its subsystem is stopped.
 type consolePeers struct {
-	mesh   *mesh.Mesh
-	engine *decision.Engine
-	store  *store.DB
-	now    func() time.Time
+	mesh *mesh.Mesh
+	// external are the external peers; nil without them.
+	external *externalGroup
+	engine   *decision.Engine
+	store    *store.DB
+	now      func() time.Time
 }
 
 func (p *consolePeers) read() console.PeerSet {
-	known := p.mesh.KnownPeers()
+	known := append(p.mesh.KnownPeers(), p.external.knownPeers()...)
 	counts := p.engine.PublisherCounts()
 	set := console.PeerSet{
 		Peers:         make([]console.Peer, len(known)),

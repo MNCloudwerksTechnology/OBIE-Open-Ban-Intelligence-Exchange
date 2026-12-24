@@ -54,7 +54,11 @@ func writePeersTable(w io.Writer, peers []admin.PeerResponse) error {
 		if d := p.Latency(); d > 0 {
 			latency = d.Round(100 * time.Microsecond).String()
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.PeerID, orDash(p.Name),
+		name := orDash(p.Name)
+		if p.External {
+			name += " (external)"
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.PeerID, name,
 			strconv.FormatFloat(p.TrustWeight, 'g', -1, 64), yesNo(p.Bootstrap),
 			formatTime(p.ConnectedSince), latency, orDash(strings.Join(p.Addresses, ",")))
 	}

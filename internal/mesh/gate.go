@@ -75,7 +75,7 @@ func (g *gate) connection(id peer.ID) refusal {
 // are stored and relayed.
 func (g *gate) admitsPublisher(publisher string) bool {
 	peers := g.peers.Load()
-	if !peers.closed {
+	if !peers.closed && len(peers.excluded) == 0 {
 		return true
 	}
 	id, err := peer.Decode(publisher)

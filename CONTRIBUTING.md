@@ -496,6 +496,23 @@ Before you tag:
    [getting-started tutorial](documentation/getting-started.md), and turn
    `[Unreleased]` in the [changelog](CHANGELOG.md) into the release.
 
+4. Check that OBIE and another implementation of the protocol still understand
+   each other on the network. You need a build of the other one, in a version
+   you can name, and a command that starts it
+   ([how to write one](test/interop/README.md)):
+
+   ```sh
+   INTEROP_NAME='<name> <version>' INTEROP_TARGET='<command>' make interop-release
+   ```
+
+   It checks each program alone, then both in a row, and fails if one check
+   fails or a variable is missing. **Do not tag then.** Name, command and output
+   stay on your machine: if the other program is not public, put nothing about
+   it into the repository, the release or an issue.
+5. If the release sends or accepts another protocol version than the one
+   before, change the text in `packaging/publish-release.sh`. It says in every
+   release which versions are sent and accepted, and for how long.
+
 Then tag the merged commit on `main`
 (`git tag -a v0.1.0 -m "OBIE 0.1.0" && git push origin v0.1.0`); the
 release workflow builds and publishes it (see
@@ -520,8 +537,9 @@ maintainer signs it, outside CI:
    make sign-prepare VERSION=0.1.0
    ```
 
-   It builds the release again, compares it with the draft and with the image,
-   and writes the few files to sign into `dist/sign/0.1.0`. If it finds a
+   It needs `INTEROP_NAME` and `INTEROP_TARGET` as above. It builds the release
+   again, compares it with the draft and with the image, repeats the cross-test
+   with the program that was built, and writes the few files to sign into `dist/sign/0.1.0`. If it finds a
    difference, do not sign; find out where it comes from.
 2. Carry that directory to the machine that holds the private key. It needs
    openssl, and no network:

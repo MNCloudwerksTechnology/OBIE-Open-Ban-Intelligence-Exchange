@@ -71,8 +71,15 @@ func TestSignedRelease(t *testing.T) {
 	// The maintainer's part. Nothing is published before the signatures.
 	signDir := filepath.Join(t.TempDir(), "to-sign")
 	s.fails("holds nothing to attach", "packaging/sign-release.sh", "attach", s.version, signDir)
+	t.Setenv("INTEROP_NAME", "")
+	s.fails("needs the cross-test", "packaging/sign-release.sh", "prepare", s.version, signDir)
+	t.Setenv("INTEROP_NAME", "obied "+s.version) // in place of another implementation
+	t.Setenv("INTEROP_TARGET", "exit 1")
 	s.refusesForeignImages(digest, signDir)
 	s.refusesUnlistedFile(signDir)
+	s.fails("the cross-test failed", "packaging/sign-release.sh", "prepare", s.version, signDir)
+	s.fails("is not what \"prepare\" writes", "packaging/sign-release.sh", "sign", signDir, private)
+	t.Setenv("INTEROP_TARGET", "test/interop/obied.sh")
 	s.must("packaging/sign-release.sh", "prepare", s.version, signDir)
 	s.fails("not signed yet", "packaging/sign-release.sh", "attach", s.version, signDir)
 	if r := s.forge.current(); r["draft"] != true {

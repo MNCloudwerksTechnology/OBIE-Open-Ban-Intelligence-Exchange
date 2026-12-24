@@ -37,6 +37,8 @@ type RosterPeer struct {
 	Weight float64 `yaml:"weight,required"`
 	// Group is Publisher.Group.
 	Group string `yaml:"group,omitempty"`
+	// Export is Publisher.Export.
+	Export bool `yaml:"export,omitempty"`
 	// Addresses are where the node dials the peer, as transport multiaddrs
 	// with or without the peer's own /p2p/<peer-id>; without any, the peer
 	// connects to this node.
@@ -91,24 +93,27 @@ func (e *RosterError) Unwrap() error { return e.Err }
 // a peer that trust.publishers lists are those given there, and so is its
 // group if it gives one, else the roster's still applies: servers of one
 // group must not count apart because one of them got its own weight. A
-// roster never removes an address of mesh.bootstrap. The result shares nothing
-// that a later reload changes; it is f.Config itself without roster
-// entries.
+// roster never removes an address of mesh.bootstrap. A publisher that both
+// list is exported only if both say so. The external peers are added to
+// trust.publishers in the same way, with the addresses to dial them left in
+// External (ADR 0056). The result shares nothing that a later reload
+// changes; it is f.Config itself without roster entries and external peers.
 func (f *File) Effective() *Config {
 	n := 0
 	for _, r := range f.rosters {
 		n += len(r.peers)
 	}
-	if n == 0 {
+	if n == 0 && len(f.Config.External.Peers) == 0 {
 		return f.Config
 	}
 	cfg := *f.Config
-	cfg.Trust.Publishers = slices.Grow(slices.Clone(cfg.Trust.Publishers), n)
+	cfg.Trust.Publishers = slices.Grow(slices.Clone(cfg.Trust.Publishers), n+len(cfg.External.Peers))
 	cfg.Mesh.Bootstrap = slices.Clone(cfg.Mesh.Bootstrap)
 	index := make(map[string]int, len(cfg.Trust.Publishers)) // of the file's own entries
 	for i, p := range f.Config.Trust.Publishers {
 		index[canonicalOr(p.PeerID)] = i
 	}
+	inRoster := map[string]bool{}
 	dialed := make(map[string]bool, len(cfg.Mesh.Bootstrap))
 	for _, addr := range cfg.Mesh.Bootstrap {
 		dialed[addr] = true
@@ -116,9 +121,13 @@ func (f *File) Effective() *Config {
 	for _, r := range f.rosters {
 		for _, p := range r.peers {
 			if i, listed := index[p.PeerID]; !listed {
-				cfg.Trust.Publishers = append(cfg.Trust.Publishers, Publisher{PeerID: p.PeerID, Name: p.Name, Weight: p.Weight, Group: p.Group})
-			} else if cfg.Trust.Publishers[i].Group == "" {
-				cfg.Trust.Publishers[i].Group = p.Group
+				cfg.Trust.Publishers = append(cfg.Trust.Publishers, Publisher{PeerID: p.PeerID, Name: p.Name, Weight: p.Weight, Group: p.Group, Export: p.Export})
+				inRoster[p.PeerID] = true
+			} else {
+				if cfg.Trust.Publishers[i].Group == "" {
+					cfg.Trust.Publishers[i].Group = p.Group
+				}
+				cfg.Trust.Publishers[i].Export = cfg.Trust.Publishers[i].Export && p.Export
 			}
 			for _, addr := range p.Addresses {
 				if !dialed[addr] {
@@ -128,16 +137,24 @@ func (f *File) Effective() *Config {
 			}
 		}
 	}
+	for _, p := range cfg.External.Peers {
+		id := canonicalOr(p.PeerID)
+		if i, listed := index[id]; listed {
+			cfg.Trust.Publishers[i].PeerID = id
+		} else if !inRoster[id] {
+			cfg.Trust.Publishers = append(cfg.Trust.Publishers, Publisher{PeerID: id, Name: p.Name, Weight: p.Weight, Group: p.Group})
+		}
+	}
 	return &cfg
 }
 
-// Overruled counts the roster entries whose name, weight or group the
-// configuration file overrules in trust.publishers.
+// Overruled counts the roster entries whose name, weight, group or export the
+// configuration file changes in trust.publishers.
 func (f *File) Overruled() int {
 	own, n := f.ownPublishers(), 0
 	for _, r := range f.rosters {
 		for _, p := range r.peers {
-			if o, ok := own[p.PeerID]; ok && (o.Name != p.Name || o.Weight != p.Weight || (o.Group != "" && o.Group != p.Group)) {
+			if o, ok := own[p.PeerID]; ok && (o.Name != p.Name || o.Weight != p.Weight || (o.Group != "" && o.Group != p.Group) || o.Export != p.Export) {
 				n++
 			}
 		}

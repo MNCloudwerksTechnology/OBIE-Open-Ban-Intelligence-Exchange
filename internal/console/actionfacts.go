@@ -112,6 +112,9 @@ type ActionReview struct {
 	Now, After ActionDecision
 	// Planned is the verdict a report would issue; nil for other actions.
 	Planned *PlannedVerdict
+	// Local is set if no peer would learn of the report or revocation
+	// (mesh.publish).
+	Local bool
 	// Peers counts the peers a report or revocation would be sent to now.
 	Peers int
 	// Backlog counts this node's events that wait to be sent before it,
@@ -141,6 +144,8 @@ type ActionOutcome struct {
 	// Unsent is set for a revoked verdict that no peer got: it still waited
 	// to be sent.
 	Unsent bool
+	// Local is set if no peer learns of the events issued (mesh.publish).
+	Local bool
 	// Held is set if the events issued wait to be sent: for a peer, with
 	// Peers 0, or for their turn. Peers counts the peers on the topic;
 	// Backlog the events that wait and go out no later, these included,

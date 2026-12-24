@@ -30,6 +30,8 @@ type reportChecker interface {
 type meshReach interface {
 	TopicPeers() int
 	Held(id string) bool
+	// Publishes reports whether the node sends its reports at all.
+	Publishes() bool
 	Backlog(withdrawals bool) (events int, wait time.Duration)
 	// Ready fails while the mesh does not run.
 	Ready() error
@@ -168,6 +170,9 @@ func (a *consoleActions) Review(req console.ActionRequest) (console.ActionReview
 	if own != nil {
 		r.Verdict = ownVerdictOf(own)
 	}
+	if r.Local, err = a.staysHere(req.Kind, own); err != nil {
+		return console.ActionReview{}, err
+	}
 	switch req.Kind {
 	case console.ActionUnoverride:
 		if r.Override == nil {
@@ -272,7 +277,7 @@ func (a *consoleActions) Do(ctx context.Context, req console.ActionRequest, acto
 		if err != nil {
 			return console.ActionOutcome{}, actionError(err)
 		}
-		out.EventIDs, out.Coalesced = []string{res.Event.ID}, res.Coalesced
+		out.EventIDs, out.Coalesced, out.Local = []string{res.Event.ID}, res.Coalesced, res.Local
 		held = !res.Coalesced && a.mesh.Held(res.Event.ID)
 	case console.ActionRevoke:
 		own, err := a.ownVerdict(act.ind.Key(), a.now())
@@ -280,6 +285,9 @@ func (a *consoleActions) Do(ctx context.Context, req console.ActionRequest, acto
 			return console.ActionOutcome{}, err
 		}
 		unsent := own != nil && a.mesh.Held(own.ID)
+		if out.Local, err = a.staysHere(req.Kind, own); err != nil {
+			return console.ActionOutcome{}, err
+		}
 		events, err := a.verdicts.Revoke(ctx, act.revocation)
 		if err != nil {
 			return console.ActionOutcome{}, actionError(err)
@@ -323,6 +331,20 @@ func (a *consoleActions) ownVerdict(key string, now time.Time) (*obieproto.Event
 		}
 	}
 	return nil, nil
+}
+
+// staysHere reports whether no peer learns of the action kind: a report of a
+// node that publishes none, or the withdrawal of own, this node's verdict,
+// if peers have neither it nor one it replaced.
+func (a *consoleActions) staysHere(kind string, own *obieproto.Event) (bool, error) {
+	switch {
+	case kind == console.ActionReport:
+		return !a.mesh.Publishes(), nil
+	case kind != console.ActionRevoke || own == nil:
+		return false, nil
+	}
+	instead, local, err := a.store.PeersHave(own.ID)
+	return local && instead == "", err
 }
 
 // ownVerdictOf converts this node's verdict for the console.

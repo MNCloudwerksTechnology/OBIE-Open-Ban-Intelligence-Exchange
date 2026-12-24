@@ -4,8 +4,10 @@
 #
 #   sign-release.sh prepare <version> [<dir>]   online, in a clean checkout of
 #       the tag. Builds the release again and compares it with the draft and
-#       with the image, and writes what is to be signed into <dir> (default
-#       dist/sign/<version>), with a copy of this script.
+#       with the image, checks on the network that it understands another
+#       implementation (interop-release.sh, with its INTEROP_* variables), and
+#       writes what is to be signed into <dir> (default dist/sign/<version>),
+#       with a copy of this script.
 #   sign-release.sh sign <dir> <private key>    on the machine that holds the
 #       key; needs no network, only openssl. Writes a .sig next to each file.
 #   sign-release.sh attach <version> [<dir>]    online. Checks the signatures
@@ -170,6 +172,7 @@ prepare() {
 	[ "$is_draft" = true ] || die "the release of $TAG is already published"
 	[ "$(git -C "$root" rev-parse HEAD)" = "$(git -C "$root" rev-parse "$TAG^{commit}")" ] || die "check out $TAG first"
 	[ -z "$(git -C "$root" status --porcelain)" ] || die "the checkout has local changes"
+	INTEROP_CHECK=true "$here/interop-release.sh" || die "a release needs the cross-test with another implementation"
 
 	mkdir "$work/draft"
 	for name in $(printf '%s\n' "$release" | jq -r '.assets[].name'); do
@@ -197,6 +200,11 @@ prepare() {
 		die "the text of the release does not name the image $image@$digest"
 	check_image amd64
 	check_image arm64
+
+	# Last, but before "sign" finds SHA256SUMS in <dir>.
+	mkdir "$work/release"
+	tar -xzf "$root/dist/release/obie-$version-linux-$(go env GOHOSTARCH).tar.gz" -C "$work/release"
+	"$here/interop-release.sh" "$(find "$work/release" -name obied -type f -perm -u+x)" || die "the cross-test failed; do not sign $TAG"
 
 	cp "$work/draft/SHA256SUMS" "$work/release-key.pub" "$here/sign-release.sh" "$dir/"
 	echo "sign-release: the draft and the image $image@$digest are what $TAG builds."

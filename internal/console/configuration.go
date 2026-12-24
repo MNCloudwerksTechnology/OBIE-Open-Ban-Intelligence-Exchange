@@ -82,6 +82,7 @@ var sectionTexts = map[string]string{
 	"node":      "The node itself: where it keeps its state and whether it blocks.",
 	"admin":     "The local admin API that obiectl and this console use.",
 	"mesh":      "How the node joins the mesh of other nodes, and how many events it accepts from them.",
+	"external":  "Nodes of other operators, kept apart from the mesh, and what is passed between the two.",
 	"store":     "The local store of verdicts.",
 	"roster":    "Peers listed in files of their own, which a program can write.",
 	"trust":     "Whose verdicts count in decisions, and how much.",

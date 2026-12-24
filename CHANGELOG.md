@@ -8,6 +8,28 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Added
 
+- **Exchange with other operators, by consent.** A hub can keep the nodes of
+  other operators in a group of their own (`external.listen`,
+  `external.peers`). Between it and your fleet nothing passes until you allow
+  it: `external.export: opted_in` sends the verdicts of the publishers marked
+  `export: true`, `external.import` takes theirs in. A withdrawal follows every
+  verdict that went out, also after the consent ended
+  ([guide](documentation/operations/federation.md#exchange-with-other-operators),
+  [ADR 0056](documentation/adr/0056-external-peers-and-consent.md)).
+- **Test cases and a network check for other implementations.** Data files say
+  what a receiver does with replaced, withdrawn, expired and broken events
+  ([test cases](documentation/spec/test-cases/README.md)), and `make
+  interop-check` checks topic, message ID and relaying of any program over the
+  network ([how to use it](test/interop/README.md)). The release procedure
+  includes a cross-test with another implementation, without which a release is
+  not signed. Release notes say which protocol versions are sent and accepted.
+- **Names of services and reasons.** The
+  [specification](documentation/spec/obie-0.1.md#43-names-of-services-and-reasons)
+  lists them with their meaning, and `any` for no single service. Unknown names
+  are accepted as before.
+- **Keep reports to yourself.** With `mesh.publish: false` a node's own reports
+  block on it alone, and no peer learns of them
+  ([guide](documentation/operations/federation.md#keep-reports-to-yourself)).
 - **A warning when a hub has too little memory.** `obied --check-config` and
   `obied self-check` say if `node.memory_limit` is too small for the configured
   connections and verdicts, and name values that fit

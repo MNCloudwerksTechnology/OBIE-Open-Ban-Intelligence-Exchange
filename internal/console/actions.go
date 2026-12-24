@@ -579,10 +579,10 @@ func (p *actionPage) confirm(review *ActionReview, req ActionRequest, now time.T
 		p.Consequences, p.Details, p.Confirm = w.unoverride(), w.removedDetails(), "Remove the override on "+p.Address
 	case ActionReport:
 		p.Consequences, p.Details, p.Confirm = w.report(), w.reportDetails(), "Report "+p.Address
-		p.Held = review.Peers == 0 && review.Planned != nil && !review.Planned.Coalesced
+		p.Held = !review.Local && review.Peers == 0 && review.Planned != nil && !review.Planned.Coalesced
 	case ActionRevoke:
 		p.Consequences, p.Details, p.Confirm = w.revoke(), w.revokeDetails(), "Revoke my verdict on "+p.Address
-		p.Held = review.Peers == 0
+		p.Held = !review.Local && review.Peers == 0
 	}
 	values := p.Form.values(p.Kind)
 	for _, name := range actionFields {

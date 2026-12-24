@@ -66,9 +66,15 @@ var settings = []Setting{
 	{"mesh.connections.max_inbound", "Most connections other nodes may open to this one; 0 derives it from the server's memory.", OnRestart, false},
 	{"mesh.connections.per_address", "Most connections from one IPv4 address or one IPv6 /56 network.", OnRestart, false},
 	{"mesh.relay_peers", "Most peers every event is passed on to at once; a hub needs as many as it has servers.", OnRestart, false},
+	{"mesh.publish", "Sends this node's own reports to its peers; false keeps them on this node, where they still block.", OnRestart, false},
 	{"mesh.send_limit.events_per_second", "Events of this node sent per second, on average; more wait, withdrawals first.", OnRestart, false},
 	{"mesh.send_limit.burst", "Events of this node sent at once.", OnRestart, false},
 	{"mesh.trace_path", "File that gets a JSON line per copy of an event received or published, for simulations; empty is off.", OnRestart, false},
+
+	{"external.listen", "Addresses the node listens on for its external peers; empty is no external group.", OnRestart, false},
+	{"external.peers", "Nodes of others, kept apart from the mesh, that exchange with it only what external.export and external.import allow.", OnReload, false},
+	{"external.export", "Whose events go to the external peers: none, opted_in for publishers listed with export: true, or all.", OnReload, false},
+	{"external.import", "Takes in the events of the external peers and passes them on to the mesh.", OnReload, false},
 
 	{"store.max_indicators", "Most verdicts the store holds; beyond it one that matters less makes room, but no block in place ends.", OnRestart, false},
 	{"store.ended_retention", "How long revoked and expired verdicts are kept after their expiry, so that blocks can be traced back to them.", OnRestart, false},
@@ -257,6 +263,12 @@ func spell(v reflect.Value) string {
 		return strconv.FormatInt(v.Int(), 10)
 	case reflect.Float64:
 		return strconv.FormatFloat(v.Float(), 'g', -1, 64)
+	case reflect.Slice:
+		items := make([]string, v.Len())
+		for i := range items {
+			items[i] = spell(v.Index(i))
+		}
+		return "[" + strings.Join(items, ", ") + "]"
 	case reflect.Struct:
 		var fields []string
 		for i := range v.NumField() {

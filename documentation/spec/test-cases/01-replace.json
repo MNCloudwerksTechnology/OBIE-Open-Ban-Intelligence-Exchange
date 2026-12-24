@@ -1,0 +1,35 @@
+{
+  "name": "01-replace",
+  "description": "A later verdict of the same publisher on the same address replaces the earlier one.",
+  "level": "must",
+  "requirements": [
+    "SEM-1"
+  ],
+  "steps": [
+    {
+      "note": "the first verdict",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:Sw6JybXA5hTAsFVuYqKwcnkEAsyioUbR55LoCE6oRIc3vqexXmm2XnTbEm3Oe0R-M7mUl3NHqy6du9_4XvIMAw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    },
+    {
+      "note": "the later one replaces it",
+      "at": "2126-09-27T12:01:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:01:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:7bxt5z8BokETzrpOErG-Od5k4mn--4RQi4YS01uDLLtmn4YytvCzR9gYJJep8Q5PwdDjvidnPttKPRs_EdSKDw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"watch\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000002"
+      ]
+    },
+    {
+      "note": "the first would have expired, the second has not",
+      "at": "2126-09-27T13:00:01Z",
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000002"
+      ]
+    }
+  ]
+}

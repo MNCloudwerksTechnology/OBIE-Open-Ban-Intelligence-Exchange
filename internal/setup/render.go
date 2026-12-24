@@ -93,6 +93,7 @@ func Render(a Answers, path string) ([]byte, error) {
 		}
 	}
 	w("%s", a.keptLines("mesh.", "  "))
+	w("%s", a.keptSection("external"))
 	w("%s", a.keptSection("roster"))
 
 	w("\ntrust:\n")
@@ -109,6 +110,9 @@ func Render(a Answers, path string) ([]byte, error) {
 			w("      weight: %s\n", strconv.FormatFloat(p.Weight, 'f', -1, 64))
 			if p.Group != "" {
 				w("      group: %s\n", quote(p.Group))
+			}
+			if p.Export {
+				w("      export: true\n")
 			}
 		}
 	}

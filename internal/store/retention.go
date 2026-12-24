@@ -105,7 +105,7 @@ func (s *DB) applyMaxAge(db *badger.DB) error {
 	if err != nil {
 		return err
 	}
-	for _, prefix := range [][]byte{prefixVerdict, prefixEvent, prefixRevoke, prefixEnded, prefixOverride, prefixSeen, prefixQueue} {
+	for _, prefix := range [][]byte{prefixVerdict, prefixEvent, prefixRevoke, prefixEnded, prefixOverride, prefixSeen, prefixQueue, prefixLocal, prefixCrossing} {
 		err := eachBatch(db, prefix, func(txn *badger.Txn, key []byte, item *badger.Item) error {
 			err := s.realign(txn, prefix, key, item, now)
 			if errors.Is(err, errCorrupt) {
@@ -142,7 +142,7 @@ func (s *DB) realign(txn *badger.Txn, prefix, key []byte, item *badger.Item, now
 	if err != nil {
 		return err
 	}
-	if hasPrefix(prefix, prefixSeen) || hasPrefix(prefix, prefixQueue) { // they hold only the ID of an event
+	if hasPrefix(prefix, prefixSeen) || hasPrefix(prefix, prefixQueue) || hasPrefix(prefix, prefixLocal) { // they hold only the ID of an event
 		return set(s.capped(had, now), value)
 	}
 	decode := func(v any) error {
@@ -162,6 +162,24 @@ func (s *DB) realign(txn *badger.Txn, prefix, key []byte, item *badger.Item, now
 			return err
 		}
 		return txn.Set(expiryKey(s.expiry(rec.Event), key), nil)
+	case hasPrefix(prefix, prefixCrossing):
+		var c Crossing
+		if err := decode(&c); err != nil {
+			return err
+		}
+		if c.Event == nil { // it names no address; see SaveCrossing
+			return set(had, value)
+		}
+		if ends := s.expiry(c.Event); now.Before(ends) || !c.Tried {
+			return set(ends, value)
+		}
+		// The peers may have it: only the event goes.
+		ends := c.Event.ExpiresAt()
+		c.Event = nil
+		if value, err = json.Marshal(c); err != nil {
+			return err
+		}
+		return set(ends, value)
 	case hasPrefix(prefix, prefixEvent):
 		var ev obieproto.Event
 		if err := decode(&ev); err != nil {

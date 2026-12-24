@@ -183,7 +183,7 @@ func (r *run) checkPeers() Check {
 	var bootstrap []string
 	var self []finding
 	selfID := r.selfPeerID()
-	for _, addr := range r.cfg.Mesh.Bootstrap {
+	for _, addr := range r.cfg.Dialed() {
 		if selfID != "" && peerIDOf(addr) == selfID {
 			self = append(self, ok(fmt.Sprintf("mesh.bootstrap names this node itself at %s, which the node skips", addr)))
 			continue
@@ -277,6 +277,14 @@ func (r *run) publishersOnly(publishers []config.Publisher, connected map[string
 	return ok(fmt.Sprintf("%d of %s connected", n, plural(len(publishers), "trusted peer")))
 }
 
+// dialedKeys names where the configuration lists the peers the node dials.
+func (r *run) dialedKeys() string {
+	if len(r.cfg.External.Dialed()) > 0 {
+		return "mesh.bootstrap and external.peers"
+	}
+	return "mesh.bootstrap"
+}
+
 // probePeers tests every bootstrap peer's address at once.
 func (r *run) probePeers(bootstrap []string, publishers []config.Publisher) []peerProbe {
 	names := make(map[string]string, len(publishers))
@@ -340,13 +348,13 @@ func (r *run) peersSummary(probes []peerProbe, connected map[string]bool) findin
 	if !r.running() {
 		for _, p := range probes {
 			if p.err != nil {
-				return warn(fmt.Sprintf("not every peer in mesh.bootstrap answers (%d configured)", len(probes)), nextReach)
+				return warn(fmt.Sprintf("not every peer in %s answers (%d configured)", r.dialedKeys(), len(probes)), nextReach)
 			}
 		}
 		if r.denied() {
-			return ok(fmt.Sprintf("every peer in mesh.bootstrap answers (%d configured)", len(probes)))
+			return ok(fmt.Sprintf("every peer in %s answers (%d configured)", r.dialedKeys(), len(probes)))
 		}
-		return ok(fmt.Sprintf("%s in mesh.bootstrap; whether they connect shows once the node runs", plural(len(probes), "peer")))
+		return ok(fmt.Sprintf("%s in %s; whether they connect shows once the node runs", plural(len(probes), "peer"), r.dialedKeys()))
 	}
 	n := 0
 	for _, p := range probes {
@@ -354,7 +362,7 @@ func (r *run) peersSummary(probes []peerProbe, connected map[string]bool) findin
 			n++
 		}
 	}
-	text := fmt.Sprintf("%d of %s in mesh.bootstrap connected; %d connected in all", n, plural(len(probes), "peer"), len(connected))
+	text := fmt.Sprintf("%d of %s in %s connected; %d connected in all", n, plural(len(probes), "peer"), r.dialedKeys(), len(connected))
 	if n == len(probes) {
 		return ok(text)
 	}

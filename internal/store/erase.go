@@ -25,8 +25,8 @@ type Erased struct {
 	Revocations int
 	// Overrides counts the operator overrides, in effect or expired.
 	Overrides int
-	// Waiting counts this node's events that still have to reach the peers,
-	// such as the withdrawal of its verdict: each is erased once it was sent.
+	// Waiting counts the events that still have to reach peers, such as the
+	// withdrawal of this node's verdict: each is erased once it was sent.
 	Waiting int
 }
 
@@ -147,6 +147,16 @@ func (s *DB) findErasable(match func(string) bool) ([][]byte, error) {
 		if err := walk(prefixRevoke, true, func(_, value []byte) string { return string(value) }); err != nil {
 			return err
 		}
+		err := walk(prefixCrossing, true, func(_, value []byte) string {
+			var c Crossing
+			if json.Unmarshal(value, &c) != nil || c.Event == nil {
+				return "" // it names no address
+			}
+			return c.Event.Key()
+		})
+		if err != nil {
+			return err
+		}
 		return walk(prefixEvent, true, func(_, value []byte) string {
 			var ev struct {
 				Indicator obieproto.Indicator `json:"indicator"`
@@ -220,6 +230,18 @@ func (s *DB) eraseEntry(txn *badger.Txn, key []byte, now time.Time, out *Erased,
 		if err := txn.Delete(pendingRevocationKey(string(id), string(publisher))); err != nil {
 			return err
 		}
+	case hasPrefix(key, prefixCrossing):
+		var c Crossing
+		if err := getJSON(txn, key, &c); err != nil {
+			return ignoreNotFound(err)
+		}
+		// A verdict that may be with the other peers already has to be
+		// withdrawn there, and so has what withdraws it.
+		if c.Event == nil || c.Tried || c.Event.Type == obieproto.TypeRevoke {
+			out.Waiting++
+			return nil
+		}
+		out.Events++
 	case hasPrefix(key, prefixEvent):
 		ev, err := getEvent(txn, string(key[len(prefixEvent):]))
 		if err != nil {
