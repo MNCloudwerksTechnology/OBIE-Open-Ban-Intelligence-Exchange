@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -164,5 +165,58 @@ func TestCrossingMaxAge(t *testing.T) {
 	list, err := s.WaitingCrossings(WayOut)
 	if err != nil || len(list) != 1 || list[0].ID != young.ID {
 		t.Errorf("waiting = %+v, %v; want only %s", list, err, young.ID)
+	}
+}
+
+// TestPassedCrossingOutlivesMaxAge: what is remembered of a verdict that the
+// other peers have names no address, and stays as long as they may count it,
+// whatever the retention limit is, also one that is set later: else its
+// withdrawal would not follow.
+func TestPassedCrossingOutlivesMaxAge(t *testing.T) {
+	clk, ctx, dir := newClock(), context.Background(), t.TempDir()
+	open := func(maxAge time.Duration) *DB {
+		t.Helper()
+		s := New(dir, discardLogger(), Options{Now: clk.Now, MaxAge: maxAge})
+		if err := s.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	issued := clk.Now().Add(-25 * time.Hour)
+	passed := verdict(pubA, ipv4("85.0.0.1"), issued, 10*24*time.Hour)
+	tried := verdict(pubA, ipv4("85.0.0.2"), issued, 10*24*time.Hour)
+	late := verdict(pubA, ipv4("85.0.0.3"), issued, 10*24*time.Hour)
+	save := func(s *DB, ev *obieproto.Event, waiting bool) {
+		t.Helper()
+		if err := s.SaveCrossing(WayOut, ev, waiting, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := open(0)
+	save(s, passed, false)
+	save(s, tried, true)
+	if err := s.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s = open(24 * time.Hour)
+	defer func() { _ = s.Stop(ctx) }()
+	save(s, late, false)
+	found := 0
+	entries(t, s, func(key, _ []byte, expires time.Time) {
+		if !bytes.HasPrefix(key, prefixCrossing) {
+			return
+		}
+		found++
+		if want := passed.ExpiresAt(); expires.Before(want) || expires.After(want.Add(2*time.Second)) {
+			t.Errorf("%q is kept until %s, want %s", key, expires, want)
+		}
+	})
+	if found != 3 {
+		t.Errorf("%d crossings are left, want 3", found)
+	}
+	for _, ev := range []*obieproto.Event{passed, tried, late} {
+		if c, err := s.Crossing(WayOut, ev.ID); err != nil || !c.Tried || c.Event != nil || c.Publisher != pubA {
+			t.Errorf("Crossing(%s) = %+v, %v; want it remembered without the event", ev.Key(), c, err)
+		}
 	}
 }

@@ -39,8 +39,11 @@ type Crossing struct {
 	Event *obieproto.Event `json:"event,omitempty"`
 }
 
-// SaveCrossing records ev as passing the given way, until ev expires. While
-// waiting is set the event itself is kept. tried says that it may be with
+// SaveCrossing records ev as passing the given way. While waiting is set the
+// event itself is kept, until ev expires for this store (Options.MaxAge).
+// Without it the record names no address and stays until ev expires for the
+// peers, who know nothing of that limit: its withdrawal must still follow.
+// tried says that it may be with
 // the peers there from now on: that, and a revocation, is on disk when
 // SaveCrossing returns. While the disk is full or read-only it records
 // nothing and returns an error matching ErrDiskFull or ErrReadOnly.
@@ -54,7 +57,10 @@ func (s *DB) SaveCrossing(way Way, ev *obieproto.Event, waiting, tried bool) err
 		return err
 	}
 	e := badger.NewEntry(crossingKey(way, ev.ID), data)
-	e.ExpiresAt = badgerExpiry(s.expiry(ev))
+	e.ExpiresAt = badgerExpiry(ev.ExpiresAt())
+	if waiting {
+		e.ExpiresAt = badgerExpiry(s.expiry(ev))
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	err = s.writable()

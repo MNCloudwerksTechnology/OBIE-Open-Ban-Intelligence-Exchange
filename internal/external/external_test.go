@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/peer"
+
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
@@ -382,5 +384,20 @@ func TestOnePublisherDoesNotHoldUpOthers(t *testing.T) {
 	}
 	if i := slices.IndexFunc(got, func(id string) bool { return h.names[id] == "first-" }); i != 1 && i != 2 {
 		t.Errorf("the withdrawal passed as number %d", i)
+	}
+}
+
+// TestPolicyReadsEveryFormOfAPeerID: events name a publisher in one form, the
+// configuration may use the other.
+func TestPolicyReadsEveryFormOfAPeerID(t *testing.T) {
+	id, err := peer.Decode(ids[alice])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.External.Export = config.ExportOptedIn
+	cfg.Trust.Publishers = []config.Publisher{{PeerID: peer.ToCid(id).String(), Export: true}, {PeerID: ids[bob]}}
+	if p := PolicyOf(&cfg); !p.exports(ids[alice]) || p.exports(ids[bob]) {
+		t.Errorf("policy = %+v", p)
 	}
 }

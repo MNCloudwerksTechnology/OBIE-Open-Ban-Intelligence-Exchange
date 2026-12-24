@@ -41,7 +41,10 @@ to the other host.
 verdict as passed before it is sent. A verdict that cannot be recorded is not
 sent. A revocation passes if its verdict was recorded and the same publisher
 signed it, regardless of the policy by then, also after a restart. It does not
-pass otherwise, because it names the address too.
+pass otherwise, because it names the address too. Once the verdict left, the
+record names no address and stays until the verdict expires at the partners:
+[`node.retention`](0051-retention-limit-and-erasure.md) does not end it, since
+they do not know that limit and would keep a block nobody can lift.
 
 **`mesh.publish: false`** stores a node's own verdicts as local ones. They count
 and block, but never enter the queue of outgoing events. A withdrawal is sent

@@ -93,6 +93,7 @@ func Render(a Answers, path string) ([]byte, error) {
 		}
 	}
 	w("%s", a.keptLines("mesh.", "  "))
+	w("%s", a.keptSection("external"))
 	w("%s", a.keptSection("roster"))
 
 	w("\ntrust:\n")

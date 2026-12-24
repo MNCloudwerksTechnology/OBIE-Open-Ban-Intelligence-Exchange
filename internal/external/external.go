@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/peer"
+
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/gossip"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
@@ -60,8 +62,10 @@ type Policy struct {
 func PolicyOf(cfg *config.Config) Policy {
 	p := Policy{Export: cfg.External.Export, Import: cfg.External.Import, OptedIn: map[string]bool{}, Peers: map[string]bool{}}
 	for _, pub := range cfg.Trust.Publishers {
-		if pub.Export {
-			p.OptedIn[pub.PeerID] = true
+		// Events write the canonical form of a peer ID, the configuration may
+		// hold another.
+		if id, err := peer.Decode(pub.PeerID); err == nil && pub.Export {
+			p.OptedIn[id.String()] = true
 		}
 	}
 	for _, id := range cfg.External.PeerIDs() {
