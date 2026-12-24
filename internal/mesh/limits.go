@@ -181,8 +181,17 @@ type refusalCounter struct {
 
 // OpenConnection reserves the resources of a new connection.
 func (r refusalCounter) OpenConnection(dir network.Direction, usefd bool, endpoint ma.Multiaddr) (network.ConnManagementScope, error) {
+	// go-libp2p asks before the QUIC handshake, and offers no way to end it.
+	quic := dir == network.DirInbound && isQUIC(endpoint) && r.gate.peers.Load().expects
+	if quic && !r.gate.room.mayBeginQUIC() {
+		r.gate.refuse(dir, "", endpoint, connectionLimit)
+		return nil, network.ErrResourceLimitExceeded
+	}
 	scope, err := r.limitedResourceManager.OpenConnection(dir, usefd, endpoint)
 	if err != nil {
+		if quic {
+			r.gate.room.endQUIC()
+		}
 		r.gate.refuse(dir, "", endpoint, limitRefusal(err))
 	}
 	if dir == network.DirInbound {
@@ -191,7 +200,12 @@ func (r refusalCounter) OpenConnection(dir network.Direction, usefd bool, endpoi
 	if err != nil {
 		return nil, err
 	}
-	return &peerCounter{ConnManagementScope: scope, dir: dir, endpoint: endpoint, gate: r.gate}, nil
+	return &peerCounter{ConnManagementScope: scope, dir: dir, endpoint: endpoint, gate: r.gate, quic: quic}, nil
+}
+
+func isQUIC(addr ma.Multiaddr) bool {
+	_, err := addr.ValueForProtocol(ma.P_QUIC_V1)
+	return err == nil
 }
 
 // peerCounter is the scope of a connection. After the handshake, when its
@@ -207,6 +221,8 @@ type peerCounter struct {
 	// mu guards what the room counts of the connection.
 	mu           sync.Mutex
 	proven, done bool
+	// quic is set while the connection counts as a QUIC handshake.
+	quic bool
 }
 
 // errStrangersFull refuses a stranger.
@@ -233,6 +249,7 @@ func (p *peerCounter) prove(id peer.ID) bool {
 	if p.done || p.proven {
 		return true
 	}
+	p.endQUIC()
 	p.proven = p.gate.room.prove(p.endpoint, peers.keepsRoom && !peers.lists(id))
 	return p.proven
 }
@@ -242,10 +259,19 @@ func (p *peerCounter) Done() {
 	p.ConnManagementScope.Done()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.endQUIC()
 	if p.dir == network.DirInbound && !p.done {
 		p.gate.room.closed(p.endpoint, p.proven)
 	}
 	p.done = true
+}
+
+// endQUIC ends the QUIC handshake, if there is one. The caller holds p.mu.
+func (p *peerCounter) endQUIC() {
+	if p.quic {
+		p.gate.room.endQUIC()
+		p.quic = false
+	}
 }
 
 // limitRefusal says which limit made OpenConnection fail with err.

@@ -272,6 +272,55 @@ func testHangingHandshakes(t *testing.T, membership config.Membership) {
 	}
 }
 
+// TestQUICHandshakesLeaveRoom: the node cannot end a QUIC handshake that
+// hangs, so those get a quarter of the room and TCP connections the rest.
+func TestQUICHandshakesLeaveRoom(t *testing.T) {
+	listed := newIdentity(t)
+	id, err := peer.Decode(listed.PeerID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	overQUIC := func(n int) ma.Multiaddr {
+		ip, _ := ma.SplitFirst(endpoint(t, n))
+		return ip.Encapsulate(ma.StringCast("/udp/4001/quic-v1"))
+	}
+	for _, membership := range []config.Membership{config.MembershipOpen, config.MembershipClosed} {
+		t.Run(string(membership), func(t *testing.T) {
+			m, rm := openRoom(t, membership, listed)
+			for n := range 60 { // the strangers of an open mesh
+				if _, err := connectAs(t, rm, n, peer.ID(fmt.Sprintf("stranger-%d", n))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var conns []network.ConnManagementScope
+			for n := range 40 {
+				if c, err := rm.OpenConnection(network.DirInbound, false, overQUIC(100+n)); err == nil {
+					conns = append(conns, c)
+				} else if !errors.Is(err, network.ErrResourceLimitExceeded) {
+					t.Fatal(err)
+				}
+			}
+			if len(conns) != 5 {
+				t.Fatalf("%d QUIC handshakes at once, want a quarter of 20", len(conns))
+			}
+			if _, err := connectAs(t, rm, 200, id); err != nil {
+				t.Errorf("the listed peer over TCP: %v", err)
+			}
+			// One proves its peer, one gives up, each more than once.
+			if err := conns[0].SetPeer(id); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				conns[0].Done()
+				conns[1].Done()
+			}
+			if got := m.gate.room.quic; got != 3 {
+				t.Errorf("%d QUIC handshakes counted, want 3", got)
+			}
+		})
+	}
+}
+
 // TestReloadMakesRoom: strangers may take every connection of a node that
 // lists nobody; once a reload lists a peer, some have to go.
 func TestReloadMakesRoom(t *testing.T) {

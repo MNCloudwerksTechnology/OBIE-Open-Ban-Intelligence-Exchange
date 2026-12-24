@@ -205,15 +205,17 @@ events of unlisted publishers out of the store. A flood of well-formed events
 from a trusted publisher can fill `enforce.max_entries` with its blocks;
 alert on `obie_enforcer_skipped_total`.
 
-In an open mesh, an attacker with many addresses, by calculation about 50 for a
-server with 1.5 GB, can still open connections faster than hanging handshakes
-expire, and keep a listed peer out that only connects from its side. So can one
-who shares the peer's address, by using up its `mesh.connections.per_address`.
-What helps: list each other with an address, so that both nodes dial; open the
-mesh port only to your peers; close the mesh, which leaves an attacker only
-unfinished handshakes; or raise `mesh.connections.max_inbound`. `obied
-self-check` warns when a trusted peer may be among the refused connections, and
-`obie_peers_refused_total` counts them.
+In an open mesh, an attacker with many addresses, by calculation about 40 for
+a server with 1.5 GB, can still open connections faster than hanging
+handshakes expire, and keep a listed peer out that only connects from its
+side. Far fewer are enough if that peer uses only a QUIC address of the node.
+Someone who shares the peer's address can keep it out by using up its
+`mesh.connections.per_address`. What helps: list each other with a TCP
+address, so that both nodes dial; open the mesh port only to your peers; close
+the mesh, which leaves an attacker only unfinished handshakes; or raise
+`mesh.connections.max_inbound`. `obied self-check` warns when a trusted peer
+may be among the refused connections, and `obie_peers_refused_total` counts
+them.
 
 ### Self-DoS via allow-list gaps
 

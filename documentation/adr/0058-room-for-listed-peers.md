@@ -14,7 +14,7 @@ connection manager begins to make room. Strangers who hold them all lock out a
 listed peer, until they leave.
 
 Connections in their handshake count as well. They need no identity, last up to
-15 seconds, and about 35 of them exhaust the limit for handshakes on such a
+15 seconds (over QUIC 10), and about 35 of them exhaust the limit for handshakes on such a
 server.
 
 ## Decision
@@ -32,6 +32,10 @@ If the configuration lists at least one peer that may connect:
   that may be in their handshake are, each new one ends the oldest, if that had
   two seconds (`handshake_slow`). This holds in a closed mesh, too, whose
   handshakes strangers can use up as well. Without that pressure nothing changes.
+- **QUIC handshakes get a quarter of the room for handshakes**, in both kinds of
+  mesh. go-libp2p asks for a place before a QUIC handshake, but offers no way to
+  end one, so those that hang must not take all of it. Further ones are refused
+  (`connection_limit`); a peer that is refused tries TCP or comes back.
 - **The total does not grow.** `mesh.connections.max_inbound`, or the number derived
   from the memory, stays the most connections there are, half-open ones included.
   The marks `low` and `high` work as before.
@@ -54,10 +58,10 @@ handshake anyway. A node that lists nobody is unchanged.
   76 at 1.5 GB. `max_inbound` raises both.
 - **What remains.** Somebody with many addresses can still fill the handshakes
   faster than they expire: `per_address` limits each address to one new connection
-  every five seconds, so by calculation it takes about 50 IPv4 addresses, or 20
-  IPv6 /48 networks, on such a server. Somebody who shares the peer's address can
-  use up its connections. Handshakes over QUIC cannot be ended early; QUIC gives
-  up on them after five seconds of silence. If both sides list each other, the
+  every five seconds, so by calculation it takes about 40 IPv4 addresses, or 15
+  IPv6 /48 networks, on such a server. Far fewer keep out a peer that knows only
+  a QUIC address of the node, so list a TCP address, as `obied setup` does.
+  Somebody who shares the peer's address can use up its connections. If both sides list each other, the
   node also dials the peer, which needs none of these connections. `SECURITY.md`
   says so.
 

@@ -17,7 +17,8 @@ import (
 // hold all of them would lock out a listed peer. So an open mesh keeps a quarter free:
 // strangers beyond the rest are refused after their handshake, a listed peer
 // takes the place of one. In every mesh, a handshake that hangs makes way for
-// the next.
+// the next, and those that cannot be ended, over QUIC, get a quarter of the
+// room.
 // The zero value, a node without limits, does nothing.
 type room struct {
 	// inbound is the most inbound connections, handshakes how many of them
@@ -30,6 +31,9 @@ type room struct {
 	open, proven int
 	// pending are the TCP connections in their handshake, oldest first.
 	pending []handshake
+	// quic counts the QUIC connections in their handshake, which the node
+	// cannot end.
+	quic int
 	// refusals count those before the peer ID was known, by minute, the
 	// newest last.
 	refusals []refusedMinute
@@ -50,6 +54,29 @@ const handshakeTime = 2 * time.Second
 // may be before strangers are refused.
 func (r *room) forStrangers() int { return r.inbound - r.inbound/4 }
 
+// mayBeginQUIC reports whether another QUIC connection may begin its handshake
+// and counts it if so; endQUIC takes it back.
+func (r *room) mayBeginQUIC() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.inbound > 0 && r.quic >= max(1, r.forHandshakes()/4) {
+		return false
+	}
+	r.quic++
+	return true
+}
+
+// endQUIC counts a QUIC handshake as over.
+func (r *room) endQUIC() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.quic--
+}
+
+// forHandshakes returns how many connections may be in their handshake now.
+// The caller holds r.mu.
+func (r *room) forHandshakes() int { return min(r.handshakes, r.inbound-r.proven) }
+
 // accepted notes a connection before its handshake and returns those to
 // close for it: the oldest handshakes, if three quarters of the connections
 // that may be in one are, and only those that had their time.
@@ -60,7 +87,7 @@ func (r *room) accepted(conn manet.Conn) (slow []handshake) {
 	if r.inbound == 0 {
 		return nil
 	}
-	over := r.open - r.proven + 1 - min(r.handshakes, r.inbound-r.proven)*3/4
+	over := r.open - r.proven + 1 - r.forHandshakes()*3/4
 	n := 0
 	for n < len(r.pending) && n < over && now.Sub(r.pending[n].at) >= handshakeTime {
 		n++

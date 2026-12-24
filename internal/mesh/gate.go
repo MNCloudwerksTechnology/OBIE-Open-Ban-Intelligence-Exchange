@@ -137,8 +137,8 @@ func (g *gate) InterceptAddrDial(peer.ID, ma.Multiaddr) bool { return true }
 
 // InterceptAccept allows every inbound connection to start its handshake,
 // which proves the peer ID. It ends handshakes that hang if there is no room
-// for another one. A QUIC connection comes here after its handshake, for
-// which QUIC itself allows five seconds.
+// for another one. A QUIC connection comes here after its handshake;
+// OpenConnection limits those before.
 func (g *gate) InterceptAccept(c network.ConnMultiaddrs) bool {
 	conn, ok := c.(manet.Conn)
 	if !ok || !g.peers.Load().expects {
