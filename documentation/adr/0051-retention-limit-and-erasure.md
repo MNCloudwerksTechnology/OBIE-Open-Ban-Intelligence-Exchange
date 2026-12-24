@@ -79,10 +79,10 @@ must obey the limit.
   the signal comes; before, it wrote to the replaced file and the records were
   lost. A copy replaces only the file it was made of: if logrotate moved the
   files on meanwhile, the erasure looks for the address again where they are
-  now ([#4202](https://openproject.niew.dev/work_packages/4202)). That
-  check and the rename are two calls, so a few microseconds remain. Opening the log right away instead would make the new file
-  before logrotate does, which then moves it out of the way under a name that
-  no rotation and no erasure knows.
+  now ([#4202](https://openproject.niew.dev/work_packages/4202)). That check and
+  the rename are two calls, so a few microseconds remain. Opening the log right
+  away instead would make the new file before logrotate does, which then moves
+  it out of the way under a name that no rotation and no erasure knows.
 
 ### The clean exit
 

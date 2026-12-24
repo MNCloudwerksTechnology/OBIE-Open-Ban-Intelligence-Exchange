@@ -143,7 +143,8 @@ func (l Limits) advice(total config.Size) (set, more string) {
 	}
 	p := Propose(total, l.Connections)
 	p.MaxIndicators, p.MaxEntries = min(p.MaxIndicators, l.MaxIndicators), min(p.MaxEntries, l.MaxEntries)
-	half := total / 100 * MaxPercent
+	// In whole MiB, as limits are written: rounded up, one would not fit.
+	half := total / 100 * MaxPercent / config.MiB * config.MiB
 	switch {
 	case p.Peak() <= half:
 		return p.String(), ""

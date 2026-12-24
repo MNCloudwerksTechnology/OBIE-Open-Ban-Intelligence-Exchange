@@ -150,6 +150,33 @@ func TestAdvice(t *testing.T) {
 			t.Errorf("%s: advice = %q, %q\nwant %q, %q", tt.name, set, more, tt.set, tt.more)
 		}
 	}
+
+	// Whoever follows the advice is not warned again.
+	settings := regexp.MustCompile(`^(?:mesh\.connections\.high: (\d+) .*)?node\.memory_limit: (\S+), store\.max_indicators: (\d+) and`)
+	for total := 460 * mib; total < 9000*mib; total += 13*mib + 123_457 {
+		for _, connections := range []int{0, 150, 500, 1500, 10_000} {
+			for _, limit := range []config.Size{0, 210 * mib, 290 * mib, 1500 * mib} {
+				l := hub(limit, 26_000, connections)
+				if l.Fits(total) {
+					continue
+				}
+				set, _ := l.advice(total)
+				m := settings.FindStringSubmatch(set)
+				if m == nil {
+					t.Fatalf("advice = %q", set)
+				}
+				if m[1] != "" {
+					l.Connections, _ = strconv.Atoi(m[1])
+				}
+				if err := l.MemoryLimit.UnmarshalText([]byte(m[2])); err != nil {
+					t.Fatal(err)
+				}
+				if l.MaxIndicators, _ = strconv.Atoi(m[3]); !l.Fits(total) {
+					t.Fatalf("%d connections, limit %s: the advice for a server with %d bytes does not fit it: %s", connections, limit, total, set)
+				}
+			}
+		}
+	}
 }
 
 // TestConnectionsAreMeasured: the memory per connection is the one of the

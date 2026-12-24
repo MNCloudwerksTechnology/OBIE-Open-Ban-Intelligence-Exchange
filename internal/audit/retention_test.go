@@ -689,6 +689,41 @@ func TestShiftedWhileErased(t *testing.T) {
 	}
 }
 
+// TestSearchAgainAfterAMove: logrotate moves the file with the address on before
+// the erasure comes to it, or between finding the address and rewriting the
+// file. The erasure does not take the address for gone.
+func TestSearchAgainAfterAMove(t *testing.T) {
+	const erased, other = "203.0.113.7", "198.51.100.1"
+	p := netip.MustParsePrefix(erased + "/32")
+	for _, trigger := range []string{other, erased} {
+		t.Run("while reading "+trigger, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.jsonl")
+			writeFile(t, path+".1", line(t0, other), t0)
+			writeFile(t, path+".2", line(t0, erased), t0)
+			l := startLimited(t, path, 0, &testClock{t: t0})
+			moved := false
+			n, _, err := l.eraseMoved(func(text []byte) bool {
+				if !moved && strings.Contains(string(text), trigger) {
+					moved = true
+					if err := os.Rename(path+".2", path+".3"); err != nil {
+						t.Error(err)
+					}
+				}
+				return mentions(text, p)
+			})
+			if n != 0 || !errors.Is(err, errMoved) {
+				t.Errorf("eraseMoved = %d, %v; want errMoved", n, err)
+			}
+			if got, err := l.Erase(p); err != nil || got.Records != 1 {
+				t.Errorf("Erase = %+v, %v", got, err)
+			}
+			if got := indicators(t, path); got[erased] != 0 || got[other] != 1 {
+				t.Errorf("records = %v", got)
+			}
+		})
+	}
+}
+
 // TestReopenWhileErasing: reloads, which open the log again, and rotations
 // happen all the time while addresses are erased; no record is lost.
 func TestReopenWhileErasing(t *testing.T) {

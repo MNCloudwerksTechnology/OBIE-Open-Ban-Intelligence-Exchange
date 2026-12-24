@@ -3,6 +3,7 @@ package audit
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -577,7 +578,8 @@ func (l *Log) Erase(p netip.Prefix) (Erased, error) {
 }
 
 // eraseMoved removes the matching lines from the files moved away. It returns
-// how many, and the files it could not search.
+// how many, and the files it could not search. It fails with errMoved if the
+// files changed their names meanwhile.
 func (l *Log) eraseMoved(match func(line []byte) bool) (removed int, unread []string, err error) {
 	files, err := l.rotated()
 	if err != nil {
@@ -594,8 +596,15 @@ func (l *Log) eraseMoved(match func(line []byte) bool) (removed int, unread []st
 			var n int
 			n, err = l.rewriteMoved(f, func(line []byte) bool { return !match(line) })
 			removed += n
+			if err == nil && n == 0 {
+				err = errMoved // another file has the name now, or none
+			}
 		}
 		errs = append(errs, err)
+	}
+	// A file that got another name meanwhile may have been passed over.
+	if now, err := l.rotated(); err != nil || !slices.Equal(now, files) {
+		errs = append(errs, cmp.Or(err, errMoved))
 	}
 	return removed, unread, errors.Join(errs...)
 }
