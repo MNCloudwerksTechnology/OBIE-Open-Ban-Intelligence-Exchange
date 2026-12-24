@@ -192,6 +192,9 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Reboot.** Stored blocks are in the firewall before the network starts:
   the new unit `obied-restore.service` runs `obied restore-firewall`.
   An upgrade with `install.sh` enables it on nodes where `obied` is enabled.
+- **Power loss while installing.** `install.sh` replaces each file in one step
+  and reports success only once everything is on disk, so a power loss during
+  or right after an upgrade no longer leaves damaged programs.
 
 ## [0.1.0] - 2026-10-01
 

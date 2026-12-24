@@ -231,6 +231,92 @@ func TestInstallIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestInstallReplacesDurably: a power loss during or after an upgrade leaves
+// the old or the new program (WP-4194). Every file is on disk before it takes
+// its name, and everything is before install.sh reports success.
+func TestInstallReplacesDurably(t *testing.T) {
+	const old, current = "#!/bin/sh\necho old\n", "#!/bin/sh\necho new\n"
+	// upgrade replaces an installation of old programs, with a sync that
+	// first runs the shell code hook. It returns the steps taken.
+	upgrade := func(t *testing.T, hook string) (root, out string, steps []string, err error) {
+		t.Helper()
+		tarball, root, tools := newTarball(t), t.TempDir(), t.TempDir()
+		journal := filepath.Join(tools, "journal")
+		if err := os.MkdirAll(filepath.Join(root, "etc/fail2ban/action.d"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range []string{"obied", "obiectl"} {
+			writeFile(t, filepath.Join(root, "usr/local/bin", b), old, 0o755)
+			writeFile(t, filepath.Join(tarball, "bin", b), current, 0o755)
+		}
+		// Each step is recorded with what the programs' names hold then.
+		for _, tool := range []string{"sync", "mv"} {
+			real, lookErr := exec.LookPath(tool)
+			if lookErr != nil {
+				t.Fatal(lookErr)
+			}
+			script := "#!/bin/sh\necho \"" + tool + " $* | $(cat '" + root + "'/usr/local/bin/obied '" + root +
+				"'/usr/local/bin/obiectl | grep echo | tr '\\n' ' ')\" >>'" + journal + "'\n"
+			if tool == "sync" {
+				script += hook + "\n"
+			}
+			writeFile(t, filepath.Join(tools, tool), script+"exec "+real+" \"$@\"\n", 0o755)
+		}
+		out, err = install(t, tarball, "DESTDIR="+root, "PATH="+tools+":"+os.Getenv("PATH"))
+		return root, out, strings.Split(strings.TrimSpace(readFile(t, journal)), "\n"), err
+	}
+
+	t.Run("order", func(t *testing.T) {
+		root, out, steps, err := upgrade(t, "")
+		if err != nil {
+			t.Fatalf("install.sh: %v\n%s", err, out)
+		}
+		synced, moved := map[string]bool{}, map[string]bool{}
+		for _, s := range steps {
+			command, _, _ := strings.Cut(s, " | ")
+			f := strings.Fields(command)
+			switch {
+			case f[0] == "sync" && len(f) == 2:
+				synced[f[1]] = true
+			case f[0] == "mv":
+				from, to := f[len(f)-2], f[len(f)-1]
+				if !synced[from] || filepath.Dir(from) != filepath.Dir(to) {
+					t.Errorf("%s: not synced before, or not in the same directory", s)
+				}
+				moved[to] = true
+			}
+		}
+		for _, dir := range []string{"usr/local", "etc"} {
+			for _, f := range shareFiles(t, filepath.Join(root, dir)) {
+				if path := filepath.Join(root, dir, f); !moved[path] {
+					t.Errorf("%s was written in place", path)
+				}
+			}
+		}
+		if last := steps[len(steps)-1]; !strings.HasPrefix(last, "sync  | echo new echo new") {
+			t.Errorf("last step %q, want everything synced after the last file is in place", last)
+		}
+	})
+	t.Run("the disk fails", func(t *testing.T) {
+		root, out, _, err := upgrade(t, `case "$*" in *obiectl*) echo "sync: Input/output error" >&2; exit 1;; esac`)
+		if err == nil || strings.Contains(out, "done.") {
+			t.Errorf("install.sh = %v, want a failure:\n%s", err, out)
+		}
+		if got := readFile(t, filepath.Join(root, "usr/local/bin/obiectl")); got != old {
+			t.Errorf("obiectl = %q, want the old one", got)
+		}
+		if files := shareFiles(t, filepath.Join(root, "usr/local/bin")); len(files) != 2 {
+			t.Errorf("left behind: %v", files)
+		}
+	})
+	t.Run("the last sync fails", func(t *testing.T) {
+		_, out, _, err := upgrade(t, `[ $# -gt 0 ] || exit 1`)
+		if err == nil || strings.Contains(out, "done.") {
+			t.Errorf("install.sh = %v, want a failure:\n%s", err, out)
+		}
+	})
+}
+
 func TestInstallPrefix(t *testing.T) {
 	tarball := newTarball(t)
 	root := t.TempDir()
