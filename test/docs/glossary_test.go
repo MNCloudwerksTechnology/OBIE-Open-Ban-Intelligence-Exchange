@@ -76,6 +76,7 @@ var glossaryGuides = []string{
 	"documentation/operations/setup.md",
 	"documentation/operations/federation.md",
 	"documentation/operations/install.md",
+	"documentation/operations/verify.md",
 	"documentation/operations/operations.md",
 	"documentation/operations/troubleshooting.md",
 	"documentation/operations/monitoring.md",

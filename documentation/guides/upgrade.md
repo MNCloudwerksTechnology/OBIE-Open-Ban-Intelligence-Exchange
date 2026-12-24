@@ -20,13 +20,36 @@ already in the firewall stay in place meanwhile, unless you set
 
 ## Steps
 
-Download the new release and its checksums, check the archive, and
-unpack it:
+Download the new release and its checksums:
 
 ```sh
 curl -fsSLO https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/releases/download/v0.1.1/obie-0.1.1-linux-amd64.tar.gz
 curl -fsSLO https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/releases/download/v0.1.1/SHA256SUMS
 ```
+
+First check the signature of the checksums, which shows where the release
+comes from. **No release is signed yet:** if the text of the new release says
+so, leave out the next two blocks and go on with the checksums. If you still
+have the public key from your last upgrade, use that file instead of
+downloading it again. If it is new to you,
+[check the key](../operations/verify.md#get-the-public-key) once:
+
+```sh
+curl -fsSLO https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/releases/download/v0.1.1/SHA256SUMS.sig
+curl -fsSLo obie-release-key.pub https://raw.githubusercontent.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/main/security/release-key.pub
+```
+
+```sh
+openssl dgst -sha256 -verify obie-release-key.pub -signature SHA256SUMS.sig SHA256SUMS
+```
+
+```text
+Verified OK
+```
+
+At `Verification failure`, stop here
+([what to do](../operations/verify.md#check-the-archive)). Then check the
+archive, and unpack it:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS

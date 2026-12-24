@@ -26,10 +26,14 @@ Every `v*` tag publishes, for linux/amd64 and linux/arm64:
   below `share/`, `LICENSE.md`, `README.md`;
 - `obie-<version>-linux-<arch>.obied.cdx.json` and `….obiectl.cdx.json` —
   CycloneDX SBOMs of the two binaries;
-- `SHA256SUMS` over all of them;
+- `SHA256SUMS` over all of them, and `SHA256SUMS.sig`, its signature, once
+  releases are signed;
 
 and the image `ghcr.io/mncloudwerkstechnology/obie:<version>` (the Gitea
-instance's registry for the Gitea release).
+instance's registry for the Gitea release). The text of the release names the
+image's digest, and the image carries a
+[list of its components](verify.md#what-is-in-the-image), the base image
+included.
 
 The build is reproducible: checking out the tag and running `make release
 VERSION=<version>` with the Go version from `go.mod` produces
@@ -37,6 +41,22 @@ byte-identical files, which you can compare with the published
 `SHA256SUMS`. It needs Linux with GNU tar.
 
 ## Install on a host with systemd
+
+First check where the release comes from. **No release is signed yet:** until
+the text of a release says that it is, there is no `SHA256SUMS.sig`, and you
+can only check the checksums. For a signed release, [get the public
+key](verify.md#get-the-public-key) and check the signature before anything
+else:
+
+```sh
+openssl dgst -sha256 -verify obie-release-key.pub -signature SHA256SUMS.sig SHA256SUMS
+```
+
+```text
+Verified OK
+```
+
+Then check the archive, unpack it and install:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
@@ -154,6 +174,16 @@ state directory do that.
 
 ## Run the container image
 
+Check the image of a signed release first, with cosign and the
+[public key](verify.md#get-the-public-key)
+([what the options mean](verify.md#check-the-container-image)):
+
+```sh
+cosign verify --key obie-release-key.pub --insecure-ignore-tlog=true -a version=0.1.0 ghcr.io/mncloudwerkstechnology/obie:0.1.0
+```
+
+Then run it:
+
 ```sh
 docker run -d --name obie \
   -v obie-state:/var/lib/obie \
@@ -180,12 +210,15 @@ experiment with.
 ## Upgrade
 
 1. Read the release notes.
-2. Extract the new tarball and run `sudo ./install.sh` again: it replaces
+2. Check the signature of `SHA256SUMS`, then the tarball, as for the
+   [installation](#install-on-a-host-with-systemd).
+3. Extract the new tarball and run `sudo ./install.sh` again: it replaces
    the binaries, the unit and the Fail2Ban action, filters and jails, and keeps
    `/etc/obie/obie.yaml` (compare it with the new `obie.yaml.example`).
-3. `sudo systemctl restart obied`.
+4. `sudo systemctl restart obied`.
 
-For the container, pull the new tag and recreate the container with the
+For the container, check the new image as [above](#run-the-container-image),
+pull it and recreate the container with the
 same volume.
 
 ### State directory format

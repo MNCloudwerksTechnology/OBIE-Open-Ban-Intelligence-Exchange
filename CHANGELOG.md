@@ -98,8 +98,26 @@ All notable changes to OBIE are recorded in this file. The format follows
   ([guide](documentation/guides/web-attacks.md),
   [ADR 0049](documentation/adr/0049-web-jails-and-client-addresses.md)).
 
+- **Signed releases, once the release key is published.** The release workflow
+  then leaves a draft and does not move the image's tag `latest`. The
+  maintainer signs the checksums and the image for each platform outside CI,
+  after building the release again and comparing. Until there is a key, a
+  release is published as before and says that it is not signed
+  ([check a release](documentation/operations/verify.md),
+  [ADR 0052](documentation/adr/0052-releases-signed-outside-ci.md)).
+- The text of a release names the image's digest, and the image carries a list
+  of its components, the base image included.
+- **Released versions are watched for new vulnerabilities.** From the first
+  release to `main` on, the archives and the image of every supported version
+  are scanned twice a day. Each finding gets a recorded assessment, and
+  advisories name affected and fixed versions in a machine-readable form
+  ([how](security/README.md#vulnerabilities-in-released-versions),
+  [ADR 0053](documentation/adr/0053-vulnerability-watch-of-released-versions.md)).
+
 ### Changed
 
+- The image is built from base images pinned by digest, and the release
+  workflow from actions pinned by commit.
 - The systemd unit makes `obied` the first process the kernel ends when
   memory runs out (`OOMScoreAdjust=500`) and keeps it within 80 % of the
   server's memory (`MemoryMax=80%`).
