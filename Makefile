@@ -173,8 +173,8 @@ sandbox-check: ## Run every step of documentation/sandbox.md against a sandbox o
 	$(GO) test -tags sandbox -run '^TestWalkthrough$$' -count=1 -v -timeout 20m ./test/sandbox
 
 .PHONY: tutorial-check
-tutorial-check: $(CYCLONEDX_GOMOD) ## Run every command of documentation/getting-started.md on a systemd host in a container and compare the output; then check the service with systemd (docker, privileged)
-	$(GO) test -tags tutorial -run '^(TestTutorial|TestService)$$' -count=1 -v -timeout 30m ./test/tutorial -tutorial.cyclonedx=$(CYCLONEDX_GOMOD)
+tutorial-check: $(CYCLONEDX_GOMOD) ## Run every command of documentation/getting-started.md on a systemd host in a container and compare the output; switch enforcement on again on a server with little memory; then check the service with systemd (docker, privileged)
+	$(GO) test -tags tutorial -run '^(TestTutorial|TestSmallServer|TestService)$$' -count=1 -v -timeout 30m ./test/tutorial -tutorial.cyclonedx=$(CYCLONEDX_GOMOD)
 
 .PHONY: guides-check
 guides-check: $(CYCLONEDX_GOMOD) ## Run every command of the how-to guides in documentation/guides on a systemd host in a container and compare the output (docker, privileged)

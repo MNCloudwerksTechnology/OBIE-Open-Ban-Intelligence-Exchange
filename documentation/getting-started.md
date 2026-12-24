@@ -765,21 +765,29 @@ sudo systemctl start obied
 
 ### Switch enforcement on
 
-Set enforce mode, and let the node block through nftables. Run the second
-command only if `/etc/obie/obie.yaml` has no `enforce:` section yet: the
-section stays when you go back to observe mode.
+Set enforce mode in `/etc/obie/obie.yaml`:
 
 ```sh
 sudo sed -i 's/^  mode: observe$/  mode: enforce/' /etc/obie/obie.yaml
 ```
 
+Let the node block through nftables. Without the line `backend: nftables`
+in the section `enforce:`, it would only log what it blocks. These commands
+work whatever the file holds: they correct the line, add the section if it
+is missing, and add the line if it is missing. The setup may have written
+the section already, for example on a server with little memory.
+
 ```sh
-printf '\nenforce:\n  backend: nftables\n' | sudo tee -a /etc/obie/obie.yaml
+sudo sed -i 's/^  backend: .*/  backend: nftables/' /etc/obie/obie.yaml
+sudo grep -q '^enforce:' /etc/obie/obie.yaml || printf '\nenforce:\n' | sudo tee -a /etc/obie/obie.yaml
+sudo grep -q '^  backend: nftables' /etc/obie/obie.yaml || sudo sed -i '/^enforce:/a\  backend: nftables' /etc/obie/obie.yaml
+```
+
+```sh
+sudo grep '^  backend:' /etc/obie/obie.yaml
 ```
 
 ```text
-
-enforce:
   backend: nftables
 ```
 
@@ -850,7 +858,7 @@ table inet obie {
 }
 ```
 
-If `obiectl status` still says `OBSERVE`, or an address that
+If `obiectl status` says `OBSERVE` or `nothing is blocked`, or an address that
 `sudo obiectl decisions --state block` lists is missing here, see
 [Nothing is enforced](operations/troubleshooting.md#nothing-is-enforced).
 If you lose access, see [Locked out](operations/troubleshooting.md#locked-out).
@@ -981,7 +989,9 @@ What a reader brings along is played by the check:
 - The container image is built from the same change.
 
 At the end, the check also takes both ways back of step 10 while the node
-blocks, and makes sure that no block is left.
+blocks, and makes sure that no block is left. Then it switches enforcement
+on again on a small server, a container that may use 1.5 GB of memory, as
+this page and as the [guide](guides/switch-enforcement.md) show it.
 
 Before it compares, the check replaces what differs from run to run:
 peer IDs, event IDs, fingerprints, container IDs, times and durations.

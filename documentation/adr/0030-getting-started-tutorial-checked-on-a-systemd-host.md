@@ -79,6 +79,12 @@ connecting Fail2Ban reported nothing, and no test noticed.
   of step 10 again, while the node blocks, and checks that no block is
   left: on the page, the reader practises them before anything is
   blocked. The test removes its containers, volumes and images.
+  *Added with [#4207](https://openproject.niew.dev/work_packages/4207):* the
+  setup writes another file on a server with little memory. A second test
+  therefore limits the container to 1.5 GB, which the setup reads like the
+  memory of a small server, and runs the commands of step 10 and of the
+  [guide](../guides/switch-enforcement.md) that switch enforcement on, with
+  the file as the setup writes it now and as it wrote it before.
 - **The host container is privileged.** systemd, the service's sandbox,
   nftables and network namespaces need it. The container has its own
   network namespace, so its Fail2Ban and nftables rules never reach the
