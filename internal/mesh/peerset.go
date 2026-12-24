@@ -162,6 +162,7 @@ func (s *peerSet) listsOther(self string) bool {
 // applyPeers makes the running host h follow next. The caller holds m.mu;
 // what may block runs in the background.
 func (m *Mesh) applyPeers(h host.Host, next *peerSet) {
+	m.protectKnown(h, next)
 	for id, d := range m.dialers {
 		pi, ok := next.dialed[id]
 		if ok && sameAddrs(pi.Addrs, d.pi.Addrs) {
@@ -191,11 +192,31 @@ func (m *Mesh) applyPeers(h host.Host, next *peerSet) {
 	peersConfigured.Set(float64(len(next.bootstrap)))
 }
 
+// protectKnown keeps the connection manager from trimming the peers next
+// names, however full the node is. The caller holds m.mu.
+func (m *Mesh) protectKnown(h host.Host, next *peerSet) {
+	for id := range m.protected {
+		if !next.lists(id) {
+			h.ConnManager().Unprotect(id, knownTag)
+			delete(m.protected, id)
+		}
+	}
+	protect := func(id peer.ID) {
+		h.ConnManager().Protect(id, knownTag)
+		m.protected[id] = struct{}{}
+	}
+	for id := range next.dialed {
+		protect(id)
+	}
+	for id := range next.publishers {
+		protect(id)
+	}
+}
+
 // startDialer keeps the node connected to pi until stopDialer or Stop. The
 // caller holds m.mu.
 func (m *Mesh) startDialer(h host.Host, pi peer.AddrInfo) {
 	h.Peerstore().AddAddrs(pi.ID, pi.Addrs, peerstore.PermanentAddrTTL)
-	h.ConnManager().Protect(pi.ID, bootstrapTag)
 	ctx, cancel := context.WithCancel(m.running)
 	d := &dialer{pi: pi, cancel: cancel, changed: make(chan struct{}, 1), done: make(chan struct{})}
 	m.dialers[pi.ID] = d
@@ -211,7 +232,6 @@ func (m *Mesh) startDialer(h host.Host, pi peer.AddrInfo) {
 func (m *Mesh) stopDialer(h host.Host, d *dialer) {
 	d.cancel()
 	delete(m.dialers, d.pi.ID)
-	h.ConnManager().Unprotect(d.pi.ID, bootstrapTag)
 	h.Peerstore().SetAddrs(d.pi.ID, d.pi.Addrs, 0)
 }
 

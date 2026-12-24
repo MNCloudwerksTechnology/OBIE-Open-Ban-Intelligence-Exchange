@@ -195,6 +195,10 @@ func (t *tracer) RecvRPC(rpc *pubsub.RPC) { countControl(rpc, directionReceived)
 // SendRPC counts the message IDs this node announced or requested.
 func (t *tracer) SendRPC(rpc *pubsub.RPC, _ peer.ID) { countControl(rpc, directionSent) }
 
+// DropRPC counts the events in an RPC dropped because the peer's queue is
+// full.
+func (*tracer) DropRPC(rpc *pubsub.RPC, _ peer.ID) { unsentTotal.Add(float64(len(rpc.GetPublish()))) }
+
 // countControl counts the message IDs of the IHAVE and IWANT control
 // messages of rpc in direction.
 func countControl(rpc *pubsub.RPC, direction string) {
@@ -229,5 +233,4 @@ func (*tracer) Join(string)                              {}
 func (*tracer) Leave(string)                             {}
 func (*tracer) ValidateMessage(*pubsub.Message)          {}
 func (*tracer) ThrottlePeer(peer.ID)                     {}
-func (*tracer) DropRPC(*pubsub.RPC, peer.ID)             {}
 func (*tracer) UndeliverableMessage(*pubsub.Message)     {}

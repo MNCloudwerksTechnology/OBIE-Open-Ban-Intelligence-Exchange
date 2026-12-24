@@ -24,7 +24,6 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
-	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	"github.com/libp2p/go-libp2p/p2p/muxer/yamux"
 	basicconnmgr "github.com/libp2p/go-libp2p/p2p/net/connmgr"
 	"github.com/libp2p/go-libp2p/p2p/security/noise"
@@ -43,13 +42,8 @@ import (
 // Name is the subsystem name of the mesh.
 const Name = "mesh"
 
-// Connection manager water marks: above ConnsHigh connections the host
-// trims down to ConnsLow, never trimming bootstrap peers.
-const (
-	ConnsLow        = 32
-	ConnsHigh       = 128
-	connGracePeriod = time.Minute
-)
+// connGracePeriod is how long a new connection is safe from being trimmed.
+const connGracePeriod = time.Minute
 
 // Defaults used when Options leaves a value zero.
 const (
@@ -59,8 +53,9 @@ const (
 	DefaultPingInterval   = 15 * time.Second
 )
 
-// bootstrapTag protects bootstrap peers in the connection manager.
-const bootstrapTag = "obie-bootstrap"
+// knownTag protects the peers the configuration names in the connection
+// manager.
+const knownTag = "obie-known"
 
 // Options configures a Mesh.
 type Options struct {
@@ -79,6 +74,12 @@ type Options struct {
 	// RateLimit bounds the events accepted per publisher and per peer
 	// (mesh.rate_limit); zero buckets take the defaults.
 	RateLimit config.RateLimit
+	// Limits bounds the connections (mesh.connections); zero fields take
+	// the defaults of config.Default.
+	Limits config.Connections
+	// RelayPeers is the most peers every event is passed on to at once
+	// (mesh.relay_peers); 0 for the default.
+	RelayPeers int
 	// SendLimit paces the node's own events (mesh.send_limit); zero for the
 	// default.
 	SendLimit config.TokenBucket
@@ -157,7 +158,9 @@ type Mesh struct {
 	running context.Context
 	cancel  context.CancelFunc
 	dialers map[peer.ID]*dialer
-	wg      sync.WaitGroup
+	// protected are the peers the connection manager never trims.
+	protected map[peer.ID]struct{}
+	wg        sync.WaitGroup
 }
 
 // New returns the mesh of the node with identity id. It fails when an
@@ -226,6 +229,7 @@ func withDefaults(opts Options) Options {
 	if opts.PingInterval <= 0 {
 		opts.PingInterval = DefaultPingInterval
 	}
+	opts.Limits = limitsOrDefault(opts.Limits)
 	return opts
 }
 
@@ -255,6 +259,8 @@ func (m *Mesh) Start(context.Context) error {
 		Store:          m.opts.Store,
 		PublisherLimit: m.opts.RateLimit.Publisher,
 		PeerLimit:      m.opts.RateLimit.Peer,
+		RelayPeers:     m.opts.RelayPeers,
+		PerAddress:     m.opts.Limits.PerAddress,
 		SendLimit:      m.opts.SendLimit,
 		Metrics:        metrics,
 		Trace:          trace,
@@ -281,7 +287,7 @@ func (m *Mesh) Start(context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.host, m.gossip, m.trace, m.running, m.cancel = h, g, trace, ctx, cancel
-	m.dialers = map[peer.ID]*dialer{}
+	m.dialers, m.protected = map[peer.ID]*dialer{}, map[peer.ID]struct{}{}
 	h.Network().Notify(m.gate.notifiee())
 	m.wg.Go(func() { m.watchConnections(ctx, h, sub) })
 	m.wg.Go(func() { m.pingLoop(ctx, h) })
@@ -300,10 +306,11 @@ func (m *Mesh) newHost() (host.Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	cm, err := basicconnmgr.NewConnManager(ConnsLow, ConnsHigh, basicconnmgr.WithGracePeriod(connGracePeriod))
+	basic, err := basicconnmgr.NewConnManager(m.opts.Limits.Low, m.opts.Limits.High, basicconnmgr.WithGracePeriod(connGracePeriod))
 	if err != nil {
 		return nil, fmt.Errorf("connection manager: %w", err)
 	}
+	cm := trimCounter{basic, m.opts.RelayPeers > config.DefaultRelayPeers}
 	if m.opts.Testing.NewHost != nil {
 		h, err := m.opts.Testing.NewHost(key, cm)
 		if err != nil {
@@ -312,9 +319,7 @@ func (m *Mesh) newHost() (host.Host, error) {
 		}
 		return h, nil
 	}
-	limits := rcmgr.DefaultLimits
-	libp2p.SetDefaultServiceLimits(&limits)
-	rm, err := rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(limits.AutoScale()))
+	rm, err := newResourceManager(m.opts.Limits, libraryLimits().AutoScale(), m.gate)
 	if err != nil {
 		_ = cm.Close()
 		return nil, fmt.Errorf("resource manager: %w", err)

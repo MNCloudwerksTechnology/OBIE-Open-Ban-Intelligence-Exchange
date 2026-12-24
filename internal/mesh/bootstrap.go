@@ -174,11 +174,12 @@ func (m *Mesh) pingLoop(ctx context.Context, h host.Host) {
 }
 
 // ping pings p once; ping.Ping records the round-trip time in the
-// peerstore's latency estimate.
+// peerstore's latency estimate. It uses an open connection only: a peer that
+// was just trimmed or left must not be dialed for it.
 func (m *Mesh) ping(ctx context.Context, h host.Host, p peer.ID) {
 	ctx, cancel := context.WithTimeout(ctx, m.opts.PingInterval)
 	defer cancel()
-	if res := <-ping.Ping(ctx, h, p); res.Error != nil && ctx.Err() == nil {
+	if res := <-ping.Ping(network.WithNoDial(ctx, "ping"), h, p); res.Error != nil && ctx.Err() == nil {
 		m.log.Debug("ping failed", "peer_id", p.String(), "error", res.Error)
 	}
 }

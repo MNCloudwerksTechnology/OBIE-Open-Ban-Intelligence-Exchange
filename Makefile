@@ -237,6 +237,19 @@ resources: build ## Measure one node's memory, CPU and disk in a 3-node mesh: id
 	$(GO) test -tags resources -run '^TestResources$$' -count=1 -v -timeout 0 ./test/resources \
 		-resources.bin=$(BIN_DIR) -resources.verdicts=$(RESOURCESVERDICTS) -resources.rate=$(RESOURCESRATE)
 
+# CLIENTS are the servers `make capacity` connects to the hubs, CAPACITYTIME
+# how long it measures them, CAPACITYLOST for how long it then kills a hub,
+# CAPACITYFLAGS further flags of the test (test/capacity).
+CLIENTS       ?= 1000
+CAPACITYTIME  ?= 5m
+CAPACITYLOST  ?= 2m
+CAPACITYFLAGS ?= -capacity.burst=100
+
+.PHONY: capacity
+capacity: build ## Measure two hubs with CLIENTS connected servers: delivery, memory, CPU, files and traffic, also while a hub is lost; not part of `make ci`
+	$(GO) test -tags capacity -run '^TestCapacity$$' -count=1 -v -timeout 0 ./test/capacity \
+		-capacity.bin=$(BIN_DIR) -capacity.clients=$(CLIENTS) -capacity.for=$(CAPACITYTIME) -capacity.lost=$(CAPACITYLOST) $(CAPACITYFLAGS)
+
 # The trust simulation (ADR 0034): SCENARIO is baseline, reduced (the one CI
 # runs) or one behavior model; SEEDS the number of seeds; TRACE a trace file
 # to replay instead of the synthetic world; OUT the report's directory.

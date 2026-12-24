@@ -35,6 +35,7 @@ first — it is the binding technical baseline.
 | `make test-privileged` | The packages with tests behind the `privileged` build tag; see [Privileged tests](#privileged-tests) |
 | `make fuzz`            | Every fuzz target for `FUZZTIME` each (default `30s`)            |
 | `make soak`            | The soak test: 3 nodes, 50 events/s for 30 min (not in CI)       |
+| `make capacity`        | Two hubs with 1,000 connected servers (not in CI); see [Capacity of a hub](#capacity-of-a-hub) |
 | `make sim-routing`     | The routing simulation of `SCENARIO` (default `reduced`); see [Routing simulation](#routing-simulation) |
 | `make sim-trust`       | The trust simulation's `SCENARIO` (default `reduced`, as in CI)  |
 | `make ci`              | fmt-check, vet, lint, lint-workflows, lint-md, test, test-timing and vuln |
@@ -384,6 +385,28 @@ make soak SOAKTIME=15m SOAKRATE=100
 
 Record the results of a full run in
 [`documentation/operations/performance.md`](documentation/operations/performance.md).
+
+## Capacity of a hub
+
+`make capacity` runs `TestCapacity` in `test/capacity` (build tag
+`capacity`, Linux only): two `obied` processes with the settings of
+[Size a hub](documentation/operations/federation.md#size-a-hub), and
+`CLIENTS` servers, each a real libp2p host with an address and a key of its
+own. They report bans at a steady rate and in bursts, and the test counts
+which events reach which server. It then kills one hub for `CAPACITYLOST`
+and starts it again. It fails if less than 99.9 % of the deliveries between
+connected servers arrive, or if a hub trims or refuses a connection.
+
+It needs no root, but `unshare` with user namespaces, and about 8 GiB of memory
+for 1,000 servers. Run it after a change to the mesh, the gossip or go-libp2p:
+
+```sh
+make capacity                                # 1,000 servers, about 12 minutes
+make capacity CLIENTS=100 CAPACITYTIME=1m
+```
+
+Record the results in
+[`documentation/operations/performance.md`](documentation/operations/performance.md#capacity-of-a-hub).
 
 ## Routing simulation
 

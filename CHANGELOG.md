@@ -89,6 +89,14 @@ All notable changes to OBIE are recorded in this file. The format follows
   log (`group-limited`) show when that prevented a block
   ([ADR 0043](documentation/adr/0043-publisher-groups.md)).
 
+- **Hubs for large fleets.** `mesh.connections` sets how many peers a node
+  keeps and accepts, also per address, and `mesh.relay_peers` how many get
+  every event at once; before, both were fixed at a few dozen
+  ([Size a hub](documentation/operations/federation.md#size-a-hub),
+  [ADR 0055](documentation/adr/0055-hub-capacity.md)). The defaults are
+  unchanged. `obie_peers_refused_total` counts refusals by every limit;
+  `obie_peers_trimmed_total` and `obie_gossip_unsent_total` are new.
+
 - **What the blocks did.** With the nftables backend, the node counts the
   packets each block drops, across restarts and replaced blocks, and remembers
   whether it or another node reported the address first. `obiectl enforced`,
@@ -167,6 +175,9 @@ All notable changes to OBIE are recorded in this file. The format follows
   ([numbers](documentation/operations/performance.md#how-many-attacks-a-node-can-report)).
 - **`obiectl revoke --all` says that peers were told only if they were.** It
   also said so with no peer connected or nothing to withdraw.
+- **Servers in the roster stay connected.** A node with more than 128
+  connections could close those of peers in `trust.publishers` or a roster
+  file that it does not dial itself.
 - **A full store keeps the blocks that publishers agree on.** With
   `store.max_indicators` verdicts held, a trusted publisher that reported
   faster than another pushed out what both had reported, until nothing was
