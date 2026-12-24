@@ -59,11 +59,15 @@ func shareFiles(t *testing.T, dir string) []string {
 // tarballFiles maps the files of a release tarball to their sources in the
 // repository; the binaries are stand-ins.
 var tarballFiles = map[string]string{
-	"install.sh":                  "install.sh",
-	"etc/obie.yaml":               "../documentation/examples/obie.yaml",
-	"systemd/obied.service":       "systemd/obied.service",
-	"fail2ban/action.d/obie.conf": "../contrib/fail2ban/action.d/obie.conf",
+	"install.sh":                    "install.sh",
+	"etc/obie.yaml":                 "../documentation/examples/obie.yaml",
+	"systemd/obied.service":         "systemd/obied.service",
+	"systemd/obied-restore.service": "systemd/obied-restore.service",
+	"fail2ban/action.d/obie.conf":   "../contrib/fail2ban/action.d/obie.conf",
 }
+
+// units are the systemd units install.sh installs.
+var units = []string{"obied.service", "obied-restore.service"}
 
 // newTarball returns the directory of an extracted release tarball.
 func newTarball(t *testing.T) string {
@@ -139,12 +143,13 @@ func TestInstallIsIdempotent(t *testing.T) {
 		t.Fatalf("install.sh: %v\n%s", err, out)
 	}
 	for path, mode := range map[string]os.FileMode{
-		"usr/local/bin/obied":              0o755,
-		"usr/local/bin/obiectl":            0o755,
-		"etc/obie/obie.yaml":               0o640,
-		"etc/obie/obie.yaml.example":       0o644,
-		"etc/systemd/system/obied.service": 0o644,
-		"etc/fail2ban/action.d/obie.conf":  0o644,
+		"usr/local/bin/obied":                      0o755,
+		"usr/local/bin/obiectl":                    0o755,
+		"etc/obie/obie.yaml":                       0o640,
+		"etc/obie/obie.yaml.example":               0o644,
+		"etc/systemd/system/obied.service":         0o644,
+		"etc/systemd/system/obied-restore.service": 0o644,
+		"etc/fail2ban/action.d/obie.conf":          0o644,
 	} {
 		assertMode(t, filepath.Join(root, path), mode)
 	}
@@ -152,8 +157,10 @@ func TestInstallIsIdempotent(t *testing.T) {
 	if got := readFile(t, filepath.Join(root, "etc/obie/obie.yaml")); got != example {
 		t.Error("etc/obie/obie.yaml is not the example configuration")
 	}
-	if got := readFile(t, filepath.Join(root, "etc/systemd/system/obied.service")); got != readFile(t, "systemd/obied.service") {
-		t.Error("the installed unit differs from packaging/systemd/obied.service with the default PREFIX")
+	for _, unit := range units {
+		if got := readFile(t, filepath.Join(root, "etc/systemd/system", unit)); got != readFile(t, "systemd/"+unit) {
+			t.Errorf("the installed unit differs from packaging/systemd/%s with the default PREFIX", unit)
+		}
 	}
 	// Every manual page and completion script of the tarball is installed
 	// where man and the shells find it, and nothing else.
@@ -197,8 +204,8 @@ func TestInstallIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 {
-		t.Errorf("etc/systemd/system holds %d entries, want only obied.service", len(entries))
+	if len(entries) != len(units) {
+		t.Errorf("etc/systemd/system holds %d entries, want only %v", len(entries), units)
 	}
 }
 
@@ -211,9 +218,11 @@ func TestInstallPrefix(t *testing.T) {
 	}
 	assertMode(t, filepath.Join(root, "opt/obie/bin/obied"), 0o755)
 	assertMode(t, filepath.Join(root, "opt/obie/share/man/man1/obiectl.1"), 0o644)
-	unit := readFile(t, filepath.Join(root, "etc/systemd/system/obied.service"))
-	if strings.Contains(unit, "/usr/local/bin") || !strings.Contains(unit, "ExecStart=/opt/obie/bin/obied --config") {
-		t.Errorf("unit does not use PREFIX /opt/obie:\n%s", unit)
+	for _, name := range units {
+		unit := readFile(t, filepath.Join(root, "etc/systemd/system", name))
+		if strings.Contains(unit, "/usr/local/bin") || !strings.Contains(unit, "ExecStart=/opt/obie/bin/obied ") {
+			t.Errorf("%s does not use PREFIX /opt/obie:\n%s", name, unit)
+		}
 	}
 	// Without /etc/fail2ban the action is not installed, only pointed to.
 	if _, err := os.Stat(filepath.Join(root, "etc/fail2ban")); !os.IsNotExist(err) {

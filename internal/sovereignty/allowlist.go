@@ -93,6 +93,7 @@ type Allowlist struct {
 	// files and warnings are what Build loaded and could not determine.
 	files    []FileLoad
 	warnings []Warning
+	learned  Learned
 }
 
 // FileLoad is what the allow-list loaded from one of the allowlist.files.

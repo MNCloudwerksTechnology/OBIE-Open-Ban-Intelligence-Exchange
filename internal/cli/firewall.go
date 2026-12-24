@@ -10,13 +10,20 @@ import (
 	"strings"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
+	"github.com/MNCloudwerksTechnology/obie/internal/logging"
 )
 
 // teardownFirewall removes the nftables table inet obie; tests replace it.
 var teardownFirewall = func(ctx context.Context) error {
 	return nft.New(nft.Options{}, slog.New(slog.DiscardHandler)).Teardown(ctx)
+}
+
+// restoreFirewall applies the stopped node's blocks; tests replace it.
+var restoreFirewall = func(ctx context.Context, cfg *config.Config, logs *logging.Factory) (int, error) {
+	return daemon.RestoreFirewall(ctx, cfg, logs, daemon.Testing{})
 }
 
 // teardownRecord is the file in the unit's runtime directory in which the
@@ -109,5 +116,35 @@ func runTeardownFirewall(args []string, stdout, stderr io.Writer) int {
 		return ExitFailure
 	}
 	_, _ = fmt.Fprintf(stderr, "%s: table inet %s removed; nothing is blocked by OBIE anymore\n", program, nft.Table)
+	return ExitOK
+}
+
+// runRestoreFirewall puts the blocks the stopped node has stored into the
+// table inet obie, as the unit obied-restore.service does before the network
+// starts (ADR 0038). SIGTERM, delivered as ctx, ends it.
+func runRestoreFirewall(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	const program = "obied restore-firewall"
+	fs := newFlagSet(program)
+	configPath := fs.String("config", config.DefaultPath, "path to the YAML configuration `file`")
+	if code, done := parseNoArgs(fs, args, stdout, stderr); done {
+		return code
+	}
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		configProblem(*configPath, err).write(stderr, program)
+		return ExitInvalidConfig
+	}
+	if cfg.Node.Mode != config.ModeEnforce || cfg.Enforce.Backend != config.BackendNFTables {
+		_, _ = fmt.Fprintf(stderr, "%s: nothing to restore: the node does not block through nftables\n", program)
+		return ExitOK
+	}
+	// What goes well is one line, not one per block.
+	level, _ := logging.ParseLevel(cfg.Log.Level)
+	n, err := restoreFirewall(ctx, cfg, logging.New(stderr, max(level, slog.LevelWarn)))
+	if err != nil {
+		restoreProblem(err).write(stderr, program)
+		return ExitFailure
+	}
+	_, _ = fmt.Fprintf(stderr, "%s: table inet %s holds %d stored blocks\n", program, nft.Table, n)
 	return ExitOK
 }

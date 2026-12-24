@@ -41,6 +41,9 @@ type reloader struct {
 	audit *audit.Log
 	// console applies the console settings; nil without console.
 	console func(config.Console)
+	// learned keeps what building an allow-list found out; nil keeps
+	// nothing.
+	learned func(*sovereignty.Allowlist)
 	// loads records the outcome of every reload; nil records nothing.
 	loads *configLoads
 	log   *slog.Logger
@@ -64,6 +67,9 @@ func (r *reloader) reload(ctx context.Context) error {
 	allow, err := sovereignty.Build(ctx, &allowCfg, r.env, r.log)
 	if err != nil {
 		return r.reject(fmt.Errorf("allow-list: %w", err))
+	}
+	if r.learned != nil {
+		r.learned(allow)
 	}
 	// SetTrust is the only step that can fail; it comes first.
 	if err := r.mesh.SetTrust(next.Trust); err != nil {

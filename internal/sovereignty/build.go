@@ -71,7 +71,8 @@ func interfaceAddrs() ([]netip.Addr, error) {
 // and bootstrap names that cannot be determined are logged, skipped and
 // kept as the allow-list's Warnings.
 func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (*Allowlist, error) {
-	env = env.withDefaults()
+	var learned Learned
+	env = learned.recording(env.withDefaults())
 	entries := Builtin()
 	if env.OmitDocumentationRanges {
 		entries = slices.Clone(builtin)
@@ -95,7 +96,7 @@ func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (
 	self, selfWarnings := selfEntries(cfg.Mesh.Listen, env, log)
 	bootstrap, bootstrapWarnings := bootstrapEntries(ctx, cfg.Mesh.Bootstrap, env, log)
 	a := NewAllowlist(slices.Concat(entries, self, bootstrap)...)
-	a.files, a.warnings = files, slices.Concat(selfWarnings, bootstrapWarnings)
+	a.files, a.warnings, a.learned = files, slices.Concat(selfWarnings, bootstrapWarnings), learned
 	return a, nil
 }
 

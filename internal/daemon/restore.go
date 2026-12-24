@@ -1,0 +1,138 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/decision"
+	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
+	"github.com/MNCloudwerksTechnology/obie/internal/identity"
+	"github.com/MNCloudwerksTechnology/obie/internal/logging"
+	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
+	"github.com/MNCloudwerksTechnology/obie/internal/statedir"
+	"github.com/MNCloudwerksTechnology/obie/internal/store"
+	"github.com/MNCloudwerksTechnology/obie/internal/version"
+)
+
+// ErrUnknownAddresses means that the addresses the node must not block
+// cannot all be told before the network is up, so no block was restored.
+var ErrUnknownAddresses = errors.New("not every protected address is known yet")
+
+// saveLearned keeps what building allow found out about the host and the
+// bootstrap peers for RestoreFirewall at the next boot.
+func saveLearned(stateDir string, allow *sovereignty.Allowlist, log *slog.Logger) {
+	if err := sovereignty.SaveLearned(stateDir, allow.Learned()); err != nil {
+		log.Warn("cannot record the protected addresses; blocks may not be restored at the next boot until the node has started",
+			"error", err)
+	}
+}
+
+// RestoreFirewall applies the blocks the stopped node has stored, once,
+// and returns how many entries the firewall then holds. It decides like the
+// node does, with the operator's overrides and allow-list, but asks no
+// network: for the addresses of this host and of peers given by name it
+// uses what the node recorded, and restores nothing if one is missing
+// (ADR 0038). It is meant to run before the network starts. Without a
+// stored block to restore, in observe mode and with a backend that does
+// not outlive the process it does nothing.
+func RestoreFirewall(ctx context.Context, cfg *config.Config, logs *logging.Factory, testing Testing) (applied int, err error) {
+	if cfg.Node.Mode != config.ModeEnforce || cfg.Enforce.Backend != config.BackendNFTables {
+		return 0, nil
+	}
+	dir := filepath.Join(cfg.Node.StateDir, store.DirName)
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return 0, nil // the node never ran
+	}
+	backend, err := newEnforcer(cfg.Enforce, testing.NFTablesNetNS, logs.Logger(enforceComponent))
+	if err != nil {
+		return 0, err
+	}
+	return restore(ctx, cfg, logs, testing, backend)
+}
+
+func restore(ctx context.Context, cfg *config.Config, logs *logging.Factory, testing Testing, backend enforce.Enforcer) (applied int, err error) {
+	if err := statedir.Check(cfg.Node.StateDir, version.Version); err != nil {
+		return 0, fmt.Errorf("state directory: %w", err)
+	}
+	id, err := identity.Load(cfg.Node.StateDir)
+	if err != nil {
+		return 0, fmt.Errorf("node identity: %w", err)
+	}
+	allow, err := knownAllowlist(ctx, cfg, testing)
+	if err != nil {
+		return 0, err
+	}
+	db := nodeStore(cfg, id.PeerID(), logs)
+	if err := db.Start(ctx); err != nil {
+		return 0, fmt.Errorf("store: %w", err)
+	}
+	defer func() {
+		if stopErr := db.Stop(context.WithoutCancel(ctx)); stopErr != nil {
+			err = errors.Join(err, fmt.Errorf("store: %w", stopErr))
+		}
+	}()
+	engine := decision.New(db, decision.NewPolicy(id.PeerID(), cfg.Trust, cfg.Decision), logs.Logger(decision.Name),
+		decision.Options{Allowlist: allow})
+	gate := enforce.NewGate(cfg.Node.Mode, func() {}, logs.Logger(enforceComponent))
+	engine.Subscribe(gate.Handle)
+	if err := engine.Start(ctx); err != nil {
+		return 0, fmt.Errorf("decision engine: %w", err)
+	}
+	defer func() { err = errors.Join(err, engine.Stop(context.WithoutCancel(ctx))) }()
+	reconciler := enforce.NewReconciler(gate, backend, enforce.Options{
+		Backend:    string(cfg.Enforce.Backend),
+		MaxEntries: cfg.Enforce.MaxEntries,
+		Interval:   cfg.Enforce.ReconcileInterval.Std(),
+		Allowlist:  engine.Allowlist,
+	}, logs.Logger(enforceComponent))
+	ctx, cancel := context.WithTimeout(ctx, enforce.PassTimeout)
+	defer cancel()
+	if err := reconciler.Reconcile(ctx); err != nil {
+		return 0, err
+	}
+	return reconciler.Status().Applied, nil
+}
+
+// knownAllowlist builds the allow-list from the configuration and what the
+// node recorded, without the network.
+func knownAllowlist(ctx context.Context, cfg *config.Config, testing Testing) (*sovereignty.Allowlist, error) {
+	learned, err := sovereignty.LoadLearned(cfg.Node.StateDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnknownAddresses, err)
+	}
+	env := learned.Env()
+	env.OmitDocumentationRanges = testing.AllowDocumentationRanges
+	allow, err := sovereignty.Build(ctx, cfg, env, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return nil, fmt.Errorf("allow-list: %w", err)
+	}
+	var unknown []error
+	for _, w := range allow.Warnings() {
+		what := "the bootstrap peer " + w.Subject
+		if w.Source == sovereignty.SourceSelf {
+			what = "this server's interface addresses"
+		}
+		unknown = append(unknown, fmt.Errorf("%w: %s: %w", ErrUnknownAddresses, what, w.Err))
+	}
+	if len(unknown) > 0 {
+		return nil, unknown[0] // one is enough to say what to do
+	}
+	return allow, nil
+}
+
+// nodeStore returns the node's store as cfg configures it, for the node with
+// peer ID self.
+func nodeStore(cfg *config.Config, self string, logs *logging.Factory) *store.DB {
+	return store.New(filepath.Join(cfg.Node.StateDir, store.DirName), logs.Logger(store.Name), store.Options{
+		MaxIndicators:  cfg.Store.MaxIndicators,
+		EndedRetention: cfg.Store.EndedRetention.Std(),
+		Self:           self,
+		Trusted:        cfg.Trust.Trusted(),
+	})
+}

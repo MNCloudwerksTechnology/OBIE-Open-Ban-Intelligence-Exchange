@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/logging"
 )
 
 // fakeTeardown replaces the nftables teardown for the test, counting calls
@@ -131,5 +132,35 @@ func TestTeardownFirewallNeedsCapNetAdmin(t *testing.T) {
 	code, _, stderr := runObied(t, "teardown-firewall")
 	if code != ExitFailure || !strings.Contains(stderr, "CAP_NET_ADMIN") {
 		t.Errorf("code %d, stderr %q", code, stderr)
+	}
+}
+
+// TestRestoreFirewall: the boot step says in one line what it did, touches
+// nothing where the node does not block, and fails with a next step.
+func TestRestoreFirewall(t *testing.T) {
+	const enforcing = "node:\n  mode: enforce\nenforce:\n  backend: nftables\n"
+	for _, tt := range []struct {
+		name, config string
+		err          error
+		wantCode     int
+		wantCalls    int
+		wantErr      string
+	}{
+		{"restores", enforcing, nil, ExitOK, 1, "table inet obie holds 3 stored blocks"},
+		{"observe mode", "enforce:\n  backend: nftables\n", nil, ExitOK, 0, "nothing to restore"},
+		{"dryrun backend", "node:\n  mode: enforce\nenforce:\n  backend: dryrun\n", nil, ExitOK, 0, "nothing to restore"},
+		{"invalid configuration", "trust:\n  default_weight: 8\n", nil, ExitInvalidConfig, 0, "is invalid"},
+		{"failure", enforcing, errors.New("store: boom"), ExitFailure, 1, "the stored blocks were not restored: store: boom"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			orig := restoreFirewall
+			restoreFirewall = func(context.Context, *config.Config, *logging.Factory) (int, error) { calls++; return 3, tt.err }
+			t.Cleanup(func() { restoreFirewall = orig })
+			code, stdout, stderr := runObied(t, "restore-firewall", "--config", writeConfig(t, tt.config))
+			if code != tt.wantCode || calls != tt.wantCalls || stdout != "" || !strings.Contains(stderr, tt.wantErr) {
+				t.Errorf("code %d, calls %d, stdout %q, stderr %q", code, calls, stdout, stderr)
+			}
+		})
 	}
 }

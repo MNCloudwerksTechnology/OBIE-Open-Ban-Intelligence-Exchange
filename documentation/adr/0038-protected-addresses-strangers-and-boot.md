@@ -70,3 +70,47 @@ of verdicts this node never saw, the rest is lost, and such a verdict
 counts if it still arrives. With `trust.default_weight` above 0, strangers
 count in decisions but share the strangers' allowance. `Get` no longer
 returns strangers' revocations and replaced verdicts; nothing used it.
+
+## Blocks at boot
+
+**Context.** A reboot empties the kernel's tables. `obied` starts after
+`network-online.target`, because it listens and dials, and public services do
+not wait for it: between their start and the first reconciler pass every
+stored block was open, for as long as the network took to be complete.
+
+**Decision.** A second unit, `obied-restore.service`, runs
+`obied restore-firewall` before `network-pre.target`, when no interface has
+an address yet.
+
+- **The same decision as the node's.** The command opens the event store and
+  runs the decision engine, the gate and one pass of the reconciler, then
+  exits. Overrides, expiries, the allow-list and `enforce.max_entries` count
+  as always, and there is no second copy of the blocks that could be stale.
+- **Protected addresses without a network.** Interface addresses and those
+  that names in `mesh.bootstrap` resolve to are unknown this early. The node
+  records them in `<state_dir>/addresses.json` whenever it builds its
+  allow-list, and keeps the last known ones for a name that does not resolve.
+  The command adds the addresses the host has already.
+- **It fails open.** If a protected address cannot be told, or anything else
+  goes wrong, no block is restored and the boot goes on; `obied` applies the
+  blocks when it starts. Locking the operator out is worse than the gap. For
+  the same reason the unit has 60 s.
+- **Ordering.** `DefaultDependencies=no`, since some systems configure the
+  network before `sysinit.target`; after `nftables.service`, whose
+  configuration usually starts with `flush ruleset`; and without
+  `StateDirectory=` or `PrivateTmp=`, which would order the unit after the
+  mount of `/var` and, if that needs the network, make a cycle.
+- `obied.service` enables it with `Also=`. `install.sh` enables it on an
+  upgrade where obied is enabled.
+
+**Alternatives.** Starting `obied` before the network: the mesh, DNS lookups
+and the interface addresses would all have to cope with a network that comes
+later. A saved copy of the nftables table: it can hold addresses that were
+allowed since. Making public services wait for `obied`: a node that does not
+start would take them down, and OBIE does not know them all.
+
+**Consequences.** The network starts later by the time the command takes to
+open the store and decide. A block whose address became the server's or a
+peer's while the server was off is restored until `obied` runs; addresses in
+`allowlist.cidrs` never are. An older release does not know the command, so
+whoever goes back to one disables the unit.

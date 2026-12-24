@@ -9,9 +9,10 @@
 # into $PREFIX/bin, their manual pages and bash, zsh and fish completions
 # below $PREFIX/share, the example configuration as /etc/obie/obie.yaml
 # (only if there is none; the current example always goes to
-# /etc/obie/obie.yaml.example), the systemd unit obied.service and, if
-# Fail2Ban is installed, its action obie.conf. Running it again upgrades
-# the binaries, the manual pages, the completions, the unit and the action
+# /etc/obie/obie.yaml.example), the systemd units obied.service and
+# obied-restore.service and, if Fail2Ban is installed, its action obie.conf.
+# Running it again upgrades the binaries, the manual pages, the completions,
+# the units and the action, enables obied-restore.service if obied is enabled,
 # and changes nothing else, so it is also the upgrade path. It never starts
 # or restarts obied.
 #
@@ -64,7 +65,7 @@ bash-completion/completions/obied bash-completion/completions/obiectl
 zsh/site-functions/_obied zsh/site-functions/_obiectl
 fish/vendor_completions.d/obied.fish fish/vendor_completions.d/obiectl.fish"
 
-for f in bin/obied bin/obiectl etc/obie.yaml systemd/obied.service fail2ban/action.d/obie.conf; do
+for f in bin/obied bin/obiectl etc/obie.yaml systemd/obied.service systemd/obied-restore.service fail2ban/action.d/obie.conf; do
 	[ -f "$src/$f" ] || die "$src/$f is missing; run install.sh from an extracted release tarball"
 done
 for f in $docs; do
@@ -114,10 +115,12 @@ else
 fi
 
 install -d -m 0755 "$unitdir"
-sed "s#/usr/local/bin/#$PREFIX/bin/#g" "$src/systemd/obied.service" >"$unitdir/obied.service.tmp"
-chmod 0644 "$unitdir/obied.service.tmp"
-mv -f "$unitdir/obied.service.tmp" "$unitdir/obied.service"
-log "installed $unitdir/obied.service"
+for unit in obied-restore.service obied.service; do
+	sed "s#/usr/local/bin/#$PREFIX/bin/#g" "$src/systemd/$unit" >"$unitdir/$unit.tmp"
+	chmod 0644 "$unitdir/$unit.tmp"
+	mv -f "$unitdir/$unit.tmp" "$unitdir/$unit"
+	log "installed $unitdir/$unit"
+done
 
 if [ -d "$f2bdir" ]; then
 	install -m 0644 "$src/fail2ban/action.d/obie.conf" "$f2bdir/obie.conf"
@@ -130,6 +133,11 @@ fi
 # daemon-reload would fail after everything is installed.
 if [ -z "$DESTDIR" ] && [ -d /run/systemd/system ]; then
 	systemctl daemon-reload
+	# A node enabled before obied-restore.service existed.
+	if systemctl is-enabled --quiet obied && ! systemctl is-enabled --quiet obied-restore; then
+		systemctl enable --quiet obied-restore
+		log "enabled obied-restore.service: it restores the stored blocks at boot, before the network starts"
+	fi
 	if systemctl is-active --quiet obied; then
 		log "obied is running; restart it to use the new version: systemctl restart obied"
 		exit 0
