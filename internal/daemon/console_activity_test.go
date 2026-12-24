@@ -32,7 +32,7 @@ func actions(entries []console.ActivityEntry) []string {
 // reload is not recorded.
 func TestAuditReloads(t *testing.T) {
 	f := newReloadFixture(t)
-	log := newAuditLog("", func() config.Mode { return f.gate.Mode() }, slog.New(slog.DiscardHandler))
+	log := newAuditLog("", 0, func() config.Mode { return f.gate.Mode() }, slog.New(slog.DiscardHandler))
 	f.rl.audit = log
 	activity := consoleActivity{log: log}
 
@@ -77,7 +77,7 @@ func TestAuditReloads(t *testing.T) {
 // where a page ended, and the live feed continues after the page.
 func TestConsoleActivityTimeline(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.jsonl")
-	log := newAuditLog(path, func() config.Mode { return config.ModeEnforce }, slog.New(slog.DiscardHandler))
+	log := newAuditLog(path, 0, func() config.Mode { return config.ModeEnforce }, slog.New(slog.DiscardHandler))
 	if err := log.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -156,14 +156,14 @@ func TestConsoleActivityTimeline(t *testing.T) {
 // TestConsoleActivityWithoutFile: without audit.path the timeline comes
 // from memory and names no file error; a file obied cannot read names one.
 func TestConsoleActivityWithoutFile(t *testing.T) {
-	log := newAuditLog("", func() config.Mode { return config.ModeObserve }, slog.New(slog.DiscardHandler))
+	log := newAuditLog("", 0, func() config.Mode { return config.ModeObserve }, slog.New(slog.DiscardHandler))
 	log.Write(audit.ModeChanged("enforce", "observe"))
 	p, err := consoleActivity{log: log}.Timeline(console.ActivityFilter{}, "", 10)
 	if err != nil || !p.Memory || p.FileErr != "" || p.Path != "" || len(p.Entries) != 1 {
 		t.Errorf("page = %+v, %v", p, err)
 	}
 
-	stopped := newAuditLog(filepath.Join(t.TempDir(), "audit.jsonl"), func() config.Mode { return config.ModeObserve },
+	stopped := newAuditLog(filepath.Join(t.TempDir(), "audit.jsonl"), 0, func() config.Mode { return config.ModeObserve },
 		slog.New(slog.DiscardHandler))
 	p, err = consoleActivity{log: stopped}.Timeline(console.ActivityFilter{}, "", 10)
 	if err != nil || !p.Memory || !strings.Contains(p.FileErr, "not open") {

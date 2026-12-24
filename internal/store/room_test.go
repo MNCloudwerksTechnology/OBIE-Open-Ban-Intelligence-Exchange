@@ -228,7 +228,9 @@ func TestRoomFollowsTheDatabase(t *testing.T) {
 	rng := rand.New(rand.NewPCG(4, 190)) // #nosec G404 -- reproducible test data.
 	clk := newClock()
 	const limit = 40
-	db := newRoomDB(t, clk, limit)
+	opts := roomOptions(clk, limit)
+	opts.MaxAge = 200 * time.Minute // shorter than some verdicts live
+	db := startDB(t, NewMemory(discardLogger(), opts))
 	publishers := []string{pubA, pubB, pubC, "s1", "s2", "s3"}
 	var sent []*obieproto.Event
 	owns := 0
@@ -255,6 +257,11 @@ func TestRoomFollowsTheDatabase(t *testing.T) {
 		case k < 37:
 			clk.Advance(time.Duration(rng.IntN(20)) * time.Minute)
 			if err := db.Sweep(clk.Now()); err != nil {
+				t.Fatal(err)
+			}
+		case k < 38 && rng.IntN(3) == 0:
+			key := on(rng.IntN(30)).Key()
+			if _, err := db.Erase(func(indicator string) bool { return indicator == key }); err != nil {
 				t.Fatal(err)
 			}
 		case k < 38:

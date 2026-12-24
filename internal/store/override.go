@@ -55,7 +55,7 @@ func (s *DB) changeOverride(indicator string, o *Override, now time.Time) (chang
 		}
 		return err == nil, err
 	}
-	if err := s.update(func(txn *badger.Txn) error { return replaceOverride(txn, indicator, o, now) }); err != nil {
+	if err := s.update(func(txn *badger.Txn) error { return s.replaceOverride(txn, indicator, o, now) }); err != nil {
 		return false, err
 	}
 	return true, s.sync()
@@ -243,14 +243,14 @@ func deleteOverride(txn *badger.Txn, key []byte) (Override, error) {
 	return old, txn.Delete(key)
 }
 
-// archiveOverride keeps the expired override o until OverrideRetention
-// after its expiry, replacing an earlier one on the same indicator.
-func archiveOverride(txn *badger.Txn, o *Override) error {
+// archiveOverride keeps the expired override o until overrideExpiry,
+// replacing an earlier one on the same indicator.
+func (s *DB) archiveOverride(txn *badger.Txn, o *Override) error {
 	data, err := json.Marshal(o)
 	if err != nil {
 		return err
 	}
 	e := badger.NewEntry(expiredOverrideKey(o.Indicator.Key()), data)
-	e.ExpiresAt = badgerExpiry(o.ExpiresAt.Add(OverrideRetention))
+	e.ExpiresAt = badgerExpiry(s.overrideExpiry(o))
 	return txn.SetEntry(e)
 }

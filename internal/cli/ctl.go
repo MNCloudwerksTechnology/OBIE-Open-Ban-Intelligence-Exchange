@@ -112,6 +112,9 @@ func writeStatusTable(w io.Writer, s *admin.StatusResponse, ctl string) error {
 	_, _ = fmt.Fprintf(tw, "Version:\t%s\n", s.Version)
 	_, _ = fmt.Fprintf(tw, "Uptime:\t%s\n", formatDuration(s.Uptime()))
 	_, _ = fmt.Fprintf(tw, "Ready:\t%s\n", yesNo(s.Ready))
+	if line := outgoingLine(s.Outgoing); line != "" {
+		_, _ = fmt.Fprintf(tw, "Waiting:\t%s\n", line)
+	}
 	for _, line := range configurationLines(s.Configuration) {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\n", line[0], line[1])
 	}
@@ -130,6 +133,27 @@ func writeStatusTable(w io.Writer, s *admin.StatusResponse, ctl string) error {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", name, sub.State, yesNo(sub.Ready), orDash(sub.Error), orDash(sub.Detail))
 	}
 	return tw.Flush()
+}
+
+// outgoingLine says what waits to be sent to the peers; empty if nothing
+// does.
+func outgoingLine(o *admin.OutgoingStatus) string {
+	if o == nil || o.Withdrawals+o.Reports == 0 {
+		return ""
+	}
+	when := "until a peer is connected"
+	if o.Peers > 0 {
+		when = "sent within about " + formatDuration(max(time.Duration(o.Seconds*float64(time.Second)).Round(time.Second), time.Second))
+	}
+	return fmt.Sprintf("%s and %s to the peers, %s", countOf(o.Withdrawals, "withdrawal"), countOf(o.Reports, "report"), when)
+}
+
+// countOf writes a number of things named by a noun with a regular plural.
+func countOf(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
 }
 
 // configurationLines says what the operator must know about the

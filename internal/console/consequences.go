@@ -112,7 +112,7 @@ func (w *consequenceWriter) unoverride() []consequence {
 }
 
 // unreachableText says what happens to an event while no peer is reachable.
-const unreachableText = "No peer is reachable now. This node stores it and counts it at once, and sends it as soon as a peer is reachable (unless obied restarts before)."
+const unreachableText = "No peer is reachable now. This node stores it and counts it at once, and sends it as soon as a peer is reachable."
 
 func (w *consequenceWriter) report() []consequence {
 	pl, rep := w.review.Planned, w.req.Report
@@ -166,8 +166,8 @@ func (w *consequenceWriter) revoke() []consequence {
 	return append(out, consequence{Text: "A revoked verdict cannot be restored; report the address again to issue a new one."})
 }
 
-// backlog says that an event waits behind the node's events held while no
-// peer was reachable, and how long sending those takes; none if none wait.
+// backlog says that an event waits behind other events of the node, and how
+// long sending those takes; none if none wait.
 func (w *consequenceWriter) backlog() []consequence {
 	if w.review.Backlog == 0 {
 		return nil
@@ -176,8 +176,7 @@ func (w *consequenceWriter) backlog() []consequence {
 	if w.review.Peers == 0 {
 		when += " once a peer is reachable"
 	}
-	return []consequence{{Level: "warning", Text: fmt.Sprintf("It goes out after the %s that wait to be sent, %s. "+
-		"They wait in memory only: if obied restarts before, they are not sent.",
+	return []consequence{{Level: "warning", Text: fmt.Sprintf("It goes out after the %s that wait to be sent, %s.",
 		plural(w.review.Backlog, "event of this node", "events of this node"), when)}}
 }
 

@@ -290,6 +290,8 @@ TTL, optional MITRE technique IDs and the publisher's peer ID, and is only
 sent to connected peers, which a closed mesh limits to the listed ones.
 Metrics labels never carry IP addresses or peer
 IDs. Private addresses are never published.
+[Privacy](documentation/operations/privacy.md) lists what a node stores and how
+to limit and erase it.
 
 **Remaining risk.** Every verdict tells your peers that your node, at that
 time, was attacked on that protocol, and so which services you run. The

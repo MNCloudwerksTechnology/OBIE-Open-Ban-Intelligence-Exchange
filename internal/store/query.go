@@ -23,7 +23,7 @@ func (s *DB) Get(id string) (*obieproto.Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	if ev.Expired(s.opts.Now()) {
+	if s.expired(ev, s.opts.Now()) {
 		return nil, ErrNotFound
 	}
 	return ev, nil
@@ -59,7 +59,7 @@ func (s *DB) ActiveVerdicts(indicatorKey string, now time.Time) ([]*obieproto.Ev
 			if err != nil {
 				return err
 			}
-			if rec.active(now) {
+			if s.active(rec, now) {
 				out = append(out, rec.Event)
 			}
 		}
@@ -80,7 +80,7 @@ func (s *DB) FirstReports(indicatorKey string, now time.Time) (map[string]time.T
 			if err != nil {
 				return err
 			}
-			if rec.active(now) {
+			if s.active(rec, now) {
 				out[rec.Event.Publisher.PeerID] = rec.first()
 			}
 		}
@@ -145,7 +145,7 @@ func (s *DB) ListIndicators(now time.Time, filter Filter, page Page) (IndicatorP
 			if err != nil {
 				return err
 			}
-			if rec.active(now) {
+			if s.active(rec, now) {
 				cur.Indicator = rec.Event.Indicator
 				cur.Verdicts = append(cur.Verdicts, rec.Event)
 			}
@@ -190,7 +190,7 @@ func (s *DB) PublisherVerdicts(publisher string, now time.Time, page Page) (Verd
 			if err != nil {
 				return err
 			}
-			if !rec.active(now) {
+			if !s.active(rec, now) {
 				continue
 			}
 			if len(out.Verdicts) == limit {

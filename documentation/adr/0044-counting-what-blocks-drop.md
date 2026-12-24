@@ -1,6 +1,8 @@
 # ADR 0044: Counting what the blocks drop, and who reported first
 
 - **Status:** Accepted
+- **Amended by:** [ADR 0051](0051-retention-limit-and-erasure.md):
+  `node.retention` limits how long ended blocks stay
 - **Date:** 2026-12-24
 - **Work package:** [#4042](https://openproject.niew.dev/work_packages/4042)
 

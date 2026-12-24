@@ -138,10 +138,13 @@ type ActionOutcome struct {
 	// next refresh of the verdict in EventIDs.
 	EventIDs  []string
 	Coalesced bool
+	// Unsent is set for a revoked verdict that no peer got: it still waited
+	// to be sent.
+	Unsent bool
 	// Held is set if the events issued wait to be sent: for a peer, with
-	// Peers 0, or behind other events waiting for Peers peers. Peers
-	// counts the peers on the topic; Backlog the events that wait, these
-	// included, and BacklogWait estimates how long sending them takes.
+	// Peers 0, or for their turn. Peers counts the peers on the topic;
+	// Backlog the events that wait and go out no later, these included,
+	// and BacklogWait estimates how long sending them takes.
 	Held        bool
 	Peers       int
 	Backlog     int

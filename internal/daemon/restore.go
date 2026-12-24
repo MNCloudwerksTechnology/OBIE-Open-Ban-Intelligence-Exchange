@@ -110,7 +110,7 @@ func restore(ctx context.Context, cfg *config.Config, logs *logging.Factory, tes
 		}
 	}()
 	engine := decision.New(db, decision.NewPolicy(id.PeerID(), cfg.Trust, cfg.Decision), logs.Logger(decision.Name),
-		decision.Options{Allowlist: allow})
+		decision.Options{Allowlist: allow, MaxAge: cfg.Node.Retention.Std()})
 	gate := enforce.NewGate(mode, func() {}, logs.Logger(enforceComponent))
 	engine.Subscribe(gate.Handle)
 	if err := engine.Start(ctx); err != nil {
@@ -188,6 +188,7 @@ func nodeStore(cfg *config.Config, self string, logs *logging.Factory) *store.DB
 	return store.New(filepath.Join(cfg.Node.StateDir, store.DirName), logs.Logger(store.Name), store.Options{
 		MaxIndicators:  cfg.Store.MaxIndicators,
 		EndedRetention: cfg.Store.EndedRetention.Std(),
+		MaxAge:         cfg.Node.Retention.Std(),
 		Self:           self,
 		Trusted:        cfg.Trust.Trusted(),
 		Agreement:      decision.NewPolicy(self, cfg.Trust, cfg.Decision).Agree,

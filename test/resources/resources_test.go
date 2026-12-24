@@ -256,6 +256,7 @@ func writeConfig(t *testing.T, n *node, all, bootstrap []*node) {
 	// forwards the other's.
 	fmt.Fprintf(&b, "  rate_limit:\n    publisher: {events_per_second: %g, burst: %d}\n    peer: {events_per_second: %g, burst: %d}\n",
 		2**rate, int(10**rate), 4**rate, int(20**rate))
+	fmt.Fprintf(&b, "  send_limit: {events_per_second: %g, burst: %d}\n", 2**rate, int(5**rate))
 	b.WriteString("trust:\n  publishers:\n")
 	for _, peer := range all {
 		if peer != n {

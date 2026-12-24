@@ -22,6 +22,7 @@ import (
 	pb "github.com/libp2p/go-libp2p-pubsub/pb"
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"golang.org/x/time/rate"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/eventtrace"
@@ -40,22 +41,13 @@ var ErrNotLocal = errors.New("event was not published by this node")
 // neighbor crowd out the events of honest ones before the limits see it.
 const validateQueueBursts = 4
 
-// maxHeld bounds the events held while no peer is on the topic; beyond
-// it the oldest is dropped (ADR 0026).
-const maxHeld = 10000
+// sendMargin is how long an event that waited must still live to be sent;
+// one about to expire is not worth a peer's validation.
+const sendMargin = time.Minute
 
-// heldMargin is how long a held event must still live to be sent when a
-// peer joins; one about to expire is not worth a peer's validation.
-const heldMargin = time.Minute
-
-// Held events go out in batches of heldBatch every heldInterval, 8 a
-// second: GossipSub drops what exceeds its per-peer queue of 32 messages,
-// and a peer ignores this node's events beyond its mesh.rate_limit
-// publisher bucket (10 a second, burst 50 by default), both unseen.
-const (
-	heldBatch    = 16
-	heldInterval = 2 * time.Second
-)
+// retryInterval is when sending is tried again while events wait for a peer
+// or after a failure, should no peer join before.
+const retryInterval = 2 * time.Second
 
 // MaxRPCSize bounds a GossipSub RPC, which bundles messages and control
 // data, in both directions: a peer sending a larger one has its stream
@@ -72,6 +64,9 @@ type Options struct {
 	// and per forwarding peer (mesh.rate_limit); unusable (e.g. zero)
 	// buckets take the defaults of config.Default.
 	PublisherLimit, PeerLimit config.TokenBucket
+	// SendLimit paces the node's own events (mesh.send_limit); an unusable
+	// bucket takes the default. See SendLimit.
+	SendLimit config.TokenBucket
 	// Admits reports whether events signed by publisher, a peer ID, are
 	// stored and relayed; nil admits every publisher. It is called
 	// concurrently on the validation path and must be fast.
@@ -146,30 +141,15 @@ type Gossip struct {
 	// trace records the node's publications; nil for none.
 	trace *eventtrace.Writer
 
-	// pubMu serializes the node's publications, so that held events go
-	// out before any later one, and guards the fields below.
+	// pubMu serializes the node's publications, so that they go out in
+	// order, and guards the fields below.
 	pubMu sync.Mutex
-	// held are the node's events published while no peer was on the
-	// topic, and those published after them while they wait, oldest
-	// first; they are sent in batches once a peer is on the topic
-	// (ADR 0026). heldLimit bounds them; heldBatch and heldInterval pace
-	// them, and lastBatch is when the last batch went out. sent, expired
-	// and dropped count what happened to them since they were last all
-	// sent.
-	held                   []heldEvent
-	heldLimit, heldBatch   int
-	heldInterval           time.Duration
-	lastBatch              time.Time
-	sent, expired, dropped int
-	// wake starts sending held events at once, rather than on the next
-	// tick.
+	// limiter paces them. sent and expired count what became of the events
+	// that had to wait since none did.
+	limiter       *rate.Limiter
+	sent, expired int
+	// wake starts sending waiting events at once.
 	wake chan struct{}
-}
-
-// heldEvent is an event waiting for a peer, with its encoding.
-type heldEvent struct {
-	event *obieproto.Event
-	data  []byte
 }
 
 // New joins the topic on h, which must be listening, and starts relaying.
@@ -194,6 +174,7 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 	defaults := config.Default().Mesh.RateLimit
 	opts.PublisherLimit = bucketOrDefault(opts.PublisherLimit, defaults.Publisher)
 	opts.PeerLimit = bucketOrDefault(opts.PeerLimit, defaults.Peer)
+	pace := SendLimit(bucketOrDefault(opts.SendLimit, config.Default().Mesh.SendLimit), opts.PublisherLimit)
 	if opts.Admits == nil {
 		opts.Admits = func(string) bool { return true }
 	}
@@ -229,7 +210,7 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 		return nil, fmt.Errorf("watch the peers of %s: %w", obieproto.Topic, err)
 	}
 	g := &Gossip{topic: topic, self: h.ID(), store: opts.Store, now: opts.Now, log: log, receive: receive, cancel: cancel,
-		tracer: tr, scores: scores, trace: opts.Trace, heldLimit: maxHeld, heldBatch: heldBatch, heldInterval: heldInterval,
+		tracer: tr, scores: scores, trace: opts.Trace, limiter: rate.NewLimiter(rate.Limit(pace.EventsPerSecond), pace.Burst),
 		wake: make(chan struct{}, 1)}
 	// Subscribing makes the node a member of the topic's mesh. Accepted
 	// events are stored by the validator, so deliveries are discarded.
@@ -240,9 +221,7 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 			}
 		}
 	})
-	// A peer joining the topic starts sending what was held for want of
-	// one; a tick continues, and retries a batch that failed or a join the
-	// watcher missed.
+	// A peer joining the topic starts sending what waited for one.
 	g.wg.Go(func() {
 		defer peers.Cancel()
 		for {
@@ -255,8 +234,19 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 			}
 		}
 	})
-	g.wg.Go(func() { g.sendHeld(ctx) })
+	g.wg.Go(func() { g.sendWaiting(ctx) })
 	return g, nil
+}
+
+// SendLimit returns the pace of a node's own events: limit, but at most 80 %
+// of accept, what the node itself accepts from one publisher, and half its
+// burst. Peers ignore for good what exceeds their mesh.rate_limit.publisher,
+// which is usually the same as the node's own (ADR 0050).
+func SendLimit(limit, accept config.TokenBucket) config.TokenBucket {
+	return config.TokenBucket{
+		EventsPerSecond: min(limit.EventsPerSecond, 0.8*accept.EventsPerSecond),
+		Burst:           min(limit.Burst, max(accept.Burst/2, 1)),
+	}
 }
 
 // bucketOrDefault returns b, or def if b is not a usable rate limit.
@@ -355,10 +345,9 @@ func messageID(msg *pb.Message) string {
 
 // Publish sends ev, an event signed by this node, to the mesh. The event is
 // checked like a received one and stored locally first, so it takes effect
-// on this node even without peers. While no peer is on the topic, the
-// event is held and sent once one joins, and while events are held, later
-// ones wait behind them (ADR 0026). If sending fails after the event was
-// stored, calling Publish again sends it.
+// on this node even without peers. It is sent at once if a peer is on the
+// topic and the pace allows (Options.SendLimit). Otherwise it waits in the
+// store, also across a restart, withdrawals before reports (ADR 0050).
 func (g *Gossip) Publish(ctx context.Context, ev *obieproto.Event) error {
 	if ev.Publisher.PeerID != g.self.String() {
 		return fmt.Errorf("publish event %s by %s: %w", ev.ID, ev.Publisher.PeerID, ErrNotLocal)
@@ -371,58 +360,27 @@ func (g *Gossip) Publish(ctx context.Context, ev *obieproto.Event) error {
 	if err != nil {
 		return fmt.Errorf("publish event %s: %w", ev.ID, err)
 	}
-	stored, err := g.store.Put(checked)
-	if err != nil && !stored {
-		return fmt.Errorf("publish event %s: %w", ev.ID, err)
+	stored, err := g.store.PutOutgoing(checked)
+	if stored {
+		// Also if only syncing it failed: it took effect here, so peers must
+		// learn of it.
+		g.trace.Write(ev.ID, g.self.String(), g.now(), eventtrace.Published)
+		g.flush(context.WithoutCancel(ctx))
+		if g.store.Waiting(ev.ID) {
+			if g.TopicPeers() == 0 {
+				g.log.Info("no peer is on the topic; the event is sent when one joins", "event", ev.ID,
+					"indicator", ev.Key(), "waiting", g.store.Outgoing().Total())
+			}
+			g.wakeUp()
+		}
 	}
 	if err != nil {
-		// It took effect here and only syncing it failed. Peers must learn of
-		// it all the same: a withdrawal cannot be repeated.
-		return errors.Join(fmt.Errorf("publish event %s: %w", ev.ID, err), g.send(ctx, checked, data))
-	}
-	return g.send(ctx, checked, data)
-}
-
-// send sends ev, encoded as data and stored already, to the mesh, or holds it
-// until a peer is on the topic.
-func (g *Gossip) send(ctx context.Context, ev *obieproto.Event, data []byte) error {
-	g.trace.Write(ev.ID, g.self.String(), g.now(), eventtrace.Published)
-	g.pubMu.Lock()
-	defer g.pubMu.Unlock()
-	if alone := len(g.topic.ListPeers()) == 0; alone || len(g.held) > 0 {
-		g.hold(ev, data, alone)
-		return nil
-	}
-	if err := g.topic.Publish(ctx, data); err != nil {
 		return fmt.Errorf("publish event %s: %w", ev.ID, err)
 	}
-	publishedTotal.WithLabelValues(typeLabel(ev.Type)).Inc()
 	return nil
 }
 
-// hold keeps ev, encoded as data, until it can be sent — alone, no peer
-// is on the topic; else it waits behind the events held already —
-// dropping the oldest held event over the limit. The caller holds pubMu.
-func (g *Gossip) hold(ev *obieproto.Event, data []byte, alone bool) {
-	if len(g.held) >= g.heldLimit {
-		if g.dropped == 0 {
-			g.log.Warn("too many events wait for a peer; dropping the oldest, which still count on this node",
-				"held", len(g.held))
-		}
-		g.held = slices.Delete(g.held, 0, 1)
-		g.dropped++
-	}
-	g.held = append(g.held, heldEvent{event: ev, data: data})
-	if alone {
-		g.log.Info("no peer is on the topic; the event is held and sent when one joins", "event", ev.ID,
-			"indicator", ev.Key(), "held", len(g.held))
-	} else {
-		g.log.Debug("the event waits behind the held events", "event", ev.ID, "held", len(g.held))
-	}
-	g.wakeUp()
-}
-
-// wakeUp starts sending held events at once.
+// wakeUp starts sending waiting events at once.
 func (g *Gossip) wakeUp() {
 	select {
 	case g.wake <- struct{}{}:
@@ -430,18 +388,14 @@ func (g *Gossip) wakeUp() {
 	}
 }
 
-// sendHeld sends a batch of the held events whenever it is woken and,
-// while events are held, every heldInterval, until ctx ends. With nothing
-// held it only waits to be woken.
-func (g *Gossip) sendHeld(ctx context.Context) {
+// sendWaiting sends the waiting events as fast as the pace allows, until ctx
+// ends. With none waiting it only waits to be woken.
+func (g *Gossip) sendWaiting(ctx context.Context) {
 	for {
-		g.pubMu.Lock()
-		waiting, interval := len(g.held) > 0, g.heldInterval
-		g.pubMu.Unlock()
 		var tick <-chan time.Time
 		var timer *time.Timer
-		if waiting {
-			timer = time.NewTimer(interval)
+		if wait, waiting := g.flush(ctx); waiting {
+			timer = time.NewTimer(wait)
 			tick = timer.C
 		}
 		select {
@@ -455,65 +409,79 @@ func (g *Gossip) sendHeld(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		g.flush(ctx)
 	}
 }
 
-// flush sends the next batch of held events, oldest first, if a peer is on
-// the topic and the last batch went out at least heldInterval ago; events
-// about to expire are dropped. What it could not send waits for the next
-// batch.
-func (g *Gossip) flush(ctx context.Context) {
+// flush sends the waiting events the pace allows now, if a peer is on the
+// topic. It reports whether any still wait and when to try again. Events
+// that waited until they are about to expire are dropped.
+func (g *Gossip) flush(ctx context.Context) (next time.Duration, waiting bool) {
 	g.pubMu.Lock()
 	defer g.pubMu.Unlock()
-	if len(g.held) == 0 || time.Since(g.lastBatch) < g.heldInterval || len(g.topic.ListPeers()) == 0 {
-		return
-	}
-	g.lastBatch = time.Now()
-	now := g.now()
-	for batch := 0; len(g.held) > 0 && batch < g.heldBatch; {
-		h := g.held[0]
-		if h.event.Expired(now.Add(heldMargin)) {
-			g.held, g.expired = g.held[1:], g.expired+1
-			continue
+	for g.store.Outgoing().Total() > 0 {
+		if len(g.topic.ListPeers()) == 0 {
+			return retryInterval, true
 		}
-		if err := g.topic.Publish(ctx, h.data); err != nil {
-			g.log.Warn("sending the held events failed; they are tried again", "held", len(g.held), "error", err)
-			return
+		if missing := 1 - g.limiter.Tokens(); missing > 0 {
+			return time.Duration(missing/float64(g.limiter.Limit())*float64(time.Second)) + time.Millisecond, true
 		}
-		publishedTotal.WithLabelValues(typeLabel(h.event.Type)).Inc()
-		g.held, g.sent, batch = g.held[1:], g.sent+1, batch+1
+		ev, err := g.store.NextOutgoing()
+		if errors.Is(err, store.ErrNotFound) {
+			break
+		}
+		if err != nil {
+			g.log.Warn("reading the events waiting to be sent failed; they are tried again", "error", err)
+			return retryInterval, true
+		}
+		if now := g.now(); ev.Expired(now.Add(sendMargin)) && now.Sub(ev.IssuedAt.Time) >= sendMargin {
+			g.expired++
+		} else if err := g.publish(ctx, ev); err != nil {
+			g.log.Warn("sending an event failed; it is tried again", "event", ev.ID, "error", err)
+			return retryInterval, true
+		}
+		if err := g.store.Sent(ev.ID); err != nil {
+			g.log.Warn("cannot record that an event was sent; it is sent again after a restart", "event", ev.ID, "error", err)
+		}
 	}
-	if len(g.held) > 0 {
-		g.log.Debug("held events sent", "sent", g.sent, "held", len(g.held))
-		return
+	if g.sent+g.expired > 1 {
+		g.log.Debug("no more events wait to be sent", "sent", g.sent, "expired", g.expired)
 	}
-	g.log.Info("a peer is on the topic; the held events were sent", "sent", g.sent, "expired", g.expired,
-		"dropped", g.dropped)
-	g.held, g.sent, g.expired, g.dropped = nil, 0, 0, 0
+	g.sent, g.expired = 0, 0
+	return 0, false
 }
 
-// Held reports whether the event with the ID id waits to be sent: for a
-// peer to join the topic, or behind the events that did.
-func (g *Gossip) Held(id string) bool {
-	g.pubMu.Lock()
-	defer g.pubMu.Unlock()
-	for _, h := range g.held {
-		if h.event.ID == id {
-			return true
-		}
+// publish sends ev to the peers. The caller holds pubMu.
+func (g *Gossip) publish(ctx context.Context, ev *obieproto.Event) error {
+	data, err := json.Marshal(ev)
+	if err != nil {
+		return err
 	}
-	return false
+	if err := g.topic.Publish(ctx, data); err != nil {
+		return err
+	}
+	g.limiter.Allow()
+	g.sent++
+	publishedTotal.WithLabelValues(typeLabel(ev.Type)).Inc()
+	return nil
 }
 
-// Backlog counts the held events and estimates how long sending them all
-// takes once a peer is on the topic, batch by batch.
-func (g *Gossip) Backlog() (events int, wait time.Duration) {
-	g.pubMu.Lock()
-	defer g.pubMu.Unlock()
-	events = len(g.held)
-	batches := (events + g.heldBatch - 1) / g.heldBatch
-	return events, time.Duration(max(batches-1, 0)) * g.heldInterval
+// Held reports whether the event with the ID id waits to be sent: for a peer
+// to join the topic, or for its turn.
+func (g *Gossip) Held(id string) bool { return g.store.Waiting(id) }
+
+// Backlog counts the waiting events, or only the withdrawals, which go
+// first, and estimates how long sending them takes once a peer is on the
+// topic.
+func (g *Gossip) Backlog(withdrawals bool) (events int, wait time.Duration) {
+	waiting := g.store.Outgoing()
+	events = waiting.Total()
+	if withdrawals {
+		events = waiting.Withdrawals
+	}
+	if missing := float64(events) - max(g.limiter.Tokens(), 0); missing > 0 {
+		wait = time.Duration(missing / float64(g.limiter.Limit()) * float64(time.Second))
+	}
+	return events, wait
 }
 
 // TopicPeers counts the peers on the topic: those the node's events are

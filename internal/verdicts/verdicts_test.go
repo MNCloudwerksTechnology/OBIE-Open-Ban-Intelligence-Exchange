@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -612,6 +614,7 @@ func TestRevokeErrors(t *testing.T) {
 	}{
 		"neither":             {Revocation{Reason: "x"}, ErrInvalid},
 		"both":                {Revocation{EventID: first.ID, Indicator: &foreignInd, Reason: "x"}, ErrInvalid},
+		"all and one":         {Revocation{EventID: first.ID, All: true, Reason: "x"}, ErrInvalid},
 		"no reason":           {Revocation{EventID: first.ID}, ErrInvalid},
 		"bad indicator":       {Revocation{Indicator: &private, Reason: "x"}, ErrInvalid},
 		"unknown id":          {Revocation{EventID: obieproto.NewID(f.clock.Now()), Reason: "x"}, ErrNotFound},
@@ -626,6 +629,63 @@ func TestRevokeErrors(t *testing.T) {
 				t.Errorf("Revoke(%+v) error = %v, want %v", tc.r, err, tc.want)
 			}
 		})
+	}
+}
+
+// TestRevokeAll: every active verdict of this node is withdrawn, a batch at a
+// time, and only those.
+func TestRevokeAll(t *testing.T) {
+	f := newFixture(t)
+	const n = RevokeAllBatch + 20
+	for i := range n {
+		f.report(t, sshReport(fmt.Sprintf("85.10.%d.%d", i/250, i%250+1), 1))
+	}
+	var got []int
+	for {
+		revs, err := f.svc.Revoke(context.Background(), Revocation{All: true, Reason: "node_leaving"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, len(revs))
+		if len(revs) == 0 {
+			break
+		}
+	}
+	if !slices.Equal(got, []int{RevokeAllBatch, 20, 0}) {
+		t.Errorf("withdrawn per call = %v", got)
+	}
+	if page, err := f.svc.List("", store.Page{}); err != nil || len(page.Items) != 0 {
+		t.Errorf("active afterwards = %v, %v", page.Items, err)
+	}
+}
+
+// TestErase: the node's own verdict on the address is withdrawn first, the
+// counts of repeated reports are forgotten, and the log does not name it.
+func TestErase(t *testing.T) {
+	f := newFixture(t)
+	v := f.report(t, sshReport(attacker, 5)).Event
+	f.report(t, sshReport("85.10.0.8", 1))
+	f.report(t, sshReport(attacker, 2)) // coalesced
+	before := len(f.logs.String())
+	withdrawn := 0
+	got, err := f.svc.Erase(context.Background(), func(key string) bool { return key == v.Key() }, func() error {
+		active, err := f.db.ActiveVerdicts(v.Key(), f.clock.Now())
+		if len(active) == 0 {
+			withdrawn++
+		}
+		return err
+	})
+	if err != nil || got != 1 || withdrawn != 1 {
+		t.Fatalf("Erase = %d, %v; withdrawn before the store was erased: %d", got, err, withdrawn)
+	}
+	if len(f.svc.pending) != 0 {
+		t.Errorf("pending = %v", f.svc.pending)
+	}
+	if logs := f.logs.String()[before:]; strings.Contains(logs, attacker) {
+		t.Errorf("the log names the address:\n%s", logs)
+	}
+	if other, err := f.svc.Lookup(ipv4("85.10.0.8")); err != nil || len(other) != 1 {
+		t.Errorf("the other verdict = %v, %v", other, err)
 	}
 }
 

@@ -26,7 +26,7 @@ func (s *DB) makeRoom(txn *badger.Txn, rec *record, now time.Time, out *outcome)
 	if s.verdicts.Load() < int64(s.opts.MaxIndicators)/10*9 {
 		s.full.Store(false)
 	}
-	n := newcomer{key: ev.Key(), expires: indexTime(ev.ExpiresAt()),
+	n := newcomer{key: ev.Key(), expires: indexTime(s.expiry(ev)),
 		own: s.opts.Self != "" && ev.Publisher.PeerID == s.opts.Self}
 	// One that was revoked before it came counts for nothing.
 	n.known = !n.own && !rec.Revoked && !s.guests.stranger(ev.Publisher.PeerID)
@@ -121,7 +121,7 @@ func (s *DB) evict(txn *badger.Txn, index []byte, now time.Time, out *outcome) (
 		return Change{}, txn.Delete(key)
 	case err != nil:
 		return Change{}, err
-	case rec.Event.ExpiresAt().Unix() != at.Unix():
+	case s.expiry(rec.Event).Unix() != at.Unix():
 		return Change{}, nil // stale index entry; the record has its own
 	}
 	if err := txn.Delete(key); err != nil {
@@ -134,8 +134,8 @@ func (s *DB) evict(txn *badger.Txn, index []byte, now time.Time, out *outcome) (
 		return Change{}, err
 	}
 	s.log.Debug("evicted verdict", "event", rec.Event.ID, "indicator", rec.Event.Key(),
-		"publisher", rec.Event.Publisher.PeerID, "expires_at", rec.Event.ExpiresAt())
-	if !rec.active(now) {
+		"publisher", rec.Event.Publisher.PeerID, "expires_at", s.expiry(rec.Event))
+	if !s.active(rec, now) {
 		// Revoked, or expired before the sweep came.
 		return Change{}, s.archiveExpired(txn, rec, now, &out.ended)
 	}
@@ -175,7 +175,7 @@ func (s *DB) readRoom(txn *badger.Txn, now time.Time) int64 {
 		if err != nil {
 			continue // it stays void, and goes first
 		}
-		expires := indexTime(rec.Event.IssuedAt.Add(time.Duration(rec.Event.Verdict.TTLSeconds) * time.Second))
+		expires := indexTime(s.capped(rec.Event.IssuedAt.Add(time.Duration(rec.Event.Verdict.TTLSeconds)*time.Second), rec.Event.IssuedAt))
 		h := s.room.find(indicatorOfVerdictKey(item.Key()), publisherOfVerdictKey(item.Key()), expires)
 		if h != nil && h.expires == expires {
 			h.confidence, h.void = rec.Event.Verdict.Confidence, rec.Revoked
@@ -190,6 +190,19 @@ func (s *DB) readRoom(txn *badger.Txn, now time.Time) int64 {
 // writeMu.
 func (s *DB) addVerdicts(delta int) {
 	verdictsGauge.Set(float64(s.verdicts.Add(int64(delta))))
+}
+
+// dropVerdicts takes the verdict records whose entries in the expiry index
+// were removed out of the count and of what makes room. Callers hold writeMu.
+func (s *DB) dropVerdicts(index [][]byte, now time.Time) {
+	s.addVerdicts(-len(index))
+	for _, key := range index {
+		at, target := parseExpiryKey(key)
+		h := s.room.find(indicatorOfVerdictKey(target), publisherOfVerdictKey(target), indexTime(at))
+		if h != nil && h.expires == indexTime(at) {
+			s.room.remove(h, now)
+		}
+	}
 }
 
 // Verdicts returns the number of verdict records held, active, revoked or

@@ -224,10 +224,10 @@ func (r *room) link(h *held) {
 	r.first[h.key] = h
 }
 
-// set takes the record rec as it is stored now. fresh says that there was
+// set takes the record rec as it is stored now, until ends. fresh says that there was
 // none before: whatever the index still has is a stale entry.
-func (r *room) set(rec *record, fresh bool, now time.Time) {
-	key, publisher, expires := rec.Event.Key(), rec.Event.Publisher.PeerID, indexTime(rec.Event.ExpiresAt())
+func (r *room) set(rec *record, ends time.Time, fresh bool, now time.Time) {
+	key, publisher, expires := rec.Event.Key(), rec.Event.Publisher.PeerID, indexTime(ends)
 	h := r.find(key, publisher, expires)
 	switch {
 	case h == nil:

@@ -82,6 +82,13 @@ var earlyGauge = prometheus.NewGauge(prometheus.GaugeOpts{
 	Help:      "Withdrawals the store keeps of verdicts it had not seen; of all publishers without trust together, and of each trusted one, at most a tenth of store.max_indicators.",
 })
 
+var waitingGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+	Namespace: "obie",
+	Subsystem: "store",
+	Name:      "waiting_events",
+	Help:      "Events of this node that wait to be sent to its peers, by type; withdrawals (revoke) go first.",
+}, []string{"type"})
+
 var writableGauge = prometheus.NewGauge(prometheus.GaugeOpts{
 	Namespace: "obie",
 	Subsystem: "store",
@@ -113,7 +120,10 @@ func init() {
 	for _, how := range []string{lossEvicted, lossRefused} {
 		trustedLossTotal.WithLabelValues(how)
 	}
-	prometheus.MustRegister(eventsTotal, evictionsTotal, trustedLossTotal, verdictsGauge, endedGauge, earlyGauge, writableGauge, diskFreeGauge, diskReserveGauge)
+	for _, t := range []string{"verdict", "revoke"} {
+		waitingGauge.WithLabelValues(t)
+	}
+	prometheus.MustRegister(waitingGauge, eventsTotal, evictionsTotal, trustedLossTotal, verdictsGauge, endedGauge, earlyGauge, writableGauge, diskFreeGauge, diskReserveGauge)
 }
 
 // counters holds the per-database Put outcomes behind Stats.
