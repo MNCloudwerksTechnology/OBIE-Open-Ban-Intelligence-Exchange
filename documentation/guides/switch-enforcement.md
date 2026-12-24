@@ -91,19 +91,22 @@ sudo sed -i 's/^  mode: observe$/  mode: enforce/' /etc/obie/obie.yaml
 
 The node blocks through its own table in
 [nftables](../glossary.md#nftables), the Linux firewall, once the file
-has an `enforce:` section that says so. This command adds the section
-unless the file has one, for example from an earlier switch:
+has the line `backend: nftables` in the section `enforce:`. Without it, the
+node only logs what it would block. These commands work on every file that
+`obied setup` wrote, and on others indented like it: they correct the line,
+add the section if it is missing, and add the line if it is missing.
 
 ```sh
-sudo grep -q '^enforce:' /etc/obie/obie.yaml || printf '\nenforce:\n  backend: nftables\n' | sudo tee -a /etc/obie/obie.yaml
+sudo sed -i 's/^  backend: .*/  backend: nftables/' /etc/obie/obie.yaml
+sudo grep -q '^enforce:' /etc/obie/obie.yaml || printf '\nenforce:\n' | sudo tee -a /etc/obie/obie.yaml
+sudo grep -q '^  backend: nftables' /etc/obie/obie.yaml || sudo sed -i '/^enforce:/a\  backend: nftables' /etc/obie/obie.yaml
 ```
 
 ```sh
-sudo grep -A 1 '^enforce:' /etc/obie/obie.yaml
+sudo grep '^  backend:' /etc/obie/obie.yaml
 ```
 
 ```text
-enforce:
   backend: nftables
 ```
 
@@ -152,5 +155,5 @@ PREFIX        EXPIRES               REMAINING  DROPPED  FIRST REPORT
 ```
 
 `sudo nft list table inet obie` shows the same blocks in the kernel's
-table. If `obiectl status` still says `OBSERVE`, see
+table. If `obiectl status` says `OBSERVE` or `nothing is blocked`, see
 [Nothing is enforced](../operations/troubleshooting.md#nothing-is-enforced).

@@ -147,6 +147,7 @@ func runNode(ctx context.Context, reload <-chan struct{}, program string, args [
 	}
 	if *checkOnly {
 		warnMemoryLimit(*configPath, file.Config, stderr, program)
+		warnDryRun(*configPath, file, stderr, program)
 		warnNamedAllowlist(ctx, *configPath, file.Config, stderr, program)
 		if _, err := fmt.Fprintf(stdout, "%s: configuration %s is valid\n", program, *configPath); err != nil {
 			_, _ = fmt.Fprintf(stderr, "%s: writing result: %v\n", program, err)
@@ -207,6 +208,21 @@ func warnMemoryLimit(path string, cfg *config.Config, stderr io.Writer, program 
 	problem{id: "memory-limit-small", what: "warning: " + limits.Problem(total),
 		why:  "a node that needs more than its limit spends the processor on freeing memory, and exceeds the limit all the same",
 		next: []string{limits.Next(path, total)}}.write(stderr, program)
+}
+
+// warnDryRun warns if the node would run in enforce mode and yet block
+// nothing, and names the line that is missing or says so. The sandbox does it
+// on purpose, so the configuration is valid all the same.
+func warnDryRun(path string, file *config.File, stderr io.Writer, program string) {
+	if file.Config.Node.Mode != config.ModeEnforce || file.Config.Enforce.Backend != config.BackendDryRun {
+		return
+	}
+	why, change := "the file has no line backend: in a section enforce:, and the default, dryrun, only logs the blocks", "add the line"
+	if file.Sets("enforce.backend") {
+		why, change = "the file sets enforce.backend: dryrun, which only logs the blocks", "change the line to"
+	}
+	problem{id: "enforce-dryrun", what: "warning: node.mode is enforce, but the node blocks nothing", why: why,
+		next: []string{"to block, " + change + " backend: nftables in the section enforce: of " + path + ", then restart: sudo systemctl restart obied"}}.write(stderr, program)
 }
 
 // warnNamedAllowlist names the host names and provider sets of the

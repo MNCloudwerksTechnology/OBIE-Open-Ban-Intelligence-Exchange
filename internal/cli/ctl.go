@@ -91,6 +91,12 @@ func writeJSON(w io.Writer, v any) error {
 	return err
 }
 
+// blocksNothing reports whether a node in this mode and with this enforcement
+// backend looks as if it blocked, but only logs what it would block.
+func blocksNothing(mode, backend string) bool {
+	return mode == string(config.ModeEnforce) && backend == string(config.BackendDryRun)
+}
+
 // modeText describes the node mode prominently.
 var modeText = map[string]string{
 	string(config.ModeObserve): "OBSERVE (decisions are logged, nothing is blocked)",
@@ -102,7 +108,10 @@ var modeText = map[string]string{
 func writeStatusTable(w io.Writer, s *admin.StatusResponse, ctl string) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	mode, ok := modeText[s.Mode]
-	if !ok {
+	switch {
+	case blocksNothing(s.Mode, s.EnforceBackend):
+		mode = "ENFORCE, but nothing is blocked (enforce.backend: dryrun only logs the blocks)"
+	case !ok:
 		mode = strings.ToUpper(s.Mode)
 	}
 	_, _ = fmt.Fprintf(tw, "Mode:\t%s\n", mode)

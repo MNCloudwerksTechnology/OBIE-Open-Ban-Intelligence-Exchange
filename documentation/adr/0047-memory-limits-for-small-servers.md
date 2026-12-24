@@ -38,7 +38,11 @@ largest process, usually the database.
   `node.memory_limit`, `store.max_indicators` and `enforce.max_entries`:
   as a question in a terminal, on its own with `--non-interactive`
   (`--memory-limit auto|none|<size>`). On a server with more memory it asks
-  and writes what it did before.
+  and writes what it did before. *Added with
+  [#4207](https://openproject.niew.dev/work_packages/4207):* the section
+  `enforce:` it writes for `enforce.max_entries` always names
+  `enforce.backend` too, also in observe mode, so that enforce mode blocks
+  once it is switched on.
 - **`obied self-check`** warns if the limits do not fit the server or each
   other, and names values that do. It is part of the configuration check.
   `obied --check-config` (since #4203) warns only if `node.memory_limit` is too

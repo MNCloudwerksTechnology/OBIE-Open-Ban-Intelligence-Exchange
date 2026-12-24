@@ -18,7 +18,10 @@ func writeConfig(t *testing.T, content string) string {
 }
 
 func TestRunDaemonCheckConfig(t *testing.T) {
-	valid := writeConfig(t, "node:\n  mode: enforce\n")
+	valid := writeConfig(t, "node:\n  mode: enforce\nenforce:\n  backend: nftables\n")
+	noBackend := writeConfig(t, "node:\n  mode: enforce\nenforce:\n  max_entries: 75000\n")
+	dryRun := writeConfig(t, "node:\n  mode: enforce\nenforce:\n  backend: dryrun\n")
+	observing := writeConfig(t, "node:\n  mode: observe\nenforce:\n  max_entries: 75000\n")
 	invalid := writeConfig(t, "node:\n  mode: block\ndecision:\n  quorum: 0\n")
 	unknownKey := writeConfig(t, "lgo:\n  level: debug\n")
 	missing := filepath.Join(t.TempDir(), "missing.yaml")
@@ -44,6 +47,15 @@ func TestRunDaemonCheckConfig(t *testing.T) {
 	}{
 		{name: "valid", args: []string{"--config", valid, "--check-config"}, wantCode: ExitOK,
 			wantStdout: "obied: configuration " + valid + " is valid\n", quiet: true},
+		{name: "enforce mode without a backend", args: []string{"--config", noBackend, "--check-config"}, wantCode: ExitOK,
+			wantStdout: "obied: configuration " + noBackend + " is valid\n",
+			wantStderr: []string{"obied: warning: node.mode is enforce, but the node blocks nothing\n", "Why:  the file has no line backend: ",
+				"add the line backend: nftables in the section enforce: of " + noBackend}},
+		{name: "enforce mode with dryrun", args: []string{"--config", dryRun, "--check-config"}, wantCode: ExitOK,
+			wantStdout: "obied: configuration " + dryRun + " is valid\n",
+			wantStderr: []string{"but the node blocks nothing\n", "Why:  the file sets enforce.backend: dryrun", "change the line to backend: nftables"}},
+		{name: "observe mode without a backend", args: []string{"--config", observing, "--check-config"}, wantCode: ExitOK,
+			wantStdout: "obied: configuration " + observing + " is valid\n", quiet: true},
 		{name: "a memory limit too small for a hub", args: []string{"--config", smallLimit, "--check-config"}, wantCode: ExitOK,
 			wantStdout: "obied: configuration " + smallLimit + " is valid\n",
 			wantStderr: []string{"obied: warning: node.memory_limit 290MiB is too little for store.max_indicators 26000 and 1500 connections " +

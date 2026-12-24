@@ -239,14 +239,15 @@ INDICATOR     STATE  SCORE  PUBLISHERS  EXPIRES               REASON
 ipv4:1.2.3.4  block  1.6    2           2026-10-06T18:26:29Z  consensus: score 1.6 >= threshold 1.5, 2 >= quorum 2
 ```
 
-Its pretend firewall applies the block, for as long as the verdicts last:
+Its pretend firewall lists the block, for as long as the verdicts last:
 
 ```sh
 ./sandbox exec node3 obiectl enforced
 ```
 
 ```text
-Entries applied: 1
+Nothing is blocked: enforce.backend is dryrun, which only logs the blocks.
+Entries it would block: 1
 
 PREFIX      EXPIRES               REMAINING
 1.2.3.4/32  2026-10-06T18:26:29Z  6d23h59m56s
@@ -263,7 +264,8 @@ node1, for example:
 ```
 
 ```text
-Entries applied: 1
+Nothing is blocked: enforce.backend is dryrun, which only logs the blocks.
+Entries it would block: 1
 
 PREFIX      EXPIRES               REMAINING
 1.2.3.4/32  2026-10-06T18:26:29Z  6d23h59m55s
@@ -330,7 +332,8 @@ lets the address in again:
 ```
 
 ```text
-No entries applied.
+Nothing is blocked: enforce.backend is dryrun, which only logs the blocks.
+Entries it would block: 0
 ```
 
 **In the console:** the decision page,
@@ -387,7 +390,8 @@ The block is gone from every node's firewall:
 ```
 
 ```text
-No entries applied.
+Nothing is blocked: enforce.backend is dryrun, which only logs the blocks.
+Entries it would block: 0
 ```
 
 ```sh
@@ -395,7 +399,8 @@ No entries applied.
 ```
 
 ```text
-No entries applied.
+Nothing is blocked: enforce.backend is dryrun, which only logs the blocks.
+Entries it would block: 0
 ```
 
 ```sh
@@ -403,7 +408,8 @@ No entries applied.
 ```
 
 ```text
-No entries applied.
+Nothing is blocked: enforce.backend is dryrun, which only logs the blocks.
+Entries it would block: 0
 ```
 
 **In the console:** node3's **Activity** page,

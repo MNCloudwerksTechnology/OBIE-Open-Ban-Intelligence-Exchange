@@ -44,15 +44,25 @@ func runEnforced(ctx context.Context, client *admin.Client, args []string, stdou
 // limit rows (0: every row), in the order the daemon sends them (sorted by
 // prefix), with the time left at now.
 func writeEnforcedTable(w io.Writer, resp *admin.EnforcedResponse, now time.Time, limit int) error {
+	applied := "Entries applied"
+	if blocksNothing(resp.Mode, resp.Backend) {
+		applied = "Entries it would block"
+		if _, err := fmt.Fprintln(w, "Nothing is blocked: enforce.backend is dryrun, which only logs the blocks."); err != nil {
+			return err
+		}
+	}
 	if len(resp.Entries) == 0 {
 		msg := "No entries applied."
-		if resp.Mode == string(config.ModeObserve) {
+		switch {
+		case blocksNothing(resp.Mode, resp.Backend):
+			msg = applied + ": 0"
+		case resp.Mode == string(config.ModeObserve):
 			msg = "No entries applied: the node is in observe mode."
 		}
 		_, err := fmt.Fprintln(w, msg)
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "Entries applied: %d\n", len(resp.Entries)); err != nil {
+	if _, err := fmt.Fprintf(w, "%s: %d\n", applied, len(resp.Entries)); err != nil {
 		return err
 	}
 	if d := resp.Dropped; d != nil {

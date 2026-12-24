@@ -371,8 +371,9 @@ obiectl status [--json]
 ```
 
 Shows the node's mode first: OBSERVE (it decides but blocks nothing) or
-ENFORCE (it blocks through the firewall). Then its version, how long it has
-been running, whether it is ready, and one row per subsystem with its
+ENFORCE (it blocks through the firewall; with enforce.backend: dryrun it
+says that nothing is blocked). Then its version, how long it has been
+running, whether it is ready, and one row per subsystem with its
 state and any error. If the last reload was rejected, a setting waits for a
 restart or events wait to be sent to the peers, it says so. Run it first
 when something seems wrong. --json also has the digest of the running
@@ -601,8 +602,9 @@ Lists the addresses and ranges the enforcement backend applies, with when
 each block ends: first how many there are, then at most --limit of them.
 With enforce.backend: nftables it also shows how many packets each one
 dropped, and whether this node or another one reported the address first.
-In observe mode the list is empty. sudo nft list table inet obie shows
-what the kernel holds.
+In observe mode the list is empty. With enforce.backend: dryrun it says
+that nothing is blocked, and lists what the node would block.
+sudo nft list table inet obie shows what the kernel holds.
 
 | Flag | What it does |
 |------|--------------|

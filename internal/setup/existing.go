@@ -17,7 +17,12 @@ var asked = []string{"node.state_dir", "node.mode", "mesh.bootstrap", "trust.pub
 func From(file *config.File) Answers {
 	cfg := file.Config
 	a := Answers{StateDir: cfg.Node.StateDir, AuditLog: cfg.Audit.Path, Mode: cfg.Node.Mode,
-		Forward: cfg.Enforce.NFTables.Forward, Backend: cfg.Enforce.Backend, Peers: peersOf(cfg)}
+		Forward: cfg.Enforce.NFTables.Forward, Peers: peersOf(cfg)}
+	// A default that observe mode does not use is nobody's choice: kept, it
+	// would leave the node blocking nothing once it is switched to enforce.
+	if cfg.Node.Mode == config.ModeEnforce || file.Sets("enforce.backend") {
+		a.Backend = cfg.Enforce.Backend
+	}
 	for _, s := range cfg.Allowlist.CIDRs {
 		if p, err := ParseAllow(s); err == nil { // it is valid: the file was loaded
 			a.AddAllow(p)

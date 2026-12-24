@@ -165,7 +165,7 @@ func TestSovereigntyAgainstInProcessDaemon(t *testing.T) {
 	reload <- struct{}{}
 	waitMode(t, n, "enforce")
 	waitBlocks(1)
-	if out := ctl("status"); !strings.HasPrefix(out, "Mode:     ENFORCE (blocks are sent to the enforcer)\n") {
+	if out := ctl("status"); !strings.HasPrefix(out, "Mode:     ENFORCE, but nothing is blocked (enforce.backend: dryrun only logs the blocks)\n") {
 		t.Errorf("status after reload:\n%s", out)
 	}
 

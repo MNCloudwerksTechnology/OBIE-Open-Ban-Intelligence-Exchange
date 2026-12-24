@@ -400,6 +400,9 @@
       },
       "EnforcedResponse": {
         "properties": {
+          "backend": {
+            "type": "string"
+          },
           "dropped": {
             "$ref": "#/components/schemas/DroppedResponse"
           },
@@ -1192,6 +1195,9 @@
           },
           "configuration": {
             "$ref": "#/components/schemas/ConfigurationStatus"
+          },
+          "enforce_backend": {
+            "type": "string"
           },
           "mode": {
             "type": "string"

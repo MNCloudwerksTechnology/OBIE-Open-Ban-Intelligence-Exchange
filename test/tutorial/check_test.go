@@ -407,10 +407,11 @@ func (c *check) buildContainerImage() {
 }
 
 // startServer starts the server with systemd, and serves the releases to
-// the page's download commands.
-func (c *check) startServer() {
-	c.must(time.Minute, "docker", "run", "-d", "--name", c.host, "--hostname", "server",
-		"--privileged", "--cgroupns=private", "--tmpfs", "/run", "--tmpfs", "/run/lock", c.name+"-host")
+// the page's download commands. options are further ones of docker run.
+func (c *check) startServer(options ...string) {
+	args := append([]string{"run", "-d", "--name", c.host, "--hostname", "server",
+		"--privileged", "--cgroupns=private", "--tmpfs", "/run", "--tmpfs", "/run/lock"}, options...)
+	c.must(time.Minute, "docker", append(args, c.name+"-host")...)
 	// Copied, not mounted: a Docker daemon outside the test's file system,
 	// as in some CI runners, would mount an empty directory.
 	c.must(time.Minute, "docker", "cp", c.release+"/.", c.host+":/srv/release")

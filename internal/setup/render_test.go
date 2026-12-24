@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 )
 
 const testPath = "/etc/obie/obie.yaml"
@@ -115,6 +116,32 @@ func TestRenderIsCommentedAndStable(t *testing.T) {
 	}
 	if strings.Contains(string(observe), "\nenforce:") || !strings.Contains(string(observe), "enforce.backend: nftables, then restart") {
 		t.Errorf("observe mode renders the enforce section or does not say how to enforce:\n%s", observe)
+	}
+}
+
+// TestRenderNamesTheBackendInEverySection checks that a section enforce: of
+// an observing node names the backend, whatever made setup write the section:
+// readers and pages take an existing section for complete.
+func TestRenderNamesTheBackendInEverySection(t *testing.T) {
+	for name, change := range map[string]func(*Answers){
+		"memory limits": func(a *Answers) { a.SetLimits(memory.Propose(1536*config.MiB, 0)) },
+		"forwarding":    func(a *Answers) { a.Forward = true },
+		"kept setting":  func(a *Answers) { a.Kept = []Kept{{Key: "enforce.max_entries", YAML: "5000"}} },
+		"kept nftables": func(a *Answers) { a.Kept = []Kept{{Key: "enforce.nftables.teardown_on_stop", YAML: "true"}} },
+	} {
+		a := Defaults()
+		change(&a)
+		data, err := Render(a, testPath)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		cfg, err := config.Parse(data)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if cfg.Node.Mode != config.ModeObserve || cfg.Enforce.Backend != config.BackendNFTables || strings.Count(string(data), "\n  backend: nftables\n") != 1 {
+			t.Errorf("%s: mode %s, backend %s:\n%s", name, cfg.Node.Mode, cfg.Enforce.Backend, data)
+		}
 	}
 }
 

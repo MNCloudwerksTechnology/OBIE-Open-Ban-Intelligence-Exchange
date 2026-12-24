@@ -141,12 +141,11 @@ func Render(a Answers, path string) ([]byte, error) {
 	if backend == "" {
 		backend = config.BackendNFTables
 	}
-	writeBackend := a.Mode == config.ModeEnforce || a.Forward || a.Backend == config.BackendNFTables
 	keptEnforce, keptNFTables := a.keptLines("enforce.", "  "), a.keptLines("enforce.nftables.", "    ")
-	if writeBackend || limited || keptEnforce+keptNFTables != "" {
+	// The section always names the backend: with other settings only, it looks
+	// complete, but the default backend blocks nothing in enforce mode either.
+	if a.Mode == config.ModeEnforce || a.Forward || a.Backend != "" || limited || keptEnforce+keptNFTables != "" {
 		w("\nenforce:\n")
-	}
-	if writeBackend {
 		if a.Mode == config.ModeObserve {
 			w("  # Used once node.mode is enforce; in observe mode nothing is blocked.\n")
 		}

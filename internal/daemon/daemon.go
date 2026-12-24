@@ -384,8 +384,9 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		Console:   consoleService{console: con},
 		Reload:    reload,
 
-		Configuration: loads.status,
-		Outgoing:      outgoing{store: db, mesh: m},
+		EnforceBackend: string(cfg.Enforce.Backend),
+		Configuration:  loads.status,
+		Outgoing:       outgoing{store: db, mesh: m},
 		Eraser: &eraser{verdicts: reporter, store: db, engine: engine, settle: reconciler.Settle, tally: counts.tally,
 			audit: auditLog, log: logs.Logger(eraserComponent)},
 		ReadOnlyGroup: cfg.Admin.ReadOnlyGroup,
