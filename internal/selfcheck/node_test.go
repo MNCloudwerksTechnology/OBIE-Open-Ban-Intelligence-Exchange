@@ -160,7 +160,7 @@ func TestCheckSocketGroupOfTheService(t *testing.T) {
 				return
 			}
 			const text = "the service may not give the admin socket to the group obie-test (admin.socket_group"
-			assertCheck(t, admin, Problem, text, "set admin.socket_group to ")
+			assertCheck(t, admin, Problem, text, "set admin.socket_group to ", "sudo usermod -aG ", " <user>")
 			assertCheck(t, node, Problem, "the node is not running and cannot start: "+text, "set admin.socket_group to ")
 			if !strings.Contains(node.Summary, tt.wrong) {
 				t.Errorf("summary = %q, want %q in it", node.Summary, tt.wrong)

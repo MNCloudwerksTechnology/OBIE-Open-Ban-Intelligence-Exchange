@@ -141,13 +141,13 @@ func (r *run) socketGroupFinding() (f finding, wrong bool) {
 // or an unknown one, and cannot give the admin socket to group.
 func (r *run) wrongSocketGroup(group, runsIn string) finding {
 	text := fmt.Sprintf("the service may not give the admin socket to the group %s (admin.socket_group)", group)
-	to := "the group it runs in"
+	to, join := "the group it runs in", "<group>"
 	if runsIn != "" {
 		text += ", because it runs in the group " + runsIn
-		to = runsIn
+		to, join = runsIn, runsIn
 	}
 	return problem(text, fmt.Sprintf("set admin.socket_group to %s in %s, then start the node: sudo systemctl start obied; "+
-		"who may use obiectl then joins that group with sudo usermod -aG", to, r.env.ConfigPath))
+		"to let somebody use obiectl without sudo, add them to that group: sudo usermod -aG %s <user>", to, r.env.ConfigPath, join))
 }
 
 // unitProperties returns what systemd says about the unit obied.service;
