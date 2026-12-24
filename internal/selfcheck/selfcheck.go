@@ -215,14 +215,14 @@ func Run(ctx context.Context, env Env) Report {
 }
 
 // loadConfig loads the configuration as obied --check-config does: the
-// file and its allow-list files.
+// file with its roster files and its allow-list files.
 func (r *run) loadConfig() {
 	file, err := config.LoadFile(r.env.ConfigPath)
 	if err != nil {
 		r.cfgErr = err
 		return
 	}
-	r.cfg = file.Config
+	r.cfg = file.Effective()
 	_, r.cfgErr = sovereignty.ReadFiles(r.cfg.Allowlist.Files)
 }
 

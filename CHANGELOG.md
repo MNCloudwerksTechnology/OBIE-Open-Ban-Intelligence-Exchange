@@ -6,6 +6,21 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Closed mesh.** `mesh.membership: closed` admits only the listed peers and
+  stores and relays only their events; `obie_peers_refused_total` counts
+  refused connections. `open` stays the default
+  ([ADR 0038](documentation/adr/0038-closed-mesh-and-roster-files.md)).
+- **Roster files.** `roster.files` lists peers with name, trust weight and
+  addresses in files of their own; an incomplete or invalid file rejects the
+  reload as a whole.
+
+### Changed
+
+- A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones
+  and protects the new addresses from blocking, without a restart.
+
 ### Fixed
 
 - **Power loss.** Overrides, this node's own reports and its withdrawals are
@@ -24,8 +39,8 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Own addresses.** Every address of the server's interfaces is protected,
   also when `mesh.listen` names particular addresses. The documentation now
   says that an address added later is protected after a reload, and that of a
-  peer only the addresses in `mesh.bootstrap` are
-  ([ADR 0038](documentation/adr/0038-protected-addresses-strangers-and-boot.md)).
+  peer only the addresses in `mesh.bootstrap` or a roster file are
+  ([ADR 0039](documentation/adr/0039-protected-addresses-strangers-and-boot.md)).
 - **Event store.** What publishers without a trust weight can leave in it is
   bounded for all of them together, also withdrawals of verdicts the node has
   not seen (`obie_store_early_revocations`); trusted publishers have room of

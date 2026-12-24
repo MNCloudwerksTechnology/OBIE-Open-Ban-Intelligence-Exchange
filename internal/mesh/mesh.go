@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/libp2p/go-libp2p"
@@ -23,7 +24,6 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
-	"github.com/libp2p/go-libp2p/core/peerstore"
 	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	"github.com/libp2p/go-libp2p/p2p/muxer/yamux"
 	basicconnmgr "github.com/libp2p/go-libp2p/p2p/net/connmgr"
@@ -66,10 +66,11 @@ const bootstrapTag = "obie-bootstrap"
 type Options struct {
 	// Listen are the multiaddrs to listen on (mesh.listen).
 	Listen []string
-	// Bootstrap are the peers to stay connected to (mesh.bootstrap).
-	Bootstrap []string
-	// Trust names peers and assigns their trust weight in Peers.
-	Trust config.Trust
+	// Bootstrap, Trust and Membership are the node's Peering at start;
+	// SetPeers replaces it.
+	Bootstrap  []string
+	Trust      config.Trust
+	Membership config.Membership
 	// UserAgent is announced to peers.
 	UserAgent string
 	// Store holds the events received from and published to the mesh; it
@@ -114,7 +115,8 @@ type Testing struct {
 	// NewHost, if set, creates the libp2p host instead of listening on
 	// Listen with TCP and QUIC, e.g. on an in-memory mocknet. It gets the
 	// node's key and the connection manager of v0.1, which the host may
-	// use or replace; the host does not need to listen.
+	// use or replace; the host does not need to listen. A closed mesh
+	// closes its unlisted connections only after they are open.
 	NewHost func(key crypto.PrivKey, cm connmgr.ConnManager) (host.Host, error)
 	// Gossip holds the hooks of the node's gossip.
 	Gossip gossip.Testing
@@ -124,16 +126,15 @@ type Testing struct {
 // lifecycle.Subsystem, lifecycle.ReadinessChecker and
 // lifecycle.DetailReporter.
 type Mesh struct {
-	id        identity.Identity
-	opts      Options
-	log       *slog.Logger
-	listen    []ma.Multiaddr
-	bootstrap []peer.AddrInfo
+	id     identity.Identity
+	opts   Options
+	log    *slog.Logger
+	listen []ma.Multiaddr
 
-	// trustMu guards the trust settings, which SetTrust replaces.
-	trustMu       sync.RWMutex
-	publishers    map[peer.ID]config.Publisher
-	defaultWeight float64
+	// peers are the configured peers, which SetPeers replaces; gate admits
+	// peers and publishers by them.
+	peers atomic.Pointer[peerSet]
+	gate  *gate
 
 	// tally counts the events each peer sent (ADR 0021).
 	tally *gossip.Tally
@@ -143,12 +144,17 @@ type Mesh struct {
 	lastSeen     map[peer.ID]time.Time
 	dialFailures map[peer.ID]dialFailure
 
+	// mu guards the fields below, and SetPeers against Start and Stop.
 	mu     sync.Mutex
 	host   host.Host
 	gossip *gossip.Gossip
 	trace  *eventtrace.Writer
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	// running is done once the mesh stops, which cancel does; dialers are
+	// those of the bootstrap peers.
+	running context.Context
+	cancel  context.CancelFunc
+	dialers map[peer.ID]*dialer
+	wg      sync.WaitGroup
 }
 
 // New returns the mesh of the node with identity id. It fails when an
@@ -160,6 +166,11 @@ func New(id identity.Identity, opts Options, log *slog.Logger) (*Mesh, error) {
 	}
 	opts = withDefaults(opts)
 	m := &Mesh{id: id, opts: opts, log: log, lastSeen: map[peer.ID]time.Time{}, dialFailures: map[peer.ID]dialFailure{}}
+	self, err := peer.Decode(id.PeerID())
+	if err != nil {
+		return nil, fmt.Errorf("node identity: %w", err)
+	}
+	m.gate = &gate{self: self, peers: &m.peers, log: log}
 	m.tally = gossip.NewTally(nil, m.isConfigured)
 
 	for _, s := range opts.Listen {
@@ -170,66 +181,32 @@ func New(id identity.Identity, opts Options, log *slog.Logger) (*Mesh, error) {
 		m.listen = append(m.listen, addr)
 	}
 
-	bootstrap, err := bootstrapPeers(opts.Bootstrap)
-	if err != nil {
-		return nil, err
-	}
-	for _, pi := range bootstrap {
-		if pi.ID.String() == id.PeerID() {
-			log.Warn("ignoring bootstrap peer: it is this node", "peer_id", pi.ID.String())
-			continue
-		}
-		m.bootstrap = append(m.bootstrap, pi)
-	}
-
-	if err := m.SetTrust(opts.Trust); err != nil {
+	if err := m.SetPeers(Peering{Bootstrap: opts.Bootstrap, Trust: opts.Trust, Membership: opts.Membership}); err != nil {
 		return nil, err
 	}
 	return m, nil
 }
 
-// SetTrust replaces the publisher names and trust weights that Peers
-// reports, e.g. after a configuration reload. It fails, changing nothing,
-// when a peer ID is invalid.
-func (m *Mesh) SetTrust(trust config.Trust) error {
-	publishers := make(map[peer.ID]config.Publisher, len(trust.Publishers))
-	for _, p := range trust.Publishers {
-		pid, err := peer.Decode(p.PeerID)
-		if err != nil {
-			return fmt.Errorf("trusted publisher %q: %w", p.PeerID, err)
-		}
-		publishers[pid] = p
-	}
-	m.trustMu.Lock()
-	defer m.trustMu.Unlock()
-	m.publishers, m.defaultWeight = publishers, trust.DefaultWeight
-	return nil
-}
-
 // trustOf returns the name and trust weight of peer id.
 func (m *Mesh) trustOf(id peer.ID) (name string, weight float64) {
-	m.trustMu.RLock()
-	defer m.trustMu.RUnlock()
-	if pub, ok := m.publishers[id]; ok {
+	peers := m.peers.Load()
+	if pub, ok := peers.publishers[id]; ok {
 		return pub.Name, pub.Weight
 	}
-	return "", m.defaultWeight
+	return "", peers.defaultWeight
 }
 
-// isPublisher reports whether peer id is listed in trust.publishers.
+// isPublisher reports whether peer id is listed in trust.publishers or a
+// roster file.
 func (m *Mesh) isPublisher(id peer.ID) bool {
-	m.trustMu.RLock()
-	defer m.trustMu.RUnlock()
-	_, ok := m.publishers[id]
+	_, ok := m.peers.Load().publishers[id]
 	return ok
 }
 
 // DefaultWeight returns trust.default_weight: the trust weight of
 // publishers not listed in trust.publishers.
 func (m *Mesh) DefaultWeight() float64 {
-	m.trustMu.RLock()
-	defer m.trustMu.RUnlock()
-	return m.defaultWeight
+	return m.peers.Load().defaultWeight
 }
 
 func withDefaults(opts Options) Options {
@@ -247,24 +224,6 @@ func withDefaults(opts Options) Options {
 		opts.PingInterval = DefaultPingInterval
 	}
 	return opts
-}
-
-// bootstrapPeers parses /…/p2p/<peer-id> addresses, merging the addresses
-// of one peer.
-func bootstrapPeers(addrs []string) ([]peer.AddrInfo, error) {
-	parsed := make([]ma.Multiaddr, 0, len(addrs))
-	for _, s := range addrs {
-		addr, err := ma.NewMultiaddr(s)
-		if err != nil {
-			return nil, fmt.Errorf("bootstrap address %q: %w", s, err)
-		}
-		parsed = append(parsed, addr)
-	}
-	peers, err := peer.AddrInfosFromP2pAddrs(parsed...)
-	if err != nil {
-		return nil, fmt.Errorf("bootstrap addresses: %w", err)
-	}
-	return peers, nil
 }
 
 // Name returns the subsystem name.
@@ -295,6 +254,7 @@ func (m *Mesh) Start(context.Context) error {
 		PeerLimit:      m.opts.RateLimit.Peer,
 		Metrics:        metrics,
 		Trace:          trace,
+		Admits:         m.gate.admitsPublisher,
 
 		ScoreInspectInterval:     m.opts.ScoreInspectInterval,
 		AllowDocumentationRanges: m.opts.AllowDocumentationRanges,
@@ -315,25 +275,18 @@ func (m *Mesh) Start(context.Context) error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	m.mu.Lock()
-	m.host, m.gossip, m.trace, m.cancel = h, g, trace, cancel
-	m.mu.Unlock()
-
-	changed := make(map[peer.ID]chan struct{}, len(m.bootstrap))
-	for _, pi := range m.bootstrap {
-		h.Peerstore().AddAddrs(pi.ID, pi.Addrs, peerstore.PermanentAddrTTL)
-		h.ConnManager().Protect(pi.ID, bootstrapTag)
-		changed[pi.ID] = make(chan struct{}, 1)
-	}
-	m.wg.Go(func() { m.watchConnections(ctx, h, sub, changed) })
+	defer m.mu.Unlock()
+	m.host, m.gossip, m.trace, m.running, m.cancel = h, g, trace, ctx, cancel
+	m.dialers = map[peer.ID]*dialer{}
+	h.Network().Notify(m.gate.notifiee())
+	m.wg.Go(func() { m.watchConnections(ctx, h, sub) })
 	m.wg.Go(func() { m.pingLoop(ctx, h) })
-	for _, pi := range m.bootstrap {
-		m.wg.Go(func() { m.keepConnected(ctx, h, pi, changed[pi.ID]) })
-	}
+	peers := m.peers.Load()
+	m.applyPeers(h, peers)
 
-	peersConfigured.Set(float64(len(m.bootstrap)))
 	peersConnected.Set(float64(len(h.Network().Peers())))
 	m.log.Info("mesh listening", "peer_id", h.ID().String(), "addrs", addrStrings(h.Network().ListenAddresses()),
-		"bootstrap_peers", len(m.bootstrap))
+		"bootstrap_peers", len(peers.bootstrap), "closed", peers.closed)
 	return nil
 }
 
@@ -380,6 +333,7 @@ func (m *Mesh) newHost() (host.Host, error) {
 		libp2p.Muxer(yamux.ID, yamux.DefaultTransport),
 		libp2p.ConnectionManager(cm),
 		libp2p.ResourceManager(rm),
+		libp2p.ConnectionGater(m.gate),
 		libp2p.UserAgent(m.opts.UserAgent),
 		// No relay, and no discovery: AutoRelay, hole punching, NAT port
 		// mapping, the AutoNAT service and routing (DHT) stay off by not
@@ -407,7 +361,7 @@ func (m *Mesh) newHost() (host.Host, error) {
 func (m *Mesh) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	h, g, trace, cancel := m.host, m.gossip, m.trace, m.cancel
-	m.host, m.gossip, m.trace, m.cancel = nil, nil, nil, nil
+	m.host, m.gossip, m.trace, m.cancel, m.dialers = nil, nil, nil, nil, nil
 	m.mu.Unlock()
 	if h == nil {
 		return nil
@@ -473,20 +427,21 @@ type PeerCounts struct {
 	Connected int
 	// Bootstrap counts the connected peers among the configured ones.
 	Bootstrap int
-	// Configured counts the peers in mesh.bootstrap, without this node.
+	// Configured counts the peers the node dials, without this node.
 	Configured int
 }
 
 // PeerCounts counts the connected and the configured peers; none are
 // connected before Start.
 func (m *Mesh) PeerCounts() PeerCounts {
-	c := PeerCounts{Configured: len(m.bootstrap)}
+	bootstrap := m.peers.Load().bootstrap
+	c := PeerCounts{Configured: len(bootstrap)}
 	h := m.currentHost()
 	if h == nil {
 		return c
 	}
 	c.Connected = len(h.Network().Peers())
-	for _, pi := range m.bootstrap {
+	for _, pi := range bootstrap {
 		if h.Network().Connectedness(pi.ID) == network.Connected {
 			c.Bootstrap++
 		}

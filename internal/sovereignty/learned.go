@@ -10,10 +10,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 )
 
 // LearnedFile is the file in node.state_dir that keeps what the node last
-// learned about its host and its peers' names (ADR 0038).
+// learned about its host and its peers' names (ADR 0039).
 const LearnedFile = "addresses.json"
 
 // errNotLearned is why an address is unknown to the Env of a Learned.
@@ -22,7 +23,7 @@ var errNotLearned = errors.New("the node has not recorded it yet")
 // Learned is what building the allow-list found out that is not in the
 // configuration: the host's interface addresses and those the bootstrap
 // peers' names resolved to. The node keeps it, so that the blocks can be
-// restored at boot, before there is a network to ask (ADR 0038).
+// restored at boot, before there is a network to ask (ADR 0039).
 type Learned struct {
 	// Interfaces are the interface addresses; nil if they are unknown.
 	Interfaces []netip.Addr `json:"interfaces"`
@@ -37,6 +38,7 @@ func nameKey(network, host string) string { return network + " " + host }
 func (l *Learned) recording(env Env) Env {
 	l.Names = map[string][]netip.Addr{}
 	ifaces, lookup := env.InterfaceAddrs, env.LookupIP
+	var mu sync.Mutex // Build resolves names at the same time
 	env.InterfaceAddrs = func() ([]netip.Addr, error) {
 		addrs, err := ifaces()
 		if err == nil {
@@ -46,6 +48,8 @@ func (l *Learned) recording(env Env) Env {
 	}
 	env.LookupIP = func(ctx context.Context, network, host string) ([]netip.Addr, error) {
 		addrs, err := lookup(ctx, network, host)
+		mu.Lock()
+		defer mu.Unlock()
 		if err != nil {
 			l.Names[nameKey(network, host)] = nil
 			return nil, err

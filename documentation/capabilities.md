@@ -19,6 +19,7 @@ means it shows what it would block and never blocks anything.
 |---|---|---|
 | **Share what Fail2Ban catches.** Each ban of a [Fail2Ban](glossary.md#fail2ban) jail you choose becomes a signed warning, a [verdict](glossary.md#verdict), for the servers you exchange warnings with. The log lines stay on your server. | Supported | [Fail2Ban guide](guides/fail2ban.md): one extra line per jail |
 | **Choose the [peers](glossary.md#peer) you connect to and trust.** Your [node](glossary.md#node), the OBIE program on your server, connects to the peers you name: a friend's server, a partner's, or your own. There is no central service and no account. Other nodes that reach yours can connect too and receive your warnings, but theirs count for nothing unless you trust them. | Supported | [Federation](operations/federation.md) |
+| **Admit only the servers you list.** In a [closed mesh](glossary.md#closed-mesh), your node refuses every node you did not list, and drops warnings signed by anyone else. A list for a whole fleet can live in a file of its own, and a reload applies it without a restart. | Off by default | [Run a closed mesh](operations/federation.md#run-a-closed-mesh), [manage a fleet](operations/federation.md#manage-a-fleet-with-a-roster) |
 | **Block only when enough trusted peers agree.** You give each peer a [trust weight](glossary.md#trust-weight). Your node blocks an address only when the weighted verdicts reach a [threshold](glossary.md#threshold) and enough different peers agree, the [quorum](glossary.md#quorum). With the default settings, one peer alone can never get an address blocked. Your own server's detections block at once ([local autoblock](glossary.md#local-autoblock)). Your node shows why it blocks an address, or why not. | Supported | [Choose trust weights and quorum](operations/federation.md#choose-trust-weights-and-quorum) |
 | **Keep the last word.** Always allow any address, or always block any address that is not protected, with an [override](glossary.md#override). Put the networks you depend on on the [allow-list](glossary.md#allow-list). Your server's own addresses, internal networks and the peer addresses you entered are [protected](glossary.md#protected-addresses) from the start. Other addresses of a peer, such as its IPv6 address, are not; put them on the allow-list. An address your server gets later is protected after a reload. A public address your server has only behind a router (NAT) is not detected; put it on the allow-list. | Supported | [Override the mesh](operations/operations.md#override-the-mesh), [Get started, step 10](getting-started.md#10-switch-to-enforcement-optional) |
 | **Get set up and checked.** A setup assistant asks five questions, suggests a safe answer to each and writes the configuration for you. A self-check tells you in plain words what is right, what is not and what to do next. It warns you before you could lock yourself out. | Supported | [Set up and check a node](operations/setup.md) |
@@ -53,7 +54,6 @@ a date. **No plan yet** means nobody has planned it.
 | **Hosts other than Linux.** No Windows, macOS or BSD, and no 32-bit processors. | No plan yet | A Linux router or firewall in front of those servers can run OBIE and block for them, once you switch on blocking of passing traffic ([nftables guide](guides/nftables.md#configuration)). |
 | **Blocking from the container image.** The container image only observes. | No plan yet | Install OBIE on the host itself to block ([install](operations/install.md#install-on-a-host-with-systemd)). |
 | **Catching up after being offline.** A node receives verdicts only while it is connected; most of what it missed never arrives. | No plan yet | Keep your node connected. A peer's Fail2Ban reports an address again when it bans it again. |
-| **Limiting who may connect.** Any node that reaches the OBIE port can connect. Its warnings count for nothing unless you trust it, but it uses bandwidth, processor time and disk. | No plan yet | Open the OBIE port only to your peers in your firewall ([federation](operations/federation.md#open-the-mesh-port)). |
 
 ## What it needs
 
@@ -159,9 +159,10 @@ limits it and what is left. In short:
   public address on your server, even by mistake. Nothing limits how many
   addresses one peer can get blocked, and the blocked party cannot appeal
   (threat model: [poisoning by a trusted peer](../SECURITY.md#poisoning-by-a-trusted-peer)).
-- **Anyone who reaches the OBIE port can connect.** Their verdicts count
-  for nothing unless you trust them, but they use bandwidth, processor time
-  and disk. Open the port only to your peers
+- **Anyone who reaches the OBIE port can connect, unless you close the
+  mesh.** Their verdicts count for nothing unless you trust them, but they
+  use bandwidth, processor time and disk. Open the port only to your peers,
+  or admit only the nodes you list
   (threat model: [fake peers](../SECURITY.md#sybil-peers)).
 - **A node that was offline can miss a withdrawal.** It keeps the withdrawn
   verdict until the verdict expires, and someone can send it the old
@@ -183,7 +184,8 @@ limits it and what is left. In short:
   sign-in token protects it
   (threat model: [local web console](../SECURITY.md#local-web-console)).
 - **Other nodes learn about your servers.** Every node connected to your
-  mesh, trusted or not, receives your verdicts. It learns which of your
+  mesh, trusted or not, receives your verdicts; a closed mesh limits them to
+  the nodes you list. It learns which of your
   services were attacked and sees your server's address. Attacker
   addresses can be personal data, for example under the GDPR
   (threat model: [privacy leakage](../SECURITY.md#privacy-leakage)).

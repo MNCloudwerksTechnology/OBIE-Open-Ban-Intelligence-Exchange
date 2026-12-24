@@ -70,7 +70,9 @@ publishes the v0.1 trust baseline, in
 [ADR 0034](documentation/adr/0034-trust-simulation-by-trace-replay.md); the
 routing simulation of thousands of nodes with hostile peers, in virtual time,
 and its baseline reports in
-[ADR 0035](documentation/adr/0035-routing-simulation-in-virtual-time.md); the website
+[ADR 0035](documentation/adr/0035-routing-simulation-in-virtual-time.md); the
+closed mesh and the roster files in
+[ADR 0038](documentation/adr/0038-closed-mesh-and-roster-files.md); the website
 stack and build in
 [ADR 0010](documentation/adr/0010-website-stack-and-build.md); the landing
 page content file and design system in
@@ -90,10 +92,10 @@ for implementation work (see [Deviations from the whitepaper](#deviations-from-t
 - **Logging:** `log/slog` JSON to stderr.
 - **Events:** obie/0.1 JSON; signatures are Ed25519 over the RFC 8785 (JCS) canonical form of the event with `publisher.signature` removed; `signature` = `"ed25519:" + base64url(no padding)`. IDs are UUIDv7.
 - **Identity:** one Ed25519 key per node; the libp2p peer ID is derived from it (same key for mesh and event signing).
-- **Storage:** BadgerDB v4 in `<state_dir>/db`: deduplicated events, the latest verdict per (publisher, indicator), revocations, TTL-based expiry with change notifications, operator overrides (ADR 0008); revoked and expired verdicts kept for `store.ended_retention` (30 days by default) after their expiry, with the revocation's reason (ADR 0023, ADR 0032); expired overrides kept for 7 days after their expiry (ADR 0024); own events and overrides synced before they are confirmed, a reserve of disk space, and overrides that work on a full disk (ADR 0037); what untrusted publishers leave besides verdicts bounded for all of them together (ADR 0038).
-- **Mesh:** go-libp2p (TCP + QUIC, Noise), GossipSub topic `obie/0.1/verdicts` (no pubsub signatures, message ID = event ID, validation before relay, per-publisher and per-peer rate limits, peer scoring), static bootstrap peers in v0.1; the node's own events published while no peer is on the topic are held in memory and sent when one joins (ADR 0026).
+- **Storage:** BadgerDB v4 in `<state_dir>/db`: deduplicated events, the latest verdict per (publisher, indicator), revocations, TTL-based expiry with change notifications, operator overrides (ADR 0008); revoked and expired verdicts kept for `store.ended_retention` (30 days by default) after their expiry, with the revocation's reason (ADR 0023, ADR 0032); expired overrides kept for 7 days after their expiry (ADR 0024); own events and overrides synced before they are confirmed, a reserve of disk space, and overrides that work on a full disk (ADR 0037); what untrusted publishers leave besides verdicts bounded for all of them together (ADR 0039).
+- **Mesh:** go-libp2p (TCP + QUIC, Noise), GossipSub topic `obie/0.1/verdicts` (no pubsub signatures, message ID = event ID, validation before relay, per-publisher and per-peer rate limits, peer scoring), static bootstrap peers in v0.1, replaced by a reload; open to every peer or closed to all but the listed ones (`mesh.membership`), whose names, weights and addresses may come from roster files (`roster.files`, ADR 0038); the node's own events published while no peer is on the topic are held in memory and sent when one joins (ADR 0026).
 - **Decision:** operator-assigned per-publisher trust weights; `score = Σ weight(publisher) × confidence` over distinct publishers' latest active verdicts; enforce iff score ≥ threshold (default 1.8) AND distinct publishers with weight > 0 ≥ quorum (default 2) — local verdicts count with `local_weight` and, with `decision.local_autoblock` (default), block on their own; only `ban` verdicts count (ADR 0011). Allow-list always wins (built-in ranges, own and bootstrap addresses, `allowlist.cidrs`, `allowlist.files`); operator force-allow / force-block overrides; mode `observe` (default) or `enforce`; SIGHUP reloads (ADR 0013).
-- **Enforcement:** pluggable enforcer (`Setup`/`List`/`Apply`/`Teardown`, entries with timeouts); `dryrun` (default) and `nftables` (netlink via google/nftables, own table `inet obie` with interval+timeout sets `obie_v4`/`obie_v6` and a priority -10 input chain, optional forward chain, CAP_NET_ADMIN only, `obied teardown-firewall`; ADR 0015) backends; reconcile loop with `enforce.max_entries` cap and allow-list re-check (ADR 0014); at boot, `obied restore-firewall` applies the stored blocks before the network starts (ADR 0038).
+- **Enforcement:** pluggable enforcer (`Setup`/`List`/`Apply`/`Teardown`, entries with timeouts); `dryrun` (default) and `nftables` (netlink via google/nftables, own table `inet obie` with interval+timeout sets `obie_v4`/`obie_v6` and a priority -10 input chain, optional forward chain, CAP_NET_ADMIN only, `obied teardown-firewall`; ADR 0015) backends; reconcile loop with `enforce.max_entries` cap and allow-list re-check (ADR 0014); at boot, `obied restore-firewall` applies the stored blocks before the network starts (ADR 0039).
 - **Ops:** Prometheus `/metrics` (namespace `obie_`, no high-cardinality labels), `/healthz`, `/readyz` on a separate listen address (default `127.0.0.1:9464`); ECS JSON-lines decision audit log at `audit.path`, reopened on SIGHUP (ADR 0015), which also records peer connections, reloads and mode changes and keeps its last 10,000 records in memory for the console (ADR 0025); operator actions carry their origin (`obie.origin` `admin-api` or `console`, `user.id`, `user.name`; ADR 0026); a GossipSub tracer and the peer scores feed `obie_gossip_*` metrics, the propagation delay has millisecond precision from the event's UUIDv7 ID, block records name their contributing verdicts (`obie.contributors`), and an opt-in per-event trace (`mesh.trace_path`) lets a simulation join the hops of every event (ADR 0032).
 - **Console:** opt-in (`console.enabled`, default off) web console inside `obied` on a loopback address only (`console.listen`, default `127.0.0.1:9465`), server-rendered with `html/template` and embedded assets; it serves only the admin API's local users (socket owner from the kernel's socket table) and only browsers signed in with an in-memory token (`obiectl console [--rotate]`); Host, Fetch Metadata/Origin checks and a strict CSP (ADR 0019); an overview of health, key numbers and attention conditions that refreshes itself through a fragment endpoint (ADR 0020); a peers view of every configured and connected peer with its trust, held verdicts, recent events and GossipSub score (ADR 0021, ADR 0032); a decisions list filtered, searched, sorted and paged on the node, the explanation of any address like `obiectl explain`, and a firewall view of the backend's entries and their differences from the decided blocks, with copy buttons and shareable links (ADR 0022); a verdicts view of this node's and every other publisher's verdicts — active, revoked (and why) or expired — with the evidence's hash and event count, totals per publisher, and links to the publisher and the decision (ADR 0023); an overrides view of the force-allows and force-blocks in effect (and expired ones), an allow-list view grouped by origin with the state of each allow-list file on disk and the lookup *Is this address protected?*, and a configuration view of every setting with its running value, default mark, one-line summary and reload/restart, the load status and the changes on disk not active yet (ADR 0024); an activity timeline of the audit trail, newest first, filtered by kind and address, followed live every second through a fragment of new rows, with bursts summed up, and the last entries on the overview (ADR 0025); the operator actions of `obiectl` — allow, block, unoverride, report, revoke — from the decision, verdicts and overrides views, each confirmed on a page that states what the node computed it will do, checked and carried out through the admin API's checks and services, refused when the address's state changed since the confirmation, recorded with the console as origin, and switched off by `console.actions: false` (ADR 0026).
 - **Testing:** table-driven unit tests, fuzz tests on all decoders (see [Fuzz testing](CONTRIBUTING.md#fuzz-testing)), in-process multi-node integration tests, above all the four-node end-to-end test in `test/e2e` (ADR 0016); goleak in every package's `TestMain`; the soak test behind the `soak` build tag (`make soak`, ADR 0017); the trust simulation behind the `simtrust` build tag (`make sim-trust SCENARIO=…`; the `reduced` scenario runs in CI), which replays traces through the real store, decision engine and allow-list in virtual time (ADR 0034); the routing simulation of 10³–10⁴ nodes with hostile peers in virtual time behind the `sim` build tag (`make sim-routing`, ADR 0035), its reduced scenario a CI job and its baseline in `documentation/validation/routing/`; privileged tests behind the `privileged` build tag, run in a fresh network namespace (see [Privileged tests](CONTRIBUTING.md#privileged-tests)).
@@ -119,7 +121,7 @@ internal/           all non-public code (one package per concern listed above)
   identity/         persistent Ed25519 node key (<state_dir>/node.key); peer ID, signing
   lifecycle/        ordered subsystem start/stop with timeouts; status and readiness
   logging/          slog JSON handler; per-component loggers
-  mesh/             go-libp2p host, bootstrap peers with backoff, peer view
+  mesh/             go-libp2p host, bootstrap peers with backoff, connection gate, peer view
   ops/              /healthz, /readyz and Prometheus /metrics
   peercred/         local user of an admin socket or console connection; who may use them
   statedir/         state directory format version (<state_dir>/FORMAT); refuses newer formats
@@ -249,12 +251,18 @@ Only the packages that exist today are listed in detail; the remaining
   water marks 32/128 and the resource manager with default scaled limits. It
   is ready once it listens; zero connected peers is a valid, degraded state
   shown in the status detail, never "not ready". Every `mesh.bootstrap` peer
-  is dialed at start and redialed whenever it is disconnected, with
+  is dialed at start, or once a reload adds it, and redialed whenever it is disconnected, with
   exponential backoff (1 s up to 5 min, equal jitter), and is protected from
   connection trimming. `obiectl peers` (`GET /v1/peers`) lists the connected
   peers with name and trust weight from `trust.publishers`, addresses,
   connected-since and ping latency. DHT, mDNS, relay, hole punching, NAT port
-  mapping and the AutoNAT service are explicitly disabled (ADR 0007). The admin package
+  mapping and the AutoNAT service are explicitly disabled (ADR 0007). One gate
+  (`gate.go`), the host's connection gater and the validator's publisher
+  check, admits everybody or, with `mesh.membership: closed`, only the peers
+  in `mesh.bootstrap`, `trust.publishers` and the roster files; a refused
+  peer is disconnected right after the handshake, and an event of an unlisted
+  publisher is ignored. `Mesh.SetPeers` replaces all of this on a reload
+  without touching other connections (ADR 0038). The admin package
   does not import `internal/mesh`: `obiectl` stays free of go-libp2p.
 - **Gossip.** The mesh joins the GossipSub topic `obie/0.1/verdicts` through
   `internal/gossip`: messages carry no author or pubsub signature
@@ -298,7 +306,7 @@ Only the packages that exist today are listed in detail; the remaining
   unspecified, broadcast, IPv4-mapped, documentation), `allowlist.cidrs`,
   every interface address and the IPs of `mesh.listen` (a public IP behind
   NAT goes into `allowlist.cidrs`), the IPs named in `mesh.bootstrap` (DNS
-  names resolved; not a peer's other addresses, ADR 0038) and
+  names resolved; not a peer's other addresses, ADR 0039) and
   `allowlist.files` (one IP/CIDR per line) — and judges an indicator
   against it and the stored overrides, first match wins: force-allow
   (overlapping) > built-in/own/bootstrap entry (overlapping) > force-block
@@ -318,13 +326,16 @@ Only the packages that exist today are listed in detail; the remaining
   (default) it logs every change and notifies nothing, in `enforce` it
   notifies the reconciler; switching applies or withdraws the current
   blocks. The mode is set only in the configuration (`obiectl status` shows it first). SIGHUP
-  re-reads the configuration and the allow-list files and applies
-  `node.mode`, `trust`, `decision`, `allowlist` and `console` at once; an invalid
-  configuration or allow-list file is logged and the running one kept;
+  re-reads the configuration, the roster files and the allow-list files and applies
+  `node.mode`, `mesh.bootstrap`, `mesh.membership`, `roster`, `trust`,
+  `decision`, `allowlist` and `console` at once; an invalid configuration,
+  roster or allow-list file is logged and the running one kept;
   changes to other keys are logged as needing a restart (ADR 0013).
   `config.Settings` lists every key with a one-line summary, whether a
   reload or only a restart applies it, and whether it is secret; a test
-  keeps it equal to `Config` and the configuration reference. The
+  keeps it equal to `Config` and the configuration reference. The peers of
+  the roster files are added to `trust.publishers` and `mesh.bootstrap` by
+  `config.File.Effective`, which the node runs with (ADR 0038). The
   reloader copies exactly the keys it marks `reload` and keeps the running
   `config.File` — the configuration with the keys its file set — in its
   load record (ADR 0024).
@@ -354,7 +365,7 @@ Only the packages that exist today are listed in detail; the remaining
   exits. Interface addresses and those of peers' names come from
   `<state_dir>/addresses.json`, which every start and reload writes
   (`sovereignty.Learned`); if one is missing, it applies nothing
-  (ADR 0038).
+  (ADR 0039).
 - **Local verdicts.** `internal/verdicts` turns a local detection into a
   signed `indicator.verdict` (`obiectl report`, `POST /v1/reports`): defaults
   confidence 0.8, action `ban` and TTL `decision.default_ttl`, capped at

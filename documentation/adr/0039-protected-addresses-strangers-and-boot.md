@@ -1,4 +1,4 @@
-# ADR 0038: Whom a node protects, what strangers may store, and blocks at boot
+# ADR 0039: Whom a node protects, what strangers may store, and blocks at boot
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
@@ -22,7 +22,7 @@ protected, while the documentation promised it for the peer.
   names. The addresses in `mesh.listen` stay protected, too.
 - They are still read only at start and on every reload. The documentation
   says so where it makes the promise.
-- Of a bootstrap peer only the addresses named in `mesh.bootstrap` are
+- Of a peer only the addresses named in `mesh.bootstrap` or a roster file are
   protected (with DNS names resolved), and the documentation says that.
   Addresses learned from a connected peer are not added: the peer announces
   them itself and nothing proves that they are its own, so a peer could
@@ -87,7 +87,7 @@ an address yet.
   exits. Overrides, expiries, the allow-list and `enforce.max_entries` count
   as always, and there is no second copy of the blocks that could be stale.
 - **Protected addresses without a network.** Interface addresses and those
-  that names in `mesh.bootstrap` resolve to are unknown this early. The node
+  that the names of peers resolve to are unknown this early. The node
   records them in `<state_dir>/addresses.json` whenever it builds its
   allow-list, and keeps the last known ones for a name that does not resolve.
   The command adds the addresses the host has already.

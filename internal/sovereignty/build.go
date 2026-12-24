@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	ma "github.com/multiformats/go-multiaddr"
@@ -65,8 +66,9 @@ func interfaceAddrs() ([]netip.Addr, error) {
 
 // Build returns the effective allow-list of cfg: the built-in ranges,
 // allowlist.cidrs, the node's own addresses (every interface address and
-// those in mesh.listen), the IPs of the mesh.bootstrap peers and the entries
-// of allowlist.files. A file that
+// those in mesh.listen), the IPs of the mesh.bootstrap peers — which include
+// those with an address in a roster file — and the entries of
+// allowlist.files. A file that
 // cannot be read or holds an invalid line is an error. Interface addresses
 // and bootstrap names that cannot be determined are logged, skipped and
 // kept as the allow-list's Warnings.
@@ -238,9 +240,37 @@ func selfEntries(listen []string, env Env, log *slog.Logger) ([]Entry, []Warning
 	return out, nil
 }
 
+// maxLookups bounds the DNS names resolved at once.
+const maxLookups = 64
+
 // bootstrapEntries returns the IPs of the bootstrap peers, resolving DNS
-// names, and a warning for every name that did not resolve.
+// names, and a warning for every name that did not resolve. The names are
+// resolved at the same time, so that many of them do not hold up a reload.
 func bootstrapEntries(ctx context.Context, bootstrap []string, env Env, log *slog.Logger) ([]Entry, []Warning) {
+	type lookup struct {
+		addrs []netip.Addr
+		err   error
+	}
+	lookups := map[[2]string]*lookup{}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, maxLookups)
+	for _, s := range bootstrap {
+		network, host, ok := multiaddrDNS(s)
+		if !ok || lookups[[2]string{network, host}] != nil {
+			continue
+		}
+		l := &lookup{}
+		lookups[[2]string{network, host}] = l
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			rctx, cancel := context.WithTimeout(ctx, ResolveTimeout)
+			defer cancel()
+			l.addrs, l.err = env.LookupIP(rctx, network, host)
+		})
+	}
+	wg.Wait()
+
 	var out []Entry
 	var warnings []Warning
 	for _, s := range bootstrap {
@@ -251,15 +281,13 @@ func bootstrapEntries(ctx context.Context, bootstrap []string, env Env, log *slo
 		if !ok {
 			continue
 		}
-		rctx, cancel := context.WithTimeout(ctx, ResolveTimeout)
-		addrs, err := env.LookupIP(rctx, network, host)
-		cancel()
-		if err != nil {
-			log.Warn("cannot resolve a bootstrap peer for the allow-list; it stays unprotected until the next reload", "address", s, "error", err)
-			warnings = append(warnings, Warning{Source: SourceBootstrap, Subject: s, Err: err})
+		l := lookups[[2]string{network, host}]
+		if l.err != nil {
+			log.Warn("cannot resolve a bootstrap peer for the allow-list; it stays unprotected until the next reload", "address", s, "error", l.err)
+			warnings = append(warnings, Warning{Source: SourceBootstrap, Subject: s, Err: l.err})
 			continue
 		}
-		for _, a := range addrs {
+		for _, a := range l.addrs {
 			out = append(out, hostEntry(a.Unmap(), SourceBootstrap, s))
 		}
 	}

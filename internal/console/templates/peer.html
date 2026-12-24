@@ -62,7 +62,7 @@
   <dt>Peer ID</dt>
   <dd><code class="id">{{.ID}}</code></dd>
   <dt>Name</dt>
-  <dd>{{if .Named}}{{.Title}}{{else}}None: the peer is not listed in trust.publishers{{end}}</dd>
+  <dd>{{if .Named}}{{.Title}}{{else}}None: the peer is not listed in trust.publishers or a roster file{{end}}</dd>
   <dt>Configured as</dt>
   <dd><span class="roles">{{range .Roles}}<span class="role">{{.}}</span>{{end}}</span>{{if and (not .Configured) .Connected}} It connected to this node on its own.{{else if not .Configured}} It is neither configured nor connected: other peers relayed its verdicts.{{end}}</dd>
   <dt>Connection</dt>
@@ -74,7 +74,7 @@
   <dt>Addresses</dt>
   <dd>{{with .Addrs}}<ul class="addrs">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}<span class="cell-note">{{.AddrsFrom}}</span></dd>
   <dt>Trust weight</dt>
-  <dd><strong>{{.Weight}}</strong>, {{if .Default}}the default weight (trust.default_weight): the peer is not listed in trust.publishers{{else}}set in trust.publishers{{end}}.
+  <dd><strong>{{.Weight}}</strong>, {{if .Default}}the default weight (trust.default_weight): the peer is not listed in trust.publishers or a roster file{{else}}set in trust.publishers or a roster file{{end}}.
     {{- if .NoInfluence}} <span class="badge">No influence on decisions</span> Its verdicts are held, but never count.{{end}}</dd>
   <dt>Verdicts held</dt>
   <dd>{{.Held}}{{with .HeldNote}}: {{.}}{{end}}</dd>

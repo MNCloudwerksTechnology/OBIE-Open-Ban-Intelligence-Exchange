@@ -64,6 +64,25 @@ func TestConfigProblems(t *testing.T) {
 		"cannot read the configuration file /etc/obie/obie.yaml as user "+currentUserName()+": permission denied",
 		"only root and the group obie may read it", "with sudo in front of it")
 
+	// A mistake in a roster file names that file, and a missing one is not
+	// taken for a missing configuration file.
+	roster := filepath.Join(t.TempDir(), "roster.yaml")
+	if err := os.WriteFile(roster, []byte("peers:\n  - {peer_id: nope, name: a, weight: 1}\n...\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	withRoster := writeConfig(t, "roster: {files: ["+roster+"]}\n")
+	_, err = config.LoadFile(withRoster)
+	if p := configProblem(withRoster, err); p.id != "config-invalid" || len(p.details) != 1 ||
+		!strings.HasPrefix(p.details[0], roster+":2: peers[0].peer_id: invalid peer ID") {
+		t.Errorf("a mistake in a roster file: %+v", p)
+	}
+	if err := os.Remove(roster); err != nil {
+		t.Fatal(err)
+	}
+	_, err = config.LoadFile(withRoster)
+	checkProblem(t, configProblem(withRoster, err), "roster-file-unreadable",
+		"cannot use a roster file: read roster file: open "+roster+": no such file or directory", "at start and on every reload", "roster.files")
+
 	yaml := writeConfig(t, "node: [\n")
 	_, err = config.Load(yaml)
 	checkProblem(t, configProblem(yaml, err), "config-invalid", "the configuration "+yaml, "", "check the file again")

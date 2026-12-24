@@ -53,7 +53,7 @@ or a gap in the allow-list must never lock the operator out.
   `obiectl status` shows the error. `obied` stops without tearing the
   backend down: entries expire by themselves and the next start reconciles
   them. *Extended by
-  [ADR 0038](0038-protected-addresses-strangers-and-boot.md): after a
+  [ADR 0039](0039-protected-addresses-strangers-and-boot.md): after a
   reboot, which empties the kernel's tables, one pass runs before the
   network starts.*
 - **Backends.** `dryrun` (the default) keeps entries in memory, expires

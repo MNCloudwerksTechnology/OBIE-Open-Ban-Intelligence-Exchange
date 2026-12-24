@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	ma "github.com/multiformats/go-multiaddr"
@@ -53,6 +54,7 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 	for i, addr := range c.Mesh.Bootstrap {
 		v.bootstrapAddr(fmt.Sprintf("mesh.bootstrap[%d]", i), addr)
 	}
+	v.oneOf("mesh.membership", string(c.Mesh.Membership), string(MembershipOpen), string(MembershipClosed))
 	v.tokenBucket("mesh.rate_limit.publisher", c.Mesh.RateLimit.Publisher)
 	v.tokenBucket("mesh.rate_limit.peer", c.Mesh.RateLimit.Peer)
 	v.absPath("mesh.trace_path", c.Mesh.TracePath, true)
@@ -62,6 +64,14 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 	}
 	if r := c.Store.EndedRetention; r < MinEndedRetention || r > MaxEndedRetention {
 		v.addf("store.ended_retention", "must lie between 1h and 365d, got %s", r)
+	}
+
+	for i, file := range c.Roster.Files {
+		path := fmt.Sprintf("roster.files[%d]", i)
+		v.absPath(path, file, false)
+		if j := slices.Index(c.Roster.Files, file); j < i {
+			v.addf(path, "duplicate roster file %s (already listed as roster.files[%d])", file, j)
+		}
 	}
 
 	v.publishers(c.Trust.Publishers)

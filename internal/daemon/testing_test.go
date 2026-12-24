@@ -63,7 +63,7 @@ func TestRunTestingHooks(t *testing.T) {
 		if _, err := os.Stat(cfg.Mesh.TracePath); err != nil {
 			t.Errorf("mesh.trace_path was not opened: %v", err)
 		}
-		// The next boot needs what the node learned (ADR 0038).
+		// The next boot needs what the node learned (ADR 0039).
 		if _, err := sovereignty.LoadLearned(cfg.Node.StateDir); err != nil {
 			t.Errorf("the protected addresses were not recorded: %v", err)
 		}

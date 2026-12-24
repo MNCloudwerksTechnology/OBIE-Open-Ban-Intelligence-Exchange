@@ -13,10 +13,16 @@ your monitoring.
 
 ## Bootstrap peer
 
-A [peer](#peer) that your node connects to at start and keeps connected,
-because you listed it in the configuration (`mesh.bootstrap`). Its
-addresses are [protected](#protected-addresses), so your node never cuts
+A [peer](#peer) that your node connects to and keeps connected, because you
+listed its address in the configuration (`mesh.bootstrap` or a
+[roster](#roster)). Its addresses are [protected](#protected-addresses), so your node never cuts
 itself off from it.
+
+## Closed mesh
+
+A [mesh](#mesh) in which a [node](#node) admits only the [peers](#peer) it
+lists, and stores and passes on only [verdicts](#verdict) they signed. It is
+switched on with `mesh.membership: closed`.
 
 ## Confidence
 
@@ -154,6 +160,13 @@ get anything blocked on its own.
 A signed message in which a publisher withdraws one of its own verdicts,
 for example after a false alarm (`obiectl revoke`). Only the publisher of
 a verdict can revoke it.
+
+## Roster
+
+A file that lists [peers](#peer) with their names,
+[trust weights](#trust-weight) and addresses, separate from the main
+configuration, so that a program can keep it. The [node](#node) reads it
+again on every reload.
 
 ## Score
 

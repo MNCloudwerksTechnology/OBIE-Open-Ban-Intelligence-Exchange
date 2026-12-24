@@ -49,7 +49,8 @@ var settings = []Setting{
 	{"admin.socket_group", "Group whose members may use obiectl and this console, besides root and obied's own user.", OnRestart, false},
 
 	{"mesh.listen", "Addresses the mesh listens on for other nodes, as libp2p multiaddrs.", OnRestart, false},
-	{"mesh.bootstrap", "Peers the node connects to and keeps connected; the addresses named here are never blocked.", OnRestart, false},
+	{"mesh.bootstrap", "Peers the node connects to and keeps connected; the addresses named here are never blocked.", OnReload, false},
+	{"mesh.membership", "open lets any node that reaches this one take part; closed only the peers listed here or in a roster file.", OnReload, false},
 	{"mesh.rate_limit.publisher.events_per_second", "Events accepted per second, on average, signed by one publisher.", OnRestart, false},
 	{"mesh.rate_limit.publisher.burst", "Events one publisher may send at once.", OnRestart, false},
 	{"mesh.rate_limit.peer.events_per_second", "Events accepted per second, on average, forwarded by one connected peer.", OnRestart, false},
@@ -58,6 +59,8 @@ var settings = []Setting{
 
 	{"store.max_indicators", "Most verdicts the store holds; beyond it the verdict that expires first makes room.", OnRestart, false},
 	{"store.ended_retention", "How long revoked and expired verdicts are kept after their expiry, so that blocks can be traced back to them.", OnRestart, false},
+
+	{"roster.files", "Files that list peers with their name, trust weight and addresses, read again on every reload.", OnReload, false},
 
 	{"trust.publishers", "Publishers whose verdicts count, each with the trust weight you give it, from 0 to 1.", OnReload, false},
 	{"trust.default_weight", "Weight of the publishers not listed in trust.publishers; keep it 0.", OnReload, false},
@@ -122,6 +125,7 @@ func (f *File) Reload(next *File) *File {
 			out.set[s.Key] = line
 		}
 	}
+	out.rosters = next.rosters
 	return out
 }
 
@@ -216,6 +220,40 @@ func Changed(a, b *Config) []string {
 // differ between a and b, in the order of Settings.
 func ChangedOnReload(a, b *Config) []string {
 	return changed(a, b, func(s Setting) bool { return s.Applied == OnReload })
+}
+
+// RosterChanged reports whether the peers the roster files list differ
+// between f and next, which are both as read.
+func (f *File) RosterChanged(next *File) bool {
+	return !reflect.DeepEqual(f.rosters, next.rosters)
+}
+
+// ChangedOnReload returns the keys that a reload from f to next applies
+// whose values differ, in the order of Settings: roster.files also when
+// only the content of a roster file changed.
+func (f *File) ChangedOnReload(next *File) []string {
+	return f.withRoster(next, ChangedOnReload(f.Config, next.Config))
+}
+
+// Changed returns the keys whose values differ between f and next, in the
+// order of Settings: roster.files also when only the content of a roster
+// file changed.
+func (f *File) Changed(next *File) []string {
+	return f.withRoster(next, Changed(f.Config, next.Config))
+}
+
+// withRoster adds roster.files to the changed keys, in the order of
+// Settings, if the content of a roster file changed.
+func (f *File) withRoster(next *File, keys []string) []string {
+	if slices.Contains(keys, rosterFilesKey) || !f.RosterChanged(next) {
+		return keys
+	}
+	order := func(key string) int { return slices.IndexFunc(settings, func(s Setting) bool { return s.Key == key }) }
+	at := slices.IndexFunc(keys, func(key string) bool { return order(key) > order(rosterFilesKey) })
+	if at < 0 {
+		at = len(keys)
+	}
+	return slices.Insert(keys, at, rosterFilesKey)
 }
 
 // ChangedOnRestart returns the keys that only a restart applies whose

@@ -50,7 +50,7 @@ type Store interface {
 	// indicator and revocations by anyone but the verdict's publisher are
 	// ignored (accepted is false, err is nil). A revocation of a verdict the
 	// store has not seen yet is accepted and held until it expires, unless
-	// the store holds the most of them (ADR 0038); it takes effect only if the verdict arrives from the same publisher for the same
+	// the store holds the most of them (ADR 0039); it takes effect only if the verdict arrives from the same publisher for the same
 	// indicator, and is counted as ignored otherwise. An event of this node
 	// is on disk when Put returns; if only that failed, Put returns true and
 	// the error. While the disk is full or read-only, Put stores nothing and

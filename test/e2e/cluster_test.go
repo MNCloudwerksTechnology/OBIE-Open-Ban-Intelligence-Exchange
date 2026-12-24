@@ -69,6 +69,8 @@ type node struct {
 	client *admin.Client
 	// hooks are the node's test hooks besides those every node gets.
 	hooks daemon.Testing
+	// reload makes the node read its configuration again; nil never does.
+	reload chan struct{}
 
 	endpoints daemon.Endpoints
 	cancel    context.CancelFunc
@@ -241,6 +243,7 @@ func (n *node) start(t *testing.T) {
 	logs := logging.New(n.logFile, level)
 	go func() {
 		done <- daemon.Run(ctx, cfg, logs, daemon.Options{
+			Reload:     n.reload,
 			File:       file,
 			LoadConfig: func() (*config.File, error) { return config.LoadFile(n.config) },
 			Testing:    hooks,

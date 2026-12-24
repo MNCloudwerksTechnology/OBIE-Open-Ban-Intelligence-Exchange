@@ -44,6 +44,19 @@ const (
 	ModeEnforce Mode = "enforce"
 )
 
+// Membership selects who may connect to the node and whose events it
+// stores and relays (ADR 0038).
+type Membership string
+
+// Memberships of the mesh.
+const (
+	// MembershipOpen admits every peer that reaches the node.
+	MembershipOpen Membership = "open"
+	// MembershipClosed admits only the peers listed in mesh.bootstrap,
+	// trust.publishers or a roster file.
+	MembershipClosed Membership = "closed"
+)
+
 // Backend selects the enforcement backend.
 type Backend string
 
@@ -59,6 +72,7 @@ type Config struct {
 	Admin     Admin     `yaml:"admin"`
 	Mesh      Mesh      `yaml:"mesh"`
 	Store     Store     `yaml:"store"`
+	Roster    Roster    `yaml:"roster"`
 	Trust     Trust     `yaml:"trust"`
 	Decision  Decision  `yaml:"decision"`
 	Allowlist Allowlist `yaml:"allowlist"`
@@ -89,6 +103,9 @@ type Mesh struct {
 	Listen []string `yaml:"listen"`
 	// Bootstrap are static peers to dial; each ends in /p2p/<peer-id>.
 	Bootstrap []string `yaml:"bootstrap"`
+	// Membership says who may take part: every peer, or only the listed
+	// ones (ADR 0038).
+	Membership Membership `yaml:"membership"`
 	// RateLimit bounds the events the node accepts from the mesh.
 	RateLimit RateLimit `yaml:"rate_limit"`
 	// TracePath is the file the node appends a line to for every copy of
@@ -241,7 +258,8 @@ func Default() Config {
 				"/ip6/::/tcp/4001",
 				"/ip6/::/udp/4001/quic-v1",
 			},
-			Bootstrap: []string{},
+			Bootstrap:  []string{},
+			Membership: MembershipOpen,
 			RateLimit: RateLimit{
 				Publisher: TokenBucket{EventsPerSecond: 10, Burst: 50},
 				// A peer relays the events of many publishers.
@@ -249,6 +267,7 @@ func Default() Config {
 			},
 		},
 		Store:     Store{MaxIndicators: 1_000_000, EndedRetention: Duration(30 * day)},
+		Roster:    Roster{Files: []string{}},
 		Trust:     Trust{Publishers: []Publisher{}, DefaultWeight: 0, LocalWeight: 1.0},
 		Decision:  Decision{Threshold: 1.8, Quorum: 2, MaxTTL: Duration(30 * day), DefaultTTL: Duration(7 * day), LocalAutoblock: true},
 		Allowlist: Allowlist{CIDRs: []string{}, Files: []string{}},
@@ -261,9 +280,11 @@ func Default() Config {
 }
 
 // Load reads the file at path, decodes it over Default and validates it.
-// Configuration mistakes are returned as *Error listing every problem.
+// Configuration mistakes are returned as *Error listing every problem. It
+// does not read the roster files, so a command that needs only the file's
+// own settings works whatever state they are in.
 func Load(path string) (*Config, error) {
-	f, err := LoadFile(path)
+	f, err := loadMain(path)
 	if err != nil {
 		return nil, err
 	}
@@ -278,6 +299,8 @@ type File struct {
 	Config *Config
 	// set records the key paths the file sets.
 	set lineMap
+	// rosters are the roster files as they were read (ADR 0038).
+	rosters []rosterFile
 }
 
 // Sets reports whether the file sets key rather than leaving it to its
@@ -291,8 +314,32 @@ func (f *File) Sets(key string) bool {
 }
 
 // LoadFile reads, decodes and validates the file at path like Load, and
-// also returns which keys it sets.
+// also returns which keys it sets, with the roster files it names. A
+// roster file that cannot be read is a *RosterError; its mistakes are
+// returned as *Error, like those of the file itself.
 func LoadFile(path string) (*File, error) {
+	f, err := loadMain(path)
+	if err != nil {
+		return nil, err
+	}
+	if f.rosters, err = readRosters(f.Config.Roster.Files); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// NewFile returns cfg, which was not read from a file, with the roster
+// files it names.
+func NewFile(cfg *Config) (*File, error) {
+	rosters, err := readRosters(cfg.Roster.Files)
+	if err != nil {
+		return nil, err
+	}
+	return &File{Config: cfg, rosters: rosters}, nil
+}
+
+// loadMain reads the file at path without its roster files.
+func loadMain(path string) (*File, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- the operator chooses the config path.
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)

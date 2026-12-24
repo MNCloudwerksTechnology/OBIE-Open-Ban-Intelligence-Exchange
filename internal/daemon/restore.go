@@ -38,7 +38,7 @@ func saveLearned(stateDir string, allow *sovereignty.Allowlist, log *slog.Logger
 // node does, with the operator's overrides and allow-list, but asks no
 // network: for the addresses of this host and of peers given by name it
 // uses what the node recorded, and restores nothing if one is missing
-// (ADR 0038). It is meant to run before the network starts. Without a
+// (ADR 0039). It is meant to run before the network starts. Without a
 // stored block to restore, in observe mode and with a backend that does
 // not outlive the process it does nothing.
 func RestoreFirewall(ctx context.Context, cfg *config.Config, logs *logging.Factory, testing Testing) (applied int, err error) {

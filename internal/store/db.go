@@ -62,7 +62,7 @@ type Options struct {
 	EndedRetention time.Duration
 	// Trusted are the peer IDs of the publishers whose verdicts count for
 	// the operator; see SetTrusted. What the store keeps for all others is
-	// bounded for them together (ADR 0038).
+	// bounded for them together (ADR 0039).
 	Trusted []string
 	// MaxEarlyRevocations caps the revocations kept of verdicts the store
 	// has not seen: those of all publishers not in Trusted together, and
@@ -128,7 +128,7 @@ type DB struct {
 	// is set once other publishers' reached MaxEnded; see warnEndedFull.
 	endedCounts endedTally
 	endedFull   atomic.Bool
-	// guests bounds what is kept for publishers besides that (ADR 0038).
+	// guests bounds what is kept for publishers besides that (ADR 0039).
 	guests guests
 
 	// statfs asks about the disk and syncDB brings the database onto it;

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -162,5 +163,30 @@ func TestRestoreFirewall(t *testing.T) {
 				t.Errorf("code %d, calls %d, stdout %q, stderr %q", code, calls, stdout, stderr)
 			}
 		})
+	}
+}
+
+// TestRestoreFirewallReadsTheRoster: the peers of the roster files count and
+// their addresses are protected at boot as they are in the running node.
+func TestRestoreFirewallReadsTheRoster(t *testing.T) {
+	const peer = "12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd"
+	roster := filepath.Join(t.TempDir(), "roster.yaml")
+	if err := os.WriteFile(roster, []byte("peers:\n  - {peer_id: "+peer+", name: a, weight: 1, addresses: [/ip4/85.10.0.2/tcp/4001]}\n...\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var got *config.Config
+	orig := restoreFirewall
+	restoreFirewall = func(_ context.Context, cfg *config.Config, _ *logging.Factory) (int, error) { got = cfg; return 0, nil }
+	t.Cleanup(func() { restoreFirewall = orig })
+	code, _, stderr := runObied(t, "restore-firewall", "--config",
+		writeConfig(t, "node:\n  mode: enforce\nenforce:\n  backend: nftables\nroster: {files: ["+roster+"]}\n"))
+	if code != ExitOK || got == nil {
+		t.Fatalf("code %d, stderr %q", code, stderr)
+	}
+	if want := []string{"/ip4/85.10.0.2/tcp/4001/p2p/" + peer}; !slices.Equal(got.Mesh.Bootstrap, want) {
+		t.Errorf("mesh.bootstrap = %q, want %q", got.Mesh.Bootstrap, want)
+	}
+	if trusted := got.Trust.Trusted(); !slices.Equal(trusted, []string{peer}) {
+		t.Errorf("trusted publishers = %q, want the roster's peer", trusted)
 	}
 }

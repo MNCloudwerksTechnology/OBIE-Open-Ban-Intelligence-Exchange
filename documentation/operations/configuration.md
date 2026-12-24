@@ -28,8 +28,8 @@ parsed and compared with the built-in default.
 - **Reload or restart.** `sudo systemctl reload obied` (SIGHUP) applies the
   keys marked *reload* at once. Keys marked *restart* need `sudo systemctl
   restart obied`; a reload logs them as `configuration changes that need a
-  restart were not applied`. An invalid file or allow-list file is rejected
-  on reload, and the running configuration is kept.
+  restart were not applied`. An invalid file, roster file or allow-list file is
+  rejected on reload, and the running configuration is kept.
 - **See what runs.** The [web console](console.md#the-configuration-view)
   shows the configuration the node runs with, every key marked *Default*
   where the file does not set it, when it was loaded, whether the last
@@ -59,7 +59,8 @@ parsed and compared with the built-in default.
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
 | `mesh.listen` | `[/ip4/0.0.0.0/tcp/4001, /ip4/0.0.0.0/udp/4001/quic-v1, /ip6/::/tcp/4001, /ip6/::/udp/4001/quic-v1]` | restart | libp2p multiaddrs to listen on (TCP and QUIC on port 4001). They must not contain `/p2p/<peer-id>`. Open these ports in your firewall for the peers you federate with. |
-| `mesh.bootstrap` | `[]` | restart | Peers to connect to and keep connected, each a transport address ending in the peer's ID, e.g. `/dns4/obie.example.org/tcp/4001/p2p/12D3KooW…`. Only the addresses named here are never blocked (a DNS name: those it resolves to at start and at every reload), not the peer's other ones: if you name its IPv4 address, add its IPv6 address to `allowlist.cidrs`. See [Federation](federation.md). |
+| `mesh.bootstrap` | `[]` | reload | Peers to connect to and keep connected. A reload dials added peers at once, closes the connections it opened to removed ones, and leaves every other connection alone. Each is a transport address ending in the peer's ID, e.g. `/dns4/obie.example.org/tcp/4001/p2p/12D3KooW…`. Only the addresses named here are never blocked (a DNS name: those it resolves to at start and at every reload), not the peer's other ones: if you name its IPv4 address, add its IPv6 address to `allowlist.cidrs`. See [Federation](federation.md). |
+| `mesh.membership` | `open` | reload | `open`: any node that reaches this one may connect; it receives every event, and its own are stored and relayed, but count only if you trust it. `closed`: only listed peers may connect, and only events signed by a listed peer (or this node) are stored and relayed. Listed are the peers in `mesh.bootstrap`, `trust.publishers` and the [roster files](#roster), also with weight 0. See [Closed mesh](federation.md#run-a-closed-mesh). |
 | `mesh.rate_limit.publisher.events_per_second` | `10` | restart | Events accepted per second, on average, that were signed by one publisher. Greater than 0. |
 | `mesh.rate_limit.publisher.burst` | `50` | restart | Events one publisher may send at once. At least 1. |
 | `mesh.rate_limit.peer.events_per_second` | `50` | restart | Events accepted per second, on average, that one directly connected peer forwards (for every publisher together). Keep it well above the publisher limit. Greater than 0. |
@@ -75,8 +76,55 @@ if both admit it.
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `store.max_indicators` | `1000000` | restart | Most verdicts the event store holds, one per publisher and indicator, so a flood of unique indicators — even from a trusted peer — cannot fill the disk. When the store is full, the verdict that expires first makes room (counted in `obie_store_evictions_total`); a new verdict that would expire before all stored ones is refused instead. This node's own verdicts are never evicted. Each verdict takes about 0.7 KiB of disk and 3 KiB of memory: at the default, about 0.6 GiB of disk and 2.5 GiB of memory, 3.6 GiB at the peak ([measured](performance.md#resource-usage-of-one-node)). The store also keeps verdicts that were revoked or expired for `store.ended_retention`: of other publishers at most a tenth of `store.max_indicators` (at least 1,000) revoked ones and as many expired ones, and all of this node's own. A [revocation](../glossary.md#revocation) of a verdict the node has not seen is kept, in case the verdict still arrives, within the same number: one share for all publishers without a trust weight in `trust.publishers` together, one for each trusted publisher, and no limit for this node's own. Such strangers therefore cannot fill the disk or take a trusted publisher's room; the limit takes about 50 MiB per share at the default. At least 1. See [Monitoring](monitoring.md). |
+| `store.max_indicators` | `1000000` | restart | Most verdicts the event store holds, one per publisher and indicator, so a flood of unique indicators — even from a trusted peer — cannot fill the disk. When the store is full, the verdict that expires first makes room (counted in `obie_store_evictions_total`); a new verdict that would expire before all stored ones is refused instead. This node's own verdicts are never evicted. Each verdict takes about 0.7 KiB of disk and 3 KiB of memory: at the default, about 0.6 GiB of disk and 2.5 GiB of memory, 3.6 GiB at the peak ([measured](performance.md#resource-usage-of-one-node)). The store also keeps verdicts that were revoked or expired for `store.ended_retention`: of other publishers at most a tenth of `store.max_indicators` (at least 1,000) revoked ones and as many expired ones, and all of this node's own. A [revocation](../glossary.md#revocation) of a verdict the node has not seen is kept, in case the verdict still arrives, within the same number: one share for all publishers without a trust weight of their own together, one for each trusted publisher, and no limit for this node's own. Such strangers therefore cannot fill the disk or take a trusted publisher's room; the limit takes about 50 MiB per share at the default. At least 1. See [Monitoring](monitoring.md). |
 | `store.ended_retention` | `30d` | restart | How long a verdict is kept after it was revoked or expired, counted from its expiry, so that the blocks it caused can still be traced back to it: the console's [verdicts view](console.md#the-verdicts-view) shows it, and the audit log's `obie.contributors` name it. Each ended verdict takes about 1 KiB of disk. Other publishers' ended verdicts stay within the cap above, at most about 200 MiB at the default `store.max_indicators`, whatever the retention; a longer retention only fills that cap sooner — at the defaults, once more than about 3,300 verdicts a day end in one state. Once it is full, newer ones are not kept until older ones are forgotten (the store logs a warning), so the verdicts view then shows the ones that ended first rather than the latest; the audit log's `obie.contributors` name them either way. This node's own are never capped: a node that reports 1,000 verdicts a day keeps about 30,000 of them at the default, about 30 MiB (1 MiB with `1d`). Entries written with an earlier retention keep theirs. From `1h` to `365d`. |
+
+## roster
+
+| Key | Default | Applied on | Meaning |
+|-----|---------|------------|---------|
+| `roster.files` | `[]` | reload | Absolute paths of files that list peers: their peer ID, name, trust weight and, optionally, addresses. Read at start and on every reload. |
+
+A roster file is for a list of peers that a program writes, or that several
+nodes share. It adds to what this file says:
+
+```yaml
+peers:
+  - peer_id: 12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf
+    name: node-0017
+    weight: 0.8
+  - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
+    name: hub-1
+    weight: 0
+    addresses:
+      - /dns4/hub-1.example.org/tcp/4001
+...
+```
+
+- `peer_id`, `name` and `weight` mean the same as in `trust.publishers` and
+  are required. A weight of 0 admits a peer to a closed mesh without
+  trusting it.
+- `addresses` are where this node dials the peer, like `mesh.bootstrap`, and
+  are never blocked. `/p2p/<peer-id>` at the end may be left out. Without
+  addresses the node does not dial the peer; the peer connects to this node.
+- **The file ends with a line `...`** (YAML's end-of-document marker;
+  comments and blank lines may follow). A file without it is rejected,
+  because a list cut off between two entries would otherwise remove every
+  peer after the cut. An intentionally empty list is `peers: []`.
+- **This file wins.** For a peer that `trust.publishers` lists too, the name
+  and weight given there apply; addresses from both add up. Removing a
+  peer from the roster does not remove what this file says about it.
+- **A peer may be listed once** in all roster files together; a second entry
+  is an error.
+- **All or nothing.** A file that is missing, unreadable, cut off or has any
+  mistake rejects the reload: the previous roster stays active as a whole,
+  and the log says which file and line is wrong. At start, `obied` refuses
+  to run, as with a mistake in this file.
+- The entry of the node itself is ignored, so every node can use the same
+  file.
+
+How to keep a roster while servers come and go:
+[Manage a fleet with a roster](federation.md#manage-a-fleet-with-a-roster).
 
 ## trust
 
@@ -110,7 +158,8 @@ federation is described in [Federation](federation.md#choose-trust-weights-and-q
 Always allowed, whatever the configuration: loopback, private (RFC 1918),
 CGNAT (100.64.0.0/10), link-local, ULA (fc00::/7), multicast, unspecified
 and documentation ranges, every address of this server's network interfaces
-and those in `mesh.listen`, and the addresses named in `mesh.bootstrap`.
+and those in `mesh.listen`, and the addresses named in
+`mesh.bootstrap` and in roster files.
 `obiectl allow` beats everything; `obiectl block` beats the entries above
 but never the built-in, own or bootstrap addresses.
 

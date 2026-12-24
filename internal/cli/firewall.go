@@ -121,7 +121,7 @@ func runTeardownFirewall(args []string, stdout, stderr io.Writer) int {
 
 // runRestoreFirewall puts the blocks the stopped node has stored into the
 // table inet obie, as the unit obied-restore.service does before the network
-// starts (ADR 0038). SIGTERM, delivered as ctx, ends it.
+// starts (ADR 0039). SIGTERM, delivered as ctx, ends it.
 func runRestoreFirewall(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	const program = "obied restore-firewall"
 	fs := newFlagSet(program)
@@ -129,11 +129,13 @@ func runRestoreFirewall(ctx context.Context, args []string, stdout, stderr io.Wr
 	if code, done := parseNoArgs(fs, args, stdout, stderr); done {
 		return code
 	}
-	cfg, err := config.Load(*configPath)
+	// With the roster files: their peers count and are protected, too.
+	file, err := config.LoadFile(*configPath)
 	if err != nil {
 		configProblem(*configPath, err).write(stderr, program)
 		return ExitInvalidConfig
 	}
+	cfg := file.Effective()
 	if cfg.Node.Mode != config.ModeEnforce || cfg.Enforce.Backend != config.BackendNFTables {
 		_, _ = fmt.Fprintf(stderr, "%s: nothing to restore: the node does not block through nftables\n", program)
 		return ExitOK

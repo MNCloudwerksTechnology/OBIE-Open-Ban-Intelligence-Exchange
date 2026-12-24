@@ -130,8 +130,8 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.bootstrap) != 1 || m.bootstrap[0].ID.String() != other.PeerID() || len(m.bootstrap[0].Addrs) != 2 {
-		t.Errorf("bootstrap = %v, want %s with both addresses and without this node", m.bootstrap, other.PeerID())
+	if b := m.peers.Load().bootstrap; len(b) != 1 || b[0].ID.String() != other.PeerID() || len(b[0].Addrs) != 2 {
+		t.Errorf("bootstrap = %v, want %s with both addresses and without this node", b, other.PeerID())
 	}
 	if got := m.PeerCounts(); got != (PeerCounts{Configured: 1}) {
 		t.Errorf("PeerCounts() before Start = %+v, want 1 configured", got)
@@ -141,10 +141,11 @@ func TestNew(t *testing.T) {
 	}
 
 	for name, opts := range map[string]Options{
-		"listen":    {Store: st, Listen: []string{"/ip4/1.2.3/tcp/1"}},
-		"bootstrap": {Store: st, Bootstrap: []string{"/ip4/192.0.2.1/tcp/4001"}},
-		"publisher": {Store: st, Trust: config.Trust{Publishers: []config.Publisher{{PeerID: "nope", Name: "x"}}}},
-		"store":     {},
+		"listen":     {Store: st, Listen: []string{"/ip4/1.2.3/tcp/1"}},
+		"bootstrap":  {Store: st, Bootstrap: []string{"/ip4/192.0.2.1/tcp/4001"}},
+		"membership": {Store: st, Membership: "secret"},
+		"publisher":  {Store: st, Trust: config.Trust{Publishers: []config.Publisher{{PeerID: "nope", Name: "x"}}}},
+		"store":      {},
 	} {
 		if _, err := New(self, opts, discardLogger()); err == nil {
 			t.Errorf("%s: New accepted an invalid value", name)
@@ -296,17 +297,18 @@ func TestBootstrapMesh(t *testing.T) {
 		t.Errorf("A PeerCounts() = %+v, want 2 connected, none configured", got)
 	}
 	// A reload replaces names and weights.
-	if err := b.SetTrust(config.Trust{Publishers: []config.Publisher{{PeerID: idA.PeerID(), Name: "alpha2", Weight: 0.2}}}); err != nil {
+	if err := b.SetPeers(Peering{Bootstrap: []string{tcpA + "/p2p/" + idA.PeerID()},
+		Trust: config.Trust{Publishers: []config.Publisher{{PeerID: idA.PeerID(), Name: "alpha2", Weight: 0.2}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := peerIDs(b)[idA.PeerID()]; got.Name != "alpha2" || got.TrustWeight != 0.2 {
-		t.Errorf("B's view of A after SetTrust = %+v", got)
+		t.Errorf("B's view of A after SetPeers = %+v", got)
 	}
-	if err := b.SetTrust(config.Trust{Publishers: []config.Publisher{{PeerID: "nope"}}}); err == nil {
-		t.Error("SetTrust with an invalid peer ID succeeded")
+	if err := b.SetPeers(Peering{Trust: config.Trust{Publishers: []config.Publisher{{PeerID: "nope"}}}}); err == nil {
+		t.Error("SetPeers with an invalid peer ID succeeded")
 	}
 	if got := peerIDs(b)[idA.PeerID()]; got.Name != "alpha2" {
-		t.Errorf("a failed SetTrust changed the trust: %+v", got)
+		t.Errorf("a failed SetPeers changed the trust: %+v", got)
 	}
 
 	if err := a.Stop(context.Background()); err != nil {
