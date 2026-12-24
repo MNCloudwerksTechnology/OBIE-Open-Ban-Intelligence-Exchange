@@ -32,6 +32,11 @@ inside() {
   log {
     output file /tmp/access.log
   }
+  reverse_proxy 127.0.0.1:82
+}"
+		done
+		# The website behind Caddy.
+		echo ":82 {
   @ok query ok=1
   redir @ok /wp-admin/ 302
   @page {
@@ -40,7 +45,6 @@ inside() {
   respond @page 200
   respond 404
 }"
-		done
 	} >/tmp/Caddyfile
 	caddy run --config /tmp/Caddyfile >/tmp/caddy.log 2>&1 &
 	until curl -s -o /dev/null http://127.0.0.1/; do sleep 0.2; done
