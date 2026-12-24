@@ -201,7 +201,8 @@ obie` removes every block, since OBIE only ever touches its own table
 that is not in the built-in ranges or your allow-list can be blocked. A
 public address behind NAT is not detected as the node's own. A bootstrap
 peer given by DNS name is only protected under the addresses it resolved
-to at the last start or reload, and any peer only under the addresses you
+to at the last start or reload, or last before that if the name does not
+resolve now, and any peer only under the addresses you
 named: its others, such as an IPv6 address, belong into the allow-list. An
 address the server gets later is protected after a reload. Whoever controls
 the DNS of a name in `allowlist.hosts`, or writes a file in

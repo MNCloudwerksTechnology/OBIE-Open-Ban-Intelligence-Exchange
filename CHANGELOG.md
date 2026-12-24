@@ -192,6 +192,10 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Reboot.** Stored blocks are in the firewall before the network starts:
   the new unit `obied-restore.service` runs `obied restore-firewall`.
   An upgrade with `install.sh` enables it on nodes where `obied` is enabled.
+- **A peer whose name does not resolve stays protected.** At a start or
+  reload during a name service outage the node could block its own bootstrap
+  peer until the next reload. It now keeps the peer's last known address,
+  warns, and looks the name up again every 30 seconds.
 - **Power loss while installing.** `install.sh` replaces each file in one step
   and reports success only once everything is on disk, so a power loss during
   or right after an upgrade no longer leaves damaged programs.

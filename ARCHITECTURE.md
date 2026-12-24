@@ -317,7 +317,8 @@ Only the packages that exist today are listed in detail; the remaining
   `allowlist.hosts` and the provider sets of `allowlist.sets`, which the
   daemon resolves and reads again every `allowlist.refresh_interval` and
   whose last known state it keeps in `<state_dir>/allowlist.json`
-  (ADR 0046) — and judges an indicator
+  (ADR 0046; bootstrap names that do not resolve keep their last known
+  addresses in the same way) — and judges an indicator
   against it and the stored overrides, first match wins: force-allow
   (overlapping) > built-in/own/bootstrap entry (overlapping) > force-block
   (exact indicator) > `allowlist.cidrs`/files/hosts/sets entry (overlapping) > the

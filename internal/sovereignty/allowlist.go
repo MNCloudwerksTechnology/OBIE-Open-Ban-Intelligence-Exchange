@@ -100,11 +100,12 @@ type Allowlist struct {
 	// protectedRanges and operatorRanges index them.
 	protectedRanges, operatorRanges Ranges
 	// files and warnings are what Build loaded and could not determine;
-	// hosts and sets are the state of the named entries.
+	// hosts, sets and peers are the state of the named entries.
 	files    []FileLoad
 	warnings []Warning
 	hosts    []HostStatus
 	sets     []SetStatus
+	peers    []peerStatus
 	learned  Learned
 }
 
@@ -118,12 +119,12 @@ type FileLoad struct {
 }
 
 // Warning is an address the allow-list should hold but could not
-// determine, so it is not protected: until the next reload, or for a host
-// or a set until the node resolves or reads it.
+// determine, so it is not protected: the interface addresses until the next
+// reload, a name or a set until the node resolves or reads it.
 type Warning struct {
 	// Source is SourceSelf for the interface addresses, SourceBootstrap for
 	// a bootstrap peer's DNS name, SourceHost and SourceSet for a host name
-	// or provider set with nothing known from earlier; Subject is that
+	// or provider set, each with nothing known from earlier; Subject is that
 	// bootstrap address, host or file.
 	Source  Source
 	Subject string
