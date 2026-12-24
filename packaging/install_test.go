@@ -251,7 +251,7 @@ func TestInstallReplacesDurably(t *testing.T) {
 		}
 		// Each step is recorded with what the programs' names hold then.
 		for _, tool := range []string{"sync", "mv"} {
-			real, lookErr := exec.LookPath(tool)
+			program, lookErr := exec.LookPath(tool)
 			if lookErr != nil {
 				t.Fatal(lookErr)
 			}
@@ -260,7 +260,7 @@ func TestInstallReplacesDurably(t *testing.T) {
 			if tool == "sync" {
 				script += hook + "\n"
 			}
-			writeFile(t, filepath.Join(tools, tool), script+"exec "+real+" \"$@\"\n", 0o755)
+			writeFile(t, filepath.Join(tools, tool), script+"exec "+program+" \"$@\"\n", 0o755)
 		}
 		out, err = install(t, tarball, "DESTDIR="+root, "PATH="+tools+":"+os.Getenv("PATH"))
 		return root, out, strings.Split(strings.TrimSpace(readFile(t, journal)), "\n"), err
