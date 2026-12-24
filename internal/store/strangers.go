@@ -28,9 +28,12 @@ type guests struct {
 
 	mu      sync.Mutex
 	trusted map[string]bool
-	// early counts the early revocations by publisher; strangers is the sum
-	// of those of publishers that are neither trusted nor this node.
+	// early counts the early revocations by publisher; total is their sum
+	// and strangers that of publishers that are neither trusted nor this
+	// node. Every Put needs them, and a flood may use a key per event, so
+	// they are not summed up each time.
 	early     map[string]int
+	total     int
 	strangers int
 	seen      int
 	// warned is set once a limit was logged, until a recount finds the
@@ -61,10 +64,11 @@ func (g *guests) setTrusted(peerIDs []string) {
 	g.sum()
 }
 
-// sum adds up the strangers' early revocations. Callers hold mu.
+// sum adds up the early revocations. Callers hold mu.
 func (g *guests) sum() {
-	g.strangers = 0
+	g.total, g.strangers = 0, 0
 	for publisher, n := range g.early {
+		g.total += n
 		if !g.known(publisher) {
 			g.strangers += n
 		}
@@ -80,11 +84,11 @@ func (g *guests) reset(early map[string]int, seen int) {
 	if g.strangers < g.maxEarly/10*9 {
 		g.warned = false
 	}
-	g.publish()
+	earlyGauge.Set(float64(g.total))
 }
 
-// add counts an early revocation of each publisher in early, and seen more
-// markers.
+// add counts an early revocation by the publisher early, if any, and seen
+// more markers.
 func (g *guests) add(early string, seen int) {
 	if early == "" && seen == 0 {
 		return
@@ -94,11 +98,12 @@ func (g *guests) add(early string, seen int) {
 	g.seen += seen
 	if early != "" {
 		g.early[early]++
+		g.total++
 		if !g.known(early) {
 			g.strangers++
 		}
 	}
-	g.publish()
+	earlyGauge.Set(float64(g.total))
 }
 
 // room reports whether another early revocation by publisher may be kept:
@@ -141,15 +146,6 @@ func (g *guests) full() bool {
 		}
 	}
 	return false
-}
-
-// publish sets the early revocations gauge. Callers hold mu.
-func (g *guests) publish() {
-	total := 0
-	for _, n := range g.early {
-		total += n
-	}
-	earlyGauge.Set(float64(total))
 }
 
 // SetTrusted replaces the publishers the operator trusts

@@ -74,7 +74,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   their own.
 - **Reboot.** Stored blocks are in the firewall before the network starts:
   the new unit `obied-restore.service` runs `obied restore-firewall`.
-  `install.sh` enables it on nodes where `obied` is enabled.
+  An upgrade with `install.sh` enables it on nodes where `obied` is enabled.
 
 ## [0.1.0] - 2026-10-01
 

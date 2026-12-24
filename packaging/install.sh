@@ -12,7 +12,8 @@
 # /etc/obie/obie.yaml.example), the systemd units obied.service and
 # obied-restore.service and, if Fail2Ban is installed, its action obie.conf.
 # Running it again upgrades the binaries, the manual pages, the completions,
-# the units and the action, enables obied-restore.service if obied is enabled,
+# the units and the action, enables obied-restore.service if that is new and
+# obied is enabled,
 # and changes nothing else, so it is also the upgrade path. It never starts
 # or restarts obied.
 #
@@ -115,6 +116,10 @@ else
 fi
 
 install -d -m 0755 "$unitdir"
+# Whether this release brings the boot step: it is enabled then, but not
+# again on later upgrades, so that an operator can switch it off.
+new_restore=1
+[ ! -e "$unitdir/obied-restore.service" ] || new_restore=
 for unit in obied-restore.service obied.service; do
 	sed "s#/usr/local/bin/#$PREFIX/bin/#g" "$src/systemd/$unit" >"$unitdir/$unit.tmp"
 	chmod 0644 "$unitdir/$unit.tmp"
@@ -134,7 +139,7 @@ fi
 if [ -z "$DESTDIR" ] && [ -d /run/systemd/system ]; then
 	systemctl daemon-reload
 	# A node enabled before obied-restore.service existed.
-	if systemctl is-enabled --quiet obied && ! systemctl is-enabled --quiet obied-restore; then
+	if [ -n "$new_restore" ] && systemctl is-enabled --quiet obied; then
 		systemctl enable --quiet obied-restore
 		log "enabled obied-restore.service: it restores the stored blocks at boot, before the network starts"
 	fi

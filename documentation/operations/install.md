@@ -60,7 +60,7 @@ sudo ./install.sh
    `/etc/obie/obie.yaml.example`;
 4. installs `obied.service` and `obied-restore.service` into
    `/etc/systemd/system`, runs `systemctl daemon-reload` and, if obied is
-   enabled already, enables `obied-restore.service`;
+   enabled already and the unit is new, enables `obied-restore.service`;
 5. installs the Fail2Ban action as `/etc/fail2ban/action.d/obie.conf` if
    Fail2Ban is installed (see the [Fail2Ban guide](../guides/fail2ban.md)).
 

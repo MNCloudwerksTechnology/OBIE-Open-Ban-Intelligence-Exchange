@@ -143,6 +143,8 @@ func TestRestoreProblems(t *testing.T) {
 		"the stored blocks were not restored: not every protected address is known yet: boom", "must know them all", "start the node once")
 	checkProblem(t, restoreProblem(nft.ErrPermission), "restore-failed", "the stored blocks were not restored: ",
 		"", "sudo systemctl restart obied-restore")
+	checkProblem(t, restoreProblem(daemon.ErrNotOwner), "restore-failed",
+		"the stored blocks were not restored: the store belongs to another user", "", "sudo systemctl restart obied-restore")
 }
 
 func TestStartNext(t *testing.T) {

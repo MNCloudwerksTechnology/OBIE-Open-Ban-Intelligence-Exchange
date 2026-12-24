@@ -233,6 +233,18 @@ func TestRestoreDoesNothing(t *testing.T) {
 	}
 }
 
+// TestRestoreLeavesAnothersStoreAlone: run as root by hand, it must not
+// leave files in the store that the node cannot read.
+func TestRestoreLeavesAnothersStoreAlone(t *testing.T) {
+	dir := t.TempDir()
+	if err := checkOwner(dir, os.Geteuid()); err != nil {
+		t.Errorf("own store: %v", err)
+	}
+	if err := checkOwner(dir, os.Geteuid()+1); !errors.Is(err, ErrNotOwner) {
+		t.Errorf("another user's store: %v, want ErrNotOwner", err)
+	}
+}
+
 type trustRecorder struct{ trusted []string }
 
 func (r *trustRecorder) SetTrusted(peerIDs []string) { r.trusted = peerIDs }

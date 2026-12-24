@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
@@ -28,6 +29,10 @@ var ErrUnknownAddresses = errors.New("not every protected address is known yet")
 // ErrStopped means that the operator stopped blocking, or that a trial ended
 // with the restart (ADR 0040), so there is nothing to restore.
 var ErrStopped = errors.New("blocking is stopped")
+
+// ErrNotOwner means that the store belongs to another user, whom the files
+// it writes when it opens would lock out.
+var ErrNotOwner = errors.New("the store belongs to another user")
 
 // saveLearned keeps what building allow found out about the host and the
 // bootstrap peers for RestoreFirewall at the next boot.
@@ -54,11 +59,27 @@ func RestoreFirewall(ctx context.Context, cfg *config.Config, logs *logging.Fact
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		return 0, nil // the node never ran
 	}
+	if err := checkOwner(dir, os.Geteuid()); err != nil {
+		return 0, err
+	}
 	backend, err := newEnforcer(cfg.Enforce, testing.NFTablesNetNS, logs.Logger(enforceComponent))
 	if err != nil {
 		return 0, err
 	}
 	return restore(ctx, cfg, logs, testing, backend)
+}
+
+// checkOwner returns ErrNotOwner unless the user uid owns dir: root could
+// open the node's store, too, but the node not the files root adds to it.
+func checkOwner(dir string, uid int) error {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && int64(st.Uid) != int64(uid) {
+		return fmt.Errorf("%w: %s belongs to user ID %d, and this runs as %d", ErrNotOwner, dir, st.Uid, uid)
+	}
+	return nil
 }
 
 func restore(ctx context.Context, cfg *config.Config, logs *logging.Factory, testing Testing, backend enforce.Enforcer) (applied int, err error) {

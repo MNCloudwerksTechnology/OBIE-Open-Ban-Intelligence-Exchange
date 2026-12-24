@@ -102,8 +102,10 @@ func TestRestoreUnitRunsBeforeTheNetwork(t *testing.T) {
 			t.Errorf("%s = %q orders the unit after the mount of /var, which may need the network", key, got)
 		}
 	}
-	if len(service["TimeoutStartSec"]) != 1 {
-		t.Error("no TimeoutStartSec: a stuck restore would keep the server off the network")
+	for _, key := range []string{"TimeoutStartSec", "TimeoutStopSec"} {
+		if len(service[key]) != 1 {
+			t.Errorf("no %s: a stuck restore would keep the server off the network", key)
+		}
 	}
 
 	node := readUnit(t, "obied.service", "[Unit]")

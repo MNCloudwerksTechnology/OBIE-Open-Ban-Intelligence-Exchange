@@ -153,7 +153,7 @@ func restoreProblem(err error) problem {
 		why:  "until the node has started, addresses it blocks can connect",
 		next: []string{"start the node, which applies its blocks itself: sudo systemctl start obied"}}
 	switch {
-	case errors.Is(err, nft.ErrPermission) || errors.Is(err, fs.ErrPermission):
+	case errors.Is(err, nft.ErrPermission) || errors.Is(err, fs.ErrPermission) || errors.Is(err, daemon.ErrNotOwner):
 		p.next = []string{"run it as the service, which has the rights it needs: sudo systemctl restart obied-restore, while obied is stopped"}
 	case errors.Is(err, store.ErrInUse):
 		p.why = "a running node keeps the blocks in the firewall itself"

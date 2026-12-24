@@ -144,7 +144,7 @@ sudo journalctl -b -u obied-restore
 | `the stored blocks were not restored: …` | The line names the cause; mostly `obied` does not start either then. |
 | No entries at all | The unit is not enabled, `sudo systemctl enable obied-restore`, or `/etc/obie/obie.yaml` does not exist. |
 
-The step has 60 seconds. If it takes longer, or `/var` is on a network file
+The step has 60 seconds, and 10 more to end. If it takes longer, or `/var` is on a network file
 system and the store is out of reach, the server boots without the stored
 blocks until `obied` runs.
 

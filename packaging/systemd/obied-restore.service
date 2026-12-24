@@ -26,8 +26,10 @@ RemainAfterExit=yes
 User=obie
 Group=obie
 ExecStart=/usr/local/bin/obied restore-firewall --config /etc/obie/obie.yaml
-# The network waits for this step, but not longer than that.
+# The network waits for this step, but not longer than that: opening the
+# store does not stop on SIGTERM, so SIGKILL follows soon.
 TimeoutStartSec=60s
+TimeoutStopSec=10s
 UMask=0027
 
 # The same sandbox as obied.service. No StateDirectory and no PrivateTmp:
