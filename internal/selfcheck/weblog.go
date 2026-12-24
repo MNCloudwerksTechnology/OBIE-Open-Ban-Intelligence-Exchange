@@ -26,7 +26,7 @@ const (
 	webLogMajority = 20
 )
 
-// Next steps for a web jail (ADR 0048).
+// Next steps for a web jail (ADR 0049).
 const (
 	webGuide = "documentation/guides/web-attacks.md"
 

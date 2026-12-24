@@ -232,7 +232,7 @@ Only the packages that exist today are listed in detail; the remaining
   firewall, the operator's SSH session address), reports each as `ok`,
   `warning` or `problem` with the next step, as text or JSON, and exits 1
   on any problem (ADR 0027). For the web jails it reads the end of the
-  access log and names a proxy that hides the visitors (ADR 0048).
+  access log and names a proxy that hides the visitors (ADR 0049).
 - **Command-line help and messages.** Each tool has one command registry in
   `internal/cli` (task group, summary, synopsis, description, examples);
   the flags stay in each command's `flag.FlagSet`. Help, the grouped
