@@ -442,16 +442,17 @@ delivery arrived as well.
   [verdicts held](#resource-usage-of-one-node) take; here they were at most
   3,400.
 
-**One hour with 1,000 servers.** The run of 61 minutes was made twice:
+**One hour with 1,000 servers.** The run of 61 minutes was made three times.
+The third is of the merged code, built from `2468a29`:
 
-| | First run | Second run |
-|---|---:|---:|
-| Connections trimmed or refused | 0 | 0 |
-| Connections lost, all restored within minutes | 13 of 2,000 | 0 |
-| Delivered | 99.997 % of 30,308,661 | 100 % of 30,411,558 |
-| Longest delay | 17.1 s | 5.5 s |
-| Memory (RSS) of a hub at the end, holding 27,000 verdicts | 329 MiB | 342 MiB |
-| CPU (share of one core) | 27 % | 30 % |
+| | First run | Second run | Third run |
+|---|---:|---:|---:|
+| Connections trimmed or refused | 0 | 0 | 0 |
+| Connections lost, all restored within minutes | 13 of 2,000 | 0 | 0 |
+| Delivered | 99.997 % of 30,308,661 | 100 % of 30,411,558 | 100 % of 30,711,258 |
+| Longest delay | 17.1 s | 5.5 s | 7.5 s |
+| Memory (RSS) of a hub at the end, holding 27,000 verdicts | 329 MiB | 342 MiB | 339 MiB |
+| CPU (share of one core) | 27 % | 30 % | 28 % |
 
 In the first run, both hubs lost some connections within the same two seconds
 and two more a minute later. All 999 missing copies are of a single event,
@@ -460,7 +461,7 @@ connection whose other end is silent for 10 seconds, and no delay was near
 that at any other time, so the likely cause is that the busy machine kept the
 processes waiting. The test did not record that yet. For the second run it
 did (longest wait 2.5 s), and the measurement had priority over the other
-work.
+work. In the third it had none, and the longest wait was 1.8 s.
 
 Not measured: a slow or lossy network, servers that connect over QUIC or IPv6,
 and hubs on a small rented server.
