@@ -94,6 +94,9 @@ type Node struct {
 	// MemoryLimit is the memory the node should stay within; 0 for no
 	// limit (ADR 0047).
 	MemoryLimit Size `yaml:"memory_limit"`
+	// Retention is the most time the node keeps an address; 0 for no limit
+	// (ADR 0050).
+	Retention Retention `yaml:"retention"`
 }
 
 // Admin configures the local admin API used by obiectl.

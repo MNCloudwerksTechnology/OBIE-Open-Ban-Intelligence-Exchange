@@ -39,6 +39,8 @@ type queued struct {
 	// Fresh is set for a verdict that replaces none a peer may still count,
 	// so if it is withdrawn before it was sent, no peer needs to know.
 	Fresh bool `json:"fresh,omitempty"`
+	// Erase is set if the event is to be erased once it was sent (ADR 0050).
+	Erase bool `json:"erase,omitempty"`
 
 	lane lane
 	seq  uint64
@@ -209,7 +211,7 @@ func (s *DB) enqueue(txn *badger.Txn, ev *obieproto.Event, cur *record, now time
 	out.queue = func() { s.queue.change(add, remove) }
 
 	if ev.Type == obieproto.TypeVerdict {
-		counted := cur != nil && cur.active(now)
+		counted := cur != nil && s.active(cur, now)
 		if counted {
 			// The peers need only the newer of the two.
 			if q := s.queue.get(cur.Event.ID); q != nil {
@@ -309,12 +311,31 @@ func (s *DB) unqueue(q *queued) error {
 	s.queue.change(nil, []*queued{q})
 	err := s.writable()
 	if err == nil {
-		err = s.update(func(txn *badger.Txn) error { return txn.Delete(q.key()) })
+		err = s.update(func(txn *badger.Txn) error {
+			if q.Erase {
+				if err := s.eraseSent(txn, q.ID); err != nil {
+					return err
+				}
+			}
+			return txn.Delete(q.key())
+		})
 	}
 	if err != nil && !isSpaceError(err) {
 		return fmt.Errorf("take event %s off the queue: %w", q.ID, err)
 	}
 	return nil
+}
+
+// eraseSent erases the event with the given ID, which Erase left to be sent.
+func (s *DB) eraseSent(txn *badger.Txn, id string) error {
+	ev, err := getEvent(txn, id)
+	if err != nil {
+		return ignoreNotFound(err)
+	}
+	if err := s.markErased(txn, id, s.expiry(ev), s.opts.Now()); err != nil {
+		return err
+	}
+	return txn.Delete(eventKey(id))
 }
 
 // Waiting reports whether the event waits to be sent; see Store.

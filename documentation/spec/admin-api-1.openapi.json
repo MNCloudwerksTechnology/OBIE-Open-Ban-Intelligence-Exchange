@@ -419,6 +419,77 @@
         ],
         "type": "object"
       },
+      "ErasureRequest": {
+        "properties": {
+          "indicator": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "indicator"
+        ],
+        "type": "object"
+      },
+      "ErasureResponse": {
+        "properties": {
+          "allowlisted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "audit_records": {
+            "type": "integer"
+          },
+          "blocks": {
+            "type": "integer"
+          },
+          "early_revocations": {
+            "type": "integer"
+          },
+          "ended_verdicts": {
+            "type": "integer"
+          },
+          "events": {
+            "type": "integer"
+          },
+          "not_searched": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "overrides": {
+            "type": "integer"
+          },
+          "verdicts": {
+            "type": "integer"
+          },
+          "waiting": {
+            "type": "integer"
+          },
+          "warning": {
+            "type": "string"
+          },
+          "withdrawn": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "withdrawn",
+          "waiting",
+          "verdicts",
+          "ended_verdicts",
+          "events",
+          "early_revocations",
+          "overrides",
+          "blocks",
+          "audit_records",
+          "not_searched",
+          "allowlisted"
+        ],
+        "type": "object"
+      },
       "FirstReport": {
         "properties": {
           "at": {
@@ -1013,6 +1084,9 @@
       },
       "RevocationRequest": {
         "properties": {
+          "all": {
+            "type": "boolean"
+          },
           "event_id": {
             "type": "string"
           },
@@ -1786,6 +1860,94 @@
         },
         "summary": "The entries in the firewall and what they dropped.",
         "x-obie-access": "read"
+      }
+    },
+    "/v1/erasures": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErasureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErasureResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          },
+          "507": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Insufficient Storage, with the reason as text."
+          }
+        },
+        "summary": "Erase an address or range everywhere on this node; withdraws the node's own verdict first.",
+        "x-obie-access": "change"
       }
     },
     "/v1/identity": {
@@ -2580,7 +2742,7 @@
             "description": "Insufficient Storage, with the reason as text."
           }
         },
-        "summary": "Withdraw this node's verdicts.",
+        "summary": "Withdraw this node's verdicts, one or all; with all, repeat the call until it withdraws none.",
         "x-obie-access": "change"
       }
     },

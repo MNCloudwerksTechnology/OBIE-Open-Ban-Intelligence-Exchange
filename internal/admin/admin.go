@@ -175,6 +175,8 @@ type Info struct {
 	// Outgoing tells what waits to be sent; the status leaves it out and its
 	// endpoint answers 503 when nil.
 	Outgoing Outgoing
+	// Eraser erases an address; its endpoint answers 503 when nil.
+	Eraser Eraser
 	// ReadOnlyGroup is admin.read_only_group, whose members may make only
 	// the calls of the class AccessRead; empty for none.
 	ReadOnlyGroup string
@@ -253,6 +255,7 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	handleBlocking(mux, info, log)
 	handleVerdicts(mux, info, log)
 	handleOutgoing(mux, info, log)
+	handleErasures(mux, info, log)
 	handleEnforced(mux, info, log)
 	handleSummary(mux, info, now, log)
 	handleConsole(mux, info, log)

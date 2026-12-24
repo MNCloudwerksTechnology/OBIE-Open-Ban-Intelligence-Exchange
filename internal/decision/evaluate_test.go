@@ -306,7 +306,7 @@ func TestDecide(t *testing.T) {
 	if d := Decide(target, local, p, Rules{Allowlist: allow}, t0); d.State != StateAllowed || d.Autoblock {
 		t.Errorf("allow-listed autoblock: %+v", d)
 	}
-	if d := Decide(target, blocking, p, Rules{}, t0); d.State != StateBlock || d.Sovereignty.Effect != sovereignty.EffectNone {
+	if d := Decide(target, blocking, p, t0); d.State != StateBlock || d.Sovereignty.Effect != sovereignty.EffectNone {
 		t.Errorf("no rules: %+v", d)
 	}
 
@@ -325,6 +325,19 @@ func TestDecide(t *testing.T) {
 		if d.State != StateBlock || !d.ExpiresAt.Equal(tt.want) || d.Autoblock ||
 			d.Reason[:strings.Index(d.Reason, ";")] != d.Sovereignty.Reason {
 			t.Errorf("%s: %+v", tt.name, d)
+		}
+	}
+}
+
+// TestEvaluateMaxAge: a block ends when its verdicts reach node.retention,
+// if that is before they expire; the store forgets them then.
+func TestEvaluateMaxAge(t *testing.T) {
+	for _, tc := range []struct{ maxAge, want time.Duration }{{0, 23 * time.Hour}, {48 * time.Hour, 23 * time.Hour}, {6 * time.Hour, 5 * time.Hour}} {
+		p := testPolicy()
+		p.MaxAge = tc.maxAge
+		d := Evaluate(target, []*obieproto.Event{ban(pubA, 1), ban(pubB, 1)}, p, t0)
+		if d.State != StateBlock || !d.ExpiresAt.Equal(t0.Add(tc.want)) {
+			t.Errorf("maximum age %s: %s until %s, want a block for %s", tc.maxAge, d.State, d.ExpiresAt, tc.want)
 		}
 	}
 }

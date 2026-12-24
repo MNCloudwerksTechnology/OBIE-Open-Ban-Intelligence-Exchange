@@ -60,6 +60,11 @@ type Options struct {
 	// once it ended (store.ended_retention); 0 means DefaultEndedRetention
 	// (ADR 0032).
 	EndedRetention time.Duration
+	// MaxAge is the most time the store keeps what it holds of an address:
+	// an event, a verdict and an ended one from when they were issued, and
+	// an override from when it expired (node.retention); 0 for no limit. An
+	// override in effect is kept (ADR 0050).
+	MaxAge time.Duration
 	// Trusted are the peer IDs of the publishers whose verdicts count for
 	// the operator; see SetTrusted. What the store keeps for all others is
 	// bounded for them together (ADR 0042).
@@ -208,6 +213,11 @@ func (s *DB) Start(context.Context) error {
 		return openError(s.dir, err)
 	}
 	s.db = db
+	if err := s.applyMaxAge(db); err != nil {
+		_ = db.Close()
+		s.db = nil
+		return fmt.Errorf("apply the retention limit in %s: %w", s.dir, err)
+	}
 	var n int64
 	var ended map[string]EndedCount
 	var early map[string]int

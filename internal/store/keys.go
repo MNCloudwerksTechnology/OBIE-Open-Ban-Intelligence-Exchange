@@ -23,7 +23,10 @@ var (
 	// prefixTally holds what package tally keeps of the blocks (ADR 0044).
 	prefixTally = []byte("t/")
 	// prefixQueue holds which events wait to be sent (ADR 0049).
-	prefixQueue     = []byte("q/")
+	prefixQueue = []byte("q/")
+	// maxAgeKey holds the Options.MaxAge that the entries were stored with,
+	// in nanoseconds (ADR 0050).
+	maxAgeKey       = []byte("m/max_age")
 	keySeparator    = []byte{0}
 	expiryKeyHeader = len(prefixExpiry) + 8
 )

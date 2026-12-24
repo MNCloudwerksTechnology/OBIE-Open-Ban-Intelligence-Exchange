@@ -1,0 +1,463 @@
+package audit
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
+)
+
+// This file keeps no record longer than Options.MaxAge, and erases those
+// about an address (ADR 0050). For the limit, the file in use is only moved
+// away, so that a log shipper that follows it sees nothing twice. The files
+// moved away, by the node or by logrotate, are deleted when they are past the
+// limit, or rewritten without the records that are.
+
+const (
+	// segments is into how many files the node divides Options.MaxAge: it
+	// moves the file away once its first record is that part of it old, and
+	// deletes a file once its first record reaches the limit. A record is
+	// therefore kept for at least all but one of the parts.
+	segments = 8
+	// tmpSuffix ends the name of a file while it is rewritten.
+	tmpSuffix = ".obie-tmp"
+	// rotatedFormat is what the node appends to the name of a file it moves
+	// away.
+	rotatedFormat = "20060102T150405Z"
+)
+
+// segment is the time a file is written to with Options.MaxAge.
+func (l *Log) segment() time.Duration { return l.maxAge / segments }
+
+// checkInterval is how often the files are checked. A record goes up to two
+// of them early, so that none is ever past the limit.
+func (l *Log) checkInterval() time.Duration {
+	return min(max(l.segment()/24, time.Second), time.Hour)
+}
+
+// startRetention applies Options.MaxAge now and from then on.
+func (l *Log) startRetention() {
+	if l.maxAge <= 0 {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	l.stopRetention = func() { cancel(); <-done }
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(l.checkInterval())
+		defer tick.Stop()
+		failing := false
+		for {
+			err := l.applyMaxAge(ctx, l.now())
+			if err != nil && !failing && ctx.Err() == nil {
+				l.log.Warn("old audit records cannot be removed; the node tries again", "error", err)
+			}
+			failing = err != nil
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+}
+
+// applyMaxAge removes the records that are past Options.MaxAge at now, or
+// will be before the next check.
+func (l *Log) applyMaxAge(ctx context.Context, now time.Time) error {
+	due := now.Add(2*l.checkInterval() - l.maxAge)
+	l.forgetMemory(func(e *Entry) bool { return e.Time().Before(due) })
+	if l.path == "" {
+		return nil
+	}
+	l.filesMu.Lock()
+	defer l.filesMu.Unlock()
+	var errs []error
+	if first, ok, err := l.firstRecord(l.path); err != nil {
+		errs = append(errs, err)
+	} else if ok && !first.After(now.Add(-l.segment())) {
+		errs = append(errs, l.rotate(now))
+	}
+	files, err := l.rotated()
+	errs = append(errs, err)
+	for _, f := range files {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		errs = append(errs, l.trim(f, due, now.Add(l.segment()-l.maxAge)))
+	}
+	return errors.Join(errs...)
+}
+
+// trim removes a file moved away once its first record is before due:
+// entirely, or but for its records from keep on.
+func (l *Log) trim(path string, due, keep time.Time) error {
+	first, ok, err := l.firstRecord(path)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		// Compressed in a way the node cannot read, or no audit records: the
+		// time of its last change stands for all of it.
+		info, err := os.Lstat(path)
+		if err != nil || !info.ModTime().Before(due) {
+			return ignoreMissing(err)
+		}
+		return ignoreMissing(os.Remove(path))
+	}
+	if !first.Before(due) {
+		return nil
+	}
+	keeping := false
+	_, err = rewrite(path, func(line []byte) bool {
+		if e, ok := parseEntry(line); ok {
+			keeping = !e.Time().Before(keep)
+		}
+		return keeping // a line that is no record goes with the one before
+	})
+	return err
+}
+
+// firstRecord returns the time of the first record in the file at path; ok
+// is false if there is none, or the node cannot read the file.
+func (l *Log) firstRecord(path string) (first time.Time, ok bool, err error) {
+	if !readable(path) {
+		return time.Time{}, false, nil
+	}
+	err = eachLine(path, func(line []byte) error {
+		if e, isEntry := parseEntry(line); isEntry {
+			first, ok = e.Time(), true
+			return io.EOF
+		}
+		return nil
+	})
+	return first, ok, ignoreMissing(err)
+}
+
+// rotate moves the file in use away and starts a new one. Callers hold
+// filesMu.
+func (l *Log) rotate(now time.Time) error {
+	l.mu.Lock()
+	info, err := os.Stat(l.path)
+	open := l.f != nil
+	if open && err == nil {
+		mine, statErr := l.f.Stat()
+		open = statErr == nil && os.SameFile(info, mine)
+	}
+	l.mu.Unlock()
+	if err != nil || !open || !info.Mode().IsRegular() {
+		return ignoreMissing(err) // logrotate moved it, and will say so
+	}
+	name := l.path + "." + now.UTC().Format(rotatedFormat)
+	for i := 2; ; i++ {
+		if _, err := os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		name = fmt.Sprintf("%s.%s-%d", l.path, now.UTC().Format(rotatedFormat), i)
+	}
+	if err := os.Rename(l.path, name); err != nil {
+		return err
+	}
+	return l.Reopen()
+}
+
+// rotated returns the files next to the audit log that were it: those the
+// node moved away and those logrotate did, whatever its options.
+func (l *Log) rotated() ([]string, error) {
+	dir, base := filepath.Split(l.path)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	const part, packed = `[.-][0-9][0-9A-Za-z_-]*`, `(\.(gz|xz|bz2|zst|lz4|Z))?$`
+	name := regexp.MustCompile(`^(` + regexp.QuoteMeta(base) + part + `|` + regexp.QuoteMeta(stem) + part +
+		regexp.QuoteMeta(ext) + `)` + packed)
+	entries, err := os.ReadDir(filepath.Clean(dir + "."))
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		switch {
+		case !e.Type().IsRegular() || e.Name() == base:
+		case strings.HasPrefix(e.Name(), base) && strings.HasSuffix(e.Name(), tmpSuffix):
+			_ = os.Remove(filepath.Join(dir, e.Name())) // left by a crash
+		case name.MatchString(e.Name()):
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out, nil
+}
+
+// readable reports whether the node can read the lines of the file at path:
+// if it is not compressed, or with gzip.
+func readable(path string) bool {
+	return !slices.Contains([]string{".xz", ".bz2", ".zst", ".lz4", ".Z"}, filepath.Ext(path))
+}
+
+// eachLine calls fn with every line of the file at path, without its
+// newline, until fn fails; io.EOF ends it without an error.
+func eachLine(path string, fn func(line []byte) error) error {
+	f, err := os.Open(path) // #nosec G304 -- the audit log and its siblings.
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return err
+	}
+	var r io.Reader = f
+	if filepath.Ext(path) == ".gz" {
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		defer func() { _ = gz.Close() }()
+		r = gz
+	}
+	lines := bufio.NewReaderSize(r, 64<<10)
+	for {
+		line, err := lines.ReadBytes('\n')
+		if len(line) > 0 {
+			if err := fn(bytes.TrimSuffix(line, []byte{'\n'})); err != nil {
+				if errors.Is(err, io.EOF) {
+					return nil
+				}
+				return err
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+}
+
+// rewrite replaces the file at path by one with the lines keep is true for,
+// or deletes it if there are none, and returns how many are gone.
+func rewrite(path string, keep func(line []byte) bool) (removed int, err error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, ignoreMissing(err)
+	}
+	tmp := path + tmpSuffix
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm()) // #nosec G304 -- next to the audit log.
+	if err != nil {
+		return 0, err
+	}
+	defer func() {
+		if err != nil {
+			_ = out.Close()
+			_ = os.Remove(tmp)
+		}
+	}()
+	buf := bufio.NewWriterSize(out, 64<<10)
+	var w io.Writer = buf
+	var gz *gzip.Writer
+	if filepath.Ext(path) == ".gz" {
+		gz = gzip.NewWriter(buf)
+		w = gz
+	}
+	kept := 0
+	err = eachLine(path, func(line []byte) error {
+		if !keep(line) {
+			removed++
+			return nil
+		}
+		kept++
+		_, err := w.Write(append(line, '\n'))
+		return err
+	})
+	if err == nil && gz != nil {
+		err = gz.Close()
+	}
+	if err == nil {
+		err = errors.Join(buf.Flush(), out.Sync())
+	}
+	if err != nil {
+		return 0, err
+	}
+	if err := out.Close(); err != nil {
+		return 0, err
+	}
+	if kept == 0 {
+		return removed, errors.Join(os.Remove(tmp), os.Remove(path))
+	}
+	if err := errors.Join(os.Chtimes(tmp, time.Time{}, info.ModTime()), os.Rename(tmp, path)); err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
+func ignoreMissing(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// forgetMemory forgets the records in memory that match, and returns how
+// many.
+func (l *Log) forgetMemory(match func(*Entry) bool) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for i, e := range l.tail {
+		if e != nil && match(e) {
+			l.tail[i] = nil
+			n++
+		}
+	}
+	return n
+}
+
+// Erased is what Erase did.
+type Erased struct {
+	// Records counts the records removed from the files, or from memory if
+	// there are none.
+	Records int
+	// Unread are the files next to the audit log that the node could not
+	// search, and why.
+	Unread []string
+}
+
+// Erase removes every record about an address or range that p contains, from
+// memory, from the audit log and from the files it was moved to; also those
+// whose text names p itself, such as a note.
+func (l *Log) Erase(p netip.Prefix) (Erased, error) {
+	var out Erased
+	if l == nil {
+		return out, nil
+	}
+	about := func(line []byte) bool { return mentions(line, p) }
+	inMemory := l.forgetMemory(func(e *Entry) bool {
+		return mentions([]byte(e.Obie.Indicator+" "+e.Obie.Note+" "+e.Event.Reason), p)
+	})
+	if l.path == "" {
+		out.Records = inMemory
+		return out, nil
+	}
+	l.filesMu.Lock()
+	defer l.filesMu.Unlock()
+	info, err := os.Stat(l.path)
+	if err == nil && !info.Mode().IsRegular() {
+		out.Unread = append(out.Unread, l.path+": not a regular file")
+		return out, nil
+	}
+	found, err := contains(l.path, about)
+	if errors.Is(err, fs.ErrPermission) {
+		out.Unread = append(out.Unread, l.path+": "+ErrWriteOnly.Error())
+	} else if err != nil {
+		return out, err
+	}
+	if found {
+		n, err := l.rewriteCurrent(func(line []byte) bool { return !about(line) })
+		if err != nil {
+			return out, err
+		}
+		out.Records += n
+	}
+	files, err := l.rotated()
+	if err != nil {
+		return out, err
+	}
+	var errs []error
+	for _, f := range files {
+		if !readable(f) {
+			out.Unread = append(out.Unread, f+": compressed in a way the node cannot read")
+			continue
+		}
+		found, err := contains(f, about)
+		if err == nil && found {
+			var n int
+			n, err = rewrite(f, func(line []byte) bool { return !about(line) })
+			out.Records += n
+		}
+		errs = append(errs, err)
+	}
+	return out, errors.Join(errs...)
+}
+
+// rewriteCurrent rewrites the file in use, as rewrite does, while no record
+// is written to it. Callers hold filesMu.
+func (l *Log) rewriteCurrent(keep func(line []byte) bool) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return 0, errors.New("the audit log is not open")
+	}
+	n, err := rewrite(l.path, keep)
+	if err != nil {
+		return 0, err
+	}
+	f, readErr, err := l.open()
+	if err != nil {
+		return n, err // records go on to the file that was erased, and are lost
+	}
+	old := l.f
+	l.use(f, readErr)
+	return n, old.Close()
+}
+
+// contains reports whether a line of the file at path matches.
+func contains(path string, match func(line []byte) bool) (found bool, err error) {
+	err = eachLine(path, func(line []byte) error {
+		if match(line) {
+			found = true
+			return io.EOF
+		}
+		return nil
+	})
+	return found, ignoreMissing(err)
+}
+
+// mentions reports whether text names an address or range that p contains, in
+// any way of writing it, also with a port.
+func mentions(text []byte, p netip.Prefix) bool {
+	part := func(r rune) bool {
+		return r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F' || r == ':' || r == '.' || r == '/'
+	}
+	for _, kind := range []string{obieproto.KindIPv4, obieproto.KindIPv6} { // their digit would join the address
+		text = bytes.ReplaceAll(text, []byte(kind+":"), []byte(" "))
+	}
+	for word := range bytes.FieldsFuncSeq(text, func(r rune) bool { return !part(r) }) {
+		if len(word) < len("::") || bytes.IndexByte(word, '.') < 0 && bytes.IndexByte(word, ':') < 0 {
+			continue
+		}
+		w := strings.TrimRight(string(word), "./")
+		// "cidr:2001:db8::/64" leaves a colon before, "192.0.2.7: failed" one after.
+		for _, form := range []string{w, strings.TrimPrefix(w, ":"), strings.TrimSuffix(w, ":"), strings.Trim(w, ":")} {
+			if names(form, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// names reports whether word is an address or range that p contains.
+func names(word string, p netip.Prefix) bool {
+	if of, err := netip.ParsePrefix(word); err == nil {
+		return p.Bits() <= of.Bits() && p.Contains(of.Addr())
+	}
+	word, _, _ = strings.Cut(word, "/")
+	if at, err := netip.ParseAddrPort(word); err == nil {
+		return p.Contains(at.Addr().Unmap())
+	}
+	addr, err := netip.ParseAddr(word)
+	return err == nil && p.Contains(addr.Unmap())
+}

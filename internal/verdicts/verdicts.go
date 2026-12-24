@@ -118,12 +118,19 @@ type Result struct {
 	Supersedes string
 }
 
-// Revocation names what to revoke: exactly one of EventID and Indicator.
+// RevokeAllBatch is the most verdicts a Revocation of All withdraws at once:
+// each is brought onto the disk, and a report waits meanwhile.
+const RevokeAllBatch = 100
+
+// Revocation names what to revoke: exactly one of EventID, Indicator and All.
 type Revocation struct {
 	// EventID is the ID of a verdict of this node.
 	EventID string
 	// Indicator selects this node's active verdict on the indicator.
 	Indicator *obieproto.Indicator
+	// All selects every active verdict of this node, RevokeAllBatch at a
+	// time: Revoke is to be called until it withdraws none.
+	All bool
 	// Reason explains the revocation, e.g. "false_positive".
 	Reason string
 }
@@ -283,10 +290,16 @@ func (s *Service) plan(r Report, logHash string, now time.Time) (Plan, error) {
 
 // Revoke withdraws this node's active verdict named by r and returns the
 // issued revocations. Errors match ErrInvalid for a malformed request and
-// ErrNotFound when there is nothing to revoke.
+// ErrNotFound when there is nothing to revoke, except with All.
 func (s *Service) Revoke(ctx context.Context, r Revocation) ([]*obieproto.Event, error) {
-	if (r.EventID == "") == (r.Indicator == nil) {
-		return nil, fmt.Errorf("%w: give exactly one of event_id and indicator", ErrInvalid)
+	named := 0
+	for _, set := range []bool{r.EventID != "", r.Indicator != nil, r.All} {
+		if set {
+			named++
+		}
+	}
+	if named != 1 {
+		return nil, fmt.Errorf("%w: give exactly one of event_id, indicator and all", ErrInvalid)
 	}
 	if r.Reason == "" {
 		return nil, fmt.Errorf("%w: reason: missing", ErrInvalid)
@@ -299,6 +312,15 @@ func (s *Service) Revoke(ctx context.Context, r Revocation) ([]*obieproto.Event,
 	if err != nil {
 		return nil, err
 	}
+	return s.withdraw(ctx, targets, r.Reason, now, func(ev, target *obieproto.Event) {
+		s.log.Info("verdict revoked", "event", ev.ID, "revokes", target.ID, "indicator", target.Key(), "reason", r.Reason)
+	})
+}
+
+// withdraw issues a revocation of every target and tells done of each. The
+// caller holds mu.
+func (s *Service) withdraw(ctx context.Context, targets []*obieproto.Event, reason string, now time.Time,
+	done func(ev, target *obieproto.Event)) ([]*obieproto.Event, error) {
 	revocations := make([]*obieproto.Event, 0, len(targets))
 	for _, target := range targets {
 		ev := &obieproto.Event{
@@ -308,7 +330,7 @@ func (s *Service) Revoke(ctx context.Context, r Revocation) ([]*obieproto.Event,
 			IssuedAt:  obieproto.NewTimestamp(now),
 			Indicator: target.Indicator,
 			Revokes:   target.ID,
-			Reason:    r.Reason,
+			Reason:    reason,
 			Publisher: obieproto.Publisher{PeerID: s.PeerID()},
 		}
 		if err := s.validate(ev, now); err != nil {
@@ -318,7 +340,7 @@ func (s *Service) Revoke(ctx context.Context, r Revocation) ([]*obieproto.Event,
 			return revocations, err
 		}
 		delete(s.pending, target.Key())
-		s.log.Info("verdict revoked", "event", ev.ID, "revokes", target.ID, "indicator", target.Key(), "reason", r.Reason)
+		done(ev, target)
 		revocations = append(revocations, ev)
 	}
 	return revocations, nil
@@ -327,6 +349,10 @@ func (s *Service) Revoke(ctx context.Context, r Revocation) ([]*obieproto.Event,
 // revocationTargets returns this node's active verdicts that r names, or
 // an error matching ErrNotFound if there are none.
 func (s *Service) revocationTargets(r Revocation, now time.Time) ([]*obieproto.Event, error) {
+	if r.All {
+		targets, _, err := s.own(now, store.Page{Limit: RevokeAllBatch})
+		return targets, err
+	}
 	if r.Indicator != nil {
 		ind := *r.Indicator
 		if err := ind.Normalize(); err != nil {
@@ -361,6 +387,65 @@ func (s *Service) revocationTargets(r Revocation, now time.Time) ([]*obieproto.E
 	}
 	return []*obieproto.Event{v}, nil
 }
+
+// own returns a page of this node's active verdicts and the cursor of the
+// next.
+func (s *Service) own(now time.Time, page store.Page) ([]*obieproto.Event, string, error) {
+	res, err := s.opts.Store.ListIndicators(now, store.Filter{Publisher: s.PeerID()}, page)
+	if err != nil {
+		return nil, "", err
+	}
+	var out []*obieproto.Event
+	for _, item := range res.Items {
+		for _, v := range item.Verdicts {
+			if v.Publisher.PeerID == s.PeerID() {
+				out = append(out, v)
+			}
+		}
+	}
+	return out, res.Next, nil
+}
+
+// Erase withdraws this node's active verdicts on the indicators whose keys
+// match, runs erase and returns how many it withdrew. It forgets the counts
+// of repeated reports on them. Nothing is reported meanwhile, and the log
+// names no address (ADR 0050).
+func (s *Service) Erase(ctx context.Context, match func(indicatorKey string) bool, erase func() error) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.opts.Now()
+	var targets []*obieproto.Event
+	for page := (store.Page{Limit: store.MaxPageLimit}); ; {
+		own, next, err := s.own(now, page)
+		if err != nil {
+			return 0, err
+		}
+		for _, v := range own {
+			if match(v.Key()) {
+				targets = append(targets, v)
+			}
+		}
+		if next == "" {
+			break
+		}
+		page.After = next
+	}
+	revocations, err := s.withdraw(ctx, targets, ErasedReason, now, func(ev, target *obieproto.Event) {
+		s.log.Info("verdict on an erased address revoked", "event", ev.ID, "revokes", target.ID)
+	})
+	if err != nil {
+		return len(revocations), err
+	}
+	for key := range s.pending {
+		if match(key) {
+			delete(s.pending, key)
+		}
+	}
+	return len(revocations), erase()
+}
+
+// ErasedReason is the reason of the revocations Erase issues.
+const ErasedReason = "withdrawn"
 
 // List returns a page of the indicators with active verdicts, restricted
 // to those with a verdict by publisher unless it is empty.

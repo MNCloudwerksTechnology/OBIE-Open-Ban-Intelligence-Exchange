@@ -29,6 +29,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/statedir"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
+	"github.com/MNCloudwerksTechnology/obie/internal/tally"
 	"github.com/MNCloudwerksTechnology/obie/internal/verdicts"
 	"github.com/MNCloudwerksTechnology/obie/internal/version"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
@@ -185,7 +186,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	// API and the reloader report; it keeps the last records in memory
 	// even without audit.path, for the console (ADR 0025).
 	var gate *enforce.Gate
-	auditLog := newAuditLog(cfg.Audit.Path, func() config.Mode { return gate.Mode() }, logs.Logger(audit.Name))
+	auditLog := newAuditLog(cfg.Audit.Path, cfg.Node.Retention.Std(), func() config.Mode { return gate.Mode() }, logs.Logger(audit.Name))
 	// go-libp2p's own logs join ours; below warn they are too chatty.
 	mesh.UseLogHandler(logs.Logger("libp2p").Handler(), slog.LevelWarn)
 	m, err := mesh.New(id, mesh.Options{
@@ -239,7 +240,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	// use it.
 	mgr.Register(db)
 	engine := decision.New(db, decision.NewPolicy(id.PeerID(), cfg.Trust, cfg.Decision), logs.Logger(decision.Name),
-		decision.Options{Allowlist: allow})
+		decision.Options{Allowlist: allow, MaxAge: cfg.Node.Retention.Std()})
 	// The gate is the only path to enforcement; it subscribes before the
 	// engine starts, so it sees the initial blocks. The reconciler applies
 	// them; it only notifies it once the engine runs.
@@ -288,6 +289,8 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	// The reconciler reads the last counts when it stops.
 	if counts.tally != nil {
 		mgr.Register(counts.tally)
+	} else if limit := cfg.Node.Retention.Std(); limit > 0 {
+		mgr.Register(newLeftoverCounts(db, limit, logs.Logger(tally.Name)))
 	}
 	mgr.Register(reconciler)
 	metricsListen := cfg.Metrics.Listen
@@ -298,11 +301,13 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	mgr.Register(opsServer)
 	mgr.Register(m)
 	reporter := verdicts.New(verdicts.Options{
-		Store:      db,
-		Publisher:  m,
-		Signer:     id,
-		DefaultTTL: cfg.Decision.DefaultTTL.Std(),
-		MaxTTL:     cfg.Decision.MaxTTL.Std(),
+		Store:     db,
+		Publisher: m,
+		Signer:    id,
+		// The node can withdraw a verdict only while it has it, so none
+		// outlives node.retention at the peers.
+		DefaultTTL: cfg.Node.Retention.Limit(cfg.Decision.DefaultTTL.Std()),
+		MaxTTL:     cfg.Node.Retention.Limit(cfg.Decision.MaxTTL.Std()),
 		Allowlist:  engine.Allowlist,
 
 		AllowDocumentationRanges: opts.Testing.AllowDocumentationRanges,
@@ -351,6 +356,8 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 
 		Configuration: loads.status,
 		Outgoing:      outgoing{store: db, mesh: m},
+		Eraser: &eraser{verdicts: reporter, store: db, engine: engine, settle: reconciler.Settle, tally: counts.tally,
+			audit: auditLog, log: logs.Logger(eraserComponent)},
 		ReadOnlyGroup: cfg.Admin.ReadOnlyGroup,
 	}, logs.Logger(admin.Name)))
 

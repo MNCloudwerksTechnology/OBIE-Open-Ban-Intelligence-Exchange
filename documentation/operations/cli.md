@@ -339,7 +339,8 @@ obiectl [global flags] <command> [flags] [arguments]
 | Decide | [`block`](#obiectl-block) | always block an address or range, whatever its score |
 | Decide | [`unoverride`](#obiectl-unoverride) | remove your override of an address or range |
 | Report | [`report`](#obiectl-report) | publish a signed verdict on an attacking address or range |
-| Report | [`revoke`](#obiectl-revoke) | withdraw a verdict this node published |
+| Report | [`revoke`](#obiectl-revoke) | withdraw a verdict this node published, or all of them |
+| Manage | [`erase`](#obiectl-erase) | erase everything this node stores about an address or range |
 | Manage | [`reload`](#obiectl-reload) | reload the configuration and say whether the node accepted it |
 | Manage | [`stop-blocking`](#obiectl-stop-blocking) | emergency stop: remove every block now and block nothing until released |
 | Manage | [`release-blocking`](#obiectl-release-blocking) | end the emergency stop: do what node.mode says again |
@@ -780,20 +781,30 @@ sudo obiectl report --protocol http --reason scanning --action watch --ttl 12h 1
 
 ### obiectl revoke
 
-Withdraw a verdict this node published.
+Withdraw a verdict this node published, or all of them.
 
 ```text
 obiectl revoke [--reason <reason>] [--json] <event ID | address | range>
+obiectl revoke --all [--reason <reason>] [--wait <duration>] [--json]
 ```
 
 Revokes this node's own active verdict with that event ID, or its verdicts
 on that address or range, and tells the peers. Only the publisher of a
 verdict can revoke it. obiectl show lists the event IDs.
 
+--all revokes every active verdict of this node, for example before you
+remove it, and waits until the withdrawals were sent to a peer. Peers accept
+only so many a second, so many verdicts take a while. If none can be sent
+for as long as --wait, it lists those that were not and exits with status 1;
+they are sent later if the node keeps running. Stop what reports attacks
+first, such as Fail2Ban, or there will be new verdicts.
+
 | Flag | What it does |
 |------|--------------|
+| `--all` | withdraw every active verdict of this node, and wait until the peers were told (default: off) |
 | `--json` | print the revocations as JSON, for scripts (default: off) |
-| `--reason string` | why the verdict is withdrawn, e.g. false_positive (default: false_positive) |
+| `--reason string` | why the verdict is withdrawn; node_leaving if omitted with --all (default: false_positive) |
+| `--wait duration` | with --all, give up after this duration in which nothing was sent (default 1m) |
 
 Examples:
 
@@ -803,6 +814,40 @@ sudo obiectl revoke 203.0.113.7
 
 # Withdraw one verdict by its event ID
 sudo obiectl revoke --reason incident_closed 1b4e28ba-2fa1-41d2-883f-0016d3cca427
+
+# Withdraw everything before you remove the node
+sudo obiectl revoke --all
+```
+
+### obiectl erase
+
+Erase everything this node stores about an address or range.
+
+```text
+obiectl erase [--json] <address | range>
+```
+
+Withdraws this node's own verdicts on the address, then removes everything
+the node stores about it: the verdicts of every publisher, active and ended,
+their signed events, overrides, the counts of its blocks and its records in
+the audit log and the files that was rotated to. It prints what was removed.
+The audit log records that an address was erased, but not which. An erased
+verdict does not return; a new report stores the address again.
+
+A range, of /24 or /48 at the widest, is erased with every address in it. A
+wider range that covers the address is not touched, nor is the allow-list.
+Other nodes keep their copies until they expire, and the system journal and
+your backups are not searched.
+
+| Flag | What it does |
+|------|--------------|
+| `--json` | print what was removed as JSON, for scripts (default: off) |
+
+Examples:
+
+```sh
+# Erase an address on request
+sudo obiectl erase 203.0.113.7
 ```
 
 ### obiectl reload

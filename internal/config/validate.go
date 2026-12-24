@@ -50,6 +50,9 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 	if l := c.Node.MemoryLimit; l != 0 && l < MinMemoryLimit {
 		v.addf("node.memory_limit", "must be none or at least %s, got %s", MinMemoryLimit, l)
 	}
+	if r := c.Node.Retention; r != 0 && (r < MinRetention || r > MaxRetention) {
+		v.addf("node.retention", "must be none or lie between 1h and %s, got %s", MaxRetention, r)
+	}
 
 	v.absPath("admin.socket", c.Admin.Socket, false)
 	v.nonEmpty("admin.socket_group", c.Admin.SocketGroup)

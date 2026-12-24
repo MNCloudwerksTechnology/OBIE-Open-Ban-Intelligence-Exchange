@@ -47,6 +47,7 @@ var settings = []Setting{
 	{"node.state_dir", "Directory of the node's persistent state: its identity key, the event store and the format marker.", OnRestart, false},
 	{"node.mode", "observe decides and shows blocks without applying them; enforce also applies them to the firewall.", OnReload, false},
 	{"node.shutdown_timeout", "Longest a graceful shutdown may take before obied stops waiting for its parts.", OnRestart, false},
+	{"node.retention", "The most time the node keeps an address, such as 62d; none is no limit.", OnRestart, false},
 	{"node.memory_limit", "Memory the node should stay within, such as 290MiB; none is no limit.", OnRestart, false},
 
 	{"admin.socket", "Unix socket of the local admin API that obiectl talks to.", OnRestart, false},

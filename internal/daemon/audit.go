@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/audit"
@@ -15,9 +16,10 @@ import (
 
 // newAuditLog returns the audit trail, writing to the file at path
 // (audit.path) unless it is empty and recording the mode that mode
-// returns. It keeps the last records in memory either way (ADR 0025).
-func newAuditLog(path string, mode func() config.Mode, log *slog.Logger) *audit.Log {
-	return audit.New(path, audit.Options{Mode: func() string { return string(mode()) }}, log)
+// returns. It keeps the last records in memory either way (ADR 0025), and
+// none longer than maxAge (node.retention).
+func newAuditLog(path string, maxAge time.Duration, mode func() config.Mode, log *slog.Logger) *audit.Log {
+	return audit.New(path, audit.Options{Mode: func() string { return string(mode()) }, MaxAge: maxAge}, log)
 }
 
 // auditConnections records peers connecting and disconnecting.

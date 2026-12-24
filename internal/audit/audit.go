@@ -2,7 +2,8 @@
 // for every decision change, with Elastic Common Schema (ECS) field names,
 // so Loki, Elasticsearch, Splunk and other SIEMs ingest it as is. The file
 // is only ever appended to and is reopened on SIGHUP, so logrotate can
-// move it away (ADR 0015). The last records are also kept in memory, with
+// move it away (ADR 0015); with node.retention the node does so itself
+// (ADR 0050). The last records are also kept in memory, with
 // or without a file, and both can be read back newest first for the
 // console's activity timeline (ADR 0025).
 package audit
@@ -58,6 +59,9 @@ const (
 	ActionLocalReport Action = "local-report"
 	// ActionRevocation: this node revoked one of its verdicts.
 	ActionRevocation Action = "revocation"
+	// ActionAddressErased: the operator erased an address from the node; the
+	// record does not name it (ADR 0050).
+	ActionAddressErased Action = "address-erased"
 	// ActionPeerConnected: the mesh connected to a peer.
 	ActionPeerConnected Action = "peer-connected"
 	// ActionPeerDisconnected: the mesh lost its last connection to a peer.
@@ -155,6 +159,8 @@ type Record struct {
 	// Settings are the keys a reload changed and applied; RestartSettings
 	// the keys that wait for a restart.
 	Settings, RestartSettings []string
+	// Erased counts what an erasure removed, by where it was.
+	Erased map[string]int
 	// Origin is who carried out an operator action, and through which
 	// door; zero for changes no operator made (ADR 0026), except those of
 	// the blocking switch, whose Via says what made them.
@@ -171,6 +177,11 @@ type Log struct {
 	mode func() string
 	now  func() time.Time
 	log  *slog.Logger
+	// maxAge is Options.MaxAge; stopRetention ends the goroutine that applies
+	// it. filesMu serializes what moves or rewrites files.
+	maxAge        time.Duration
+	stopRetention func()
+	filesMu       sync.Mutex
 
 	mu sync.Mutex
 	f  *os.File
@@ -197,6 +208,9 @@ type Options struct {
 	Mode func() string
 	// Now is the clock of @timestamp; time.Now when nil.
 	Now func() time.Time
+	// MaxAge is the most time a record is kept, in memory, in the file and in
+	// the files it was moved to (node.retention); 0 for no limit (ADR 0050).
+	MaxAge time.Duration
 }
 
 // New returns the audit log at path; with an empty path, the records are
@@ -205,7 +219,7 @@ func New(path string, opts Options, log *slog.Logger) *Log {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Log{path: path, mode: opts.Mode, now: opts.Now, log: log, tail: make([]*Entry, MemoryEntries)}
+	return &Log{path: path, mode: opts.Mode, now: opts.Now, log: log, maxAge: opts.MaxAge, stopRetention: func() {}, tail: make([]*Entry, MemoryEntries)}
 }
 
 // Path returns the path of the audit log file; empty if the records are
@@ -224,6 +238,7 @@ func (l *Log) Name() string { return Name }
 // nothing.
 func (l *Log) Start(context.Context) error {
 	if l.path == "" {
+		l.startRetention()
 		return nil
 	}
 	f, readErr, err := l.open()
@@ -238,6 +253,7 @@ func (l *Log) Start(context.Context) error {
 	}
 	l.use(f, readErr)
 	l.log.Info("audit log opened", "path", l.path)
+	l.startRetention()
 	return nil
 }
 
@@ -315,6 +331,7 @@ func sameFile(a, b *os.File) bool {
 
 // Stop closes the file.
 func (l *Log) Stop(context.Context) error {
+	l.stopRetention()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.f == nil {
@@ -493,6 +510,8 @@ type ObieFields struct {
 	PeerName        string        `json:"peer_name,omitempty"`
 	Settings        []string      `json:"settings,omitempty"`
 	RestartSettings []string      `json:"restart_settings,omitempty"`
+	// Erased counts what an erasure removed, by where it was.
+	Erased map[string]int `json:"erased,omitempty"`
 	// Origin is the door of an operator action: console or admin-api. The
 	// blocking switch has more: internal/blocking.
 	Origin string `json:"origin,omitempty"`
@@ -514,7 +533,8 @@ func (l *Log) entry(r Record) Entry {
 			Reason: r.Reason},
 		Obie: ObieFields{Indicator: indicatorKey(r.Indicator), Mode: l.mode(), State: r.State, Cause: r.Cause,
 			EventID: r.EventID, Revokes: r.Revokes, Note: r.Note, PreviousMode: r.PreviousMode, PeerID: r.PeerID,
-			PeerName: r.PeerName, Settings: r.Settings, RestartSettings: r.RestartSettings, Origin: r.Origin.Via,
+			PeerName: r.PeerName, Settings: r.Settings, RestartSettings: r.RestartSettings, Erased: r.Erased,
+			Origin:       r.Origin.Via,
 			Contributors: r.Contributors, Groups: r.Groups},
 	}
 	if r.Origin.UserID != "" {
