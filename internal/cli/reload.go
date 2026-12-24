@@ -61,6 +61,7 @@ func runtimePath(name string) string {
 func runReload(ctx context.Context, client *admin.Client, args []string, stdout, stderr io.Writer) int {
 	const program = "obiectl reload"
 	fs := newFlagSet(program)
+	asJSON := fs.Bool("json", false, "print the outcome as JSON, for scripts, also if the node rejects the configuration")
 	if code, done := parseNoArgs(fs, args, stdout, stderr); done {
 		return code
 	}
@@ -70,9 +71,16 @@ func runReload(ctx context.Context, client *admin.Client, args []string, stdout,
 	resp, err := client.Reload(ctx)
 	if err != nil {
 		var apiErr *admin.APIError
+		var rejected *admin.RejectedReload
 		switch {
-		case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnprocessableEntity:
-			reloadRejectedProblem(apiErr.Message).write(stderr, program)
+		case errors.As(err, &rejected):
+			if *asJSON {
+				if err := writeJSON(stdout, rejected); err != nil {
+					_, _ = fmt.Fprintf(stderr, "obiectl: writing the outcome: %v\n", err)
+					return ExitIOError
+				}
+			}
+			reloadRejectedProblem(rejected.Message).write(stderr, program)
 		case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound:
 			reloadUnknownProblem().write(stderr, program)
 		default:
@@ -80,7 +88,12 @@ func runReload(ctx context.Context, client *admin.Client, args []string, stdout,
 		}
 		return ExitFailure
 	}
-	if err := writeReload(stdout, resp); err != nil {
+	if *asJSON {
+		err = writeJSON(stdout, resp)
+	} else {
+		err = writeReload(stdout, resp)
+	}
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "obiectl: writing the outcome: %v\n", err)
 		return ExitIOError
 	}

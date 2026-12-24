@@ -201,7 +201,20 @@ func (r *run) checkAdmin() Check {
 		}
 	}
 	findings := []finding{socketFinding, r.operatorFinding(g.Gid, group)}
+	if readers := r.cfg.Admin.ReadOnlyGroup; readers != "" {
+		findings = append(findings, r.readersFinding(readers))
+	}
 	return newCheck(id, name, findings...)
+}
+
+// readersFinding checks that the group admin.read_only_group exists.
+func (r *run) readersFinding(group string) finding {
+	if _, err := r.env.LookupGroup(group); err != nil {
+		return warn(fmt.Sprintf("the group %s (admin.read_only_group) does not exist, so nobody has read-only access", group),
+			fmt.Sprintf("create it: sudo groupadd --system %s, or set admin.read_only_group to an existing one; then restart the node: "+
+				"sudo systemctl restart obied", group))
+	}
+	return ok(fmt.Sprintf("members of the group %s may use obiectl to look, but change nothing", group))
 }
 
 // socketFinding checks the admin socket's type, mode and group.
@@ -209,8 +222,7 @@ func (r *run) socketFinding(socket, gid, group string) finding {
 	info, err := os.Lstat(socket)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return ok(fmt.Sprintf("the admin socket %s appears when the node runs; only root, %s and the group %s may use it",
-			socket, r.env.ServiceUser, group))
+		return ok(fmt.Sprintf("the admin socket %s appears when the node runs; only %s may use it", socket, r.audience(group)))
 	case errors.Is(err, fs.ErrPermission):
 		return warn(fmt.Sprintf("cannot look at the admin socket %s as user %s", socket, r.me()), r.asRoot())
 	case err != nil:
@@ -228,7 +240,16 @@ func (r *run) socketFinding(socket, gid, group string) finding {
 		return problem(fmt.Sprintf("the admin socket %s does not belong to the group %s, so its members cannot use obiectl", socket, group),
 			"make admin.socket_group the group obied runs in (the unit's Group=), then restart: sudo systemctl restart obied")
 	}
-	return ok(fmt.Sprintf("the admin socket %s is open to root, %s and the group %s only (mode %04o)", socket, r.env.ServiceUser, group, perm))
+	return ok(fmt.Sprintf("the admin socket %s is open to %s only (mode %04o)", socket, r.audience(group), perm))
+}
+
+// audience says who may use the admin socket: the members of group and, to
+// look, those of admin.read_only_group.
+func (r *run) audience(group string) string {
+	if readers := r.cfg.Admin.ReadOnlyGroup; readers != "" {
+		return fmt.Sprintf("root, %s, the group %s and, to look but not change, the group %s", r.env.ServiceUser, group, readers)
+	}
+	return fmt.Sprintf("root, %s and the group %s", r.env.ServiceUser, group)
 }
 
 // operatorFinding says whether the operator may use obiectl without sudo.

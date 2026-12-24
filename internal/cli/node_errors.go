@@ -39,9 +39,7 @@ func configProblem(path string, err error) problem {
 	case errors.As(err, &cfgErr):
 		p := problem{id: "config-invalid", what: fmt.Sprintf("the configuration %s is invalid:", path),
 			next: []string{"fix these settings, then " + check, configReference}}
-		for _, pr := range cfgErr.Problems {
-			p.details = append(p.details, configMistake(path, pr))
-		}
+		p.details = mistakes(path, cfgErr.Problems)
 		return p
 	case errors.Is(err, fs.ErrNotExist):
 		return problem{id: "config-missing", what: "the configuration file " + path + " does not exist",
@@ -57,16 +55,29 @@ func configProblem(path string, err error) problem {
 		next: []string{"fix the file, then " + check, configReference}}
 }
 
+// mistakes writes every problem of the configuration file at path.
+func mistakes(path string, problems []config.Problem) []string {
+	out := make([]string, len(problems))
+	for i, p := range problems {
+		out[i] = configMistake(path, p)
+	}
+	return out
+}
+
 // configMistake writes one mistake in a configuration file as
-// "file:line: setting: message", with the roster file if it is in one, the form editors and grep understand.
+// "file:line: setting: message", with the roster or allow-list file if it
+// is in one, the form editors and grep understand.
 func configMistake(path string, p config.Problem) string {
 	if p.File != "" {
 		path = p.File
 	}
 	if p.Line > 0 {
-		return fmt.Sprintf("%s:%d: %s: %s", path, p.Line, p.Path, p.Message)
+		path = fmt.Sprintf("%s:%d", path, p.Line)
 	}
-	return fmt.Sprintf("%s: %s: %s", path, p.Path, p.Message)
+	if p.Path != "" {
+		path += ": " + p.Path
+	}
+	return path + ": " + p.Message
 }
 
 // allowlistProblem explains why an allow-list file of the configuration at

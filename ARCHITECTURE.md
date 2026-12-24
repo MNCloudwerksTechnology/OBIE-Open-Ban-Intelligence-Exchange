@@ -341,7 +341,7 @@ Only the packages that exist today are listed in detail; the remaining
   `decision`, `allowlist` and `console` at once; an invalid configuration,
   roster or allow-list file is logged and the running one kept. The call
   answers with the keys applied and those needing a restart, or every
-  problem, after a pass of the reconciler (ADR 0045);
+  problem of all these files (ADR 0048), after a pass of the reconciler (ADR 0045);
   changes to other keys are logged as needing a restart (ADR 0013).
   `config.Settings` lists every key with a one-line summary, whether a
   reload or only a restart applies it, and whether it is secret; a test
@@ -396,7 +396,16 @@ Only the packages that exist today are listed in detail; the remaining
   (`obieproto.SignWith`) and published with `Mesh.Publish`. Every admin API
   request is checked against the peer's `SO_PEERCRED` credentials: only
   root, obied's own user and members of `admin.socket_group` get past 403
-  (ADR 0012).
+  (ADR 0012), and members of the optional `admin.read_only_group` for the
+  calls of the class `read` (ADR 0048).
+- **Stable admin API.** `internal/admin/calls.go` declares every call with its
+  access class and whether other programs may rely on it; the router serves no
+  other. `internal/admin/apidoc` makes the OpenAPI description
+  `documentation/spec/admin-api-1.openapi.json` of it, and tests keep that
+  equal to the code, compatible with what was published, and true for a
+  running node. `GET /v1/status` has the digest and load time of the running
+  configuration, the last reloads and the keys that wait for a restart, from
+  the reloader's load record (ADR 0048).
 - **Web console.** `internal/console` is the subsystem `console`, registered
   first: it starts before and stops after every other subsystem, so it can
   show the node starting and shutting down, and its views must cope with

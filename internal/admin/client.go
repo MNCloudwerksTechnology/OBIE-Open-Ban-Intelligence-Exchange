@@ -20,7 +20,7 @@ var ErrDaemonNotRunning = errors.New("obied is not running")
 
 // maxErrorBody bounds how much of an error response is quoted: enough for
 // every problem of a rejected configuration.
-const maxErrorBody = 64 << 10
+const maxErrorBody = 4 << 20
 
 // Client talks to the admin API of a local obied.
 type Client struct {

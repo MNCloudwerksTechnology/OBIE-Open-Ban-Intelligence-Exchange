@@ -73,7 +73,7 @@ type EnforcedEntry struct {
 }
 
 // handleEnforced registers the enforcement endpoint on mux.
-func handleEnforced(mux *http.ServeMux, info Info, log *slog.Logger) {
+func handleEnforced(mux router, info Info, log *slog.Logger) {
 	mux.HandleFunc("GET "+EnforcedPath, func(w http.ResponseWriter, r *http.Request) {
 		if info.Enforced == nil {
 			http.Error(w, "the enforcement backend is not available", http.StatusServiceUnavailable)
