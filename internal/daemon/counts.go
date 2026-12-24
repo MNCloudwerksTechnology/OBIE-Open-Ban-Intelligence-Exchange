@@ -14,7 +14,7 @@ import (
 )
 
 // blockCounts shows what the blocks did, for the admin API and the console
-// (ADR 0040). tally is nil if the backend drops nothing.
+// (ADR 0042). tally is nil if the backend drops nothing.
 type blockCounts struct {
 	tally      *tally.Tally
 	reconciler *enforce.Reconciler

@@ -25,7 +25,7 @@ import (
 // TestBlockedTrafficIsCounted: B acts on A's reports and counts the packets
 // its firewall drops, per address and family. The numbers are exactly what
 // was sent through a renewed block, a restart and a new table, and the
-// summary of the day names nobody (ADR 0040).
+// summary of the day names nobody (ADR 0042).
 func TestBlockedTrafficIsCounted(t *testing.T) {
 	if !isolated {
 		t.Skip("cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
@@ -184,13 +184,36 @@ func TestBlockedTrafficIsCounted(t *testing.T) {
 	send(seenByA, 2)
 	want("a new table that counts", 14, 2, 0)
 
+	// An emergency stop withdraws the blocks and keeps what they dropped.
+	if _, err := b.client.ChangeBlocking(t.Context(), admin.BlockingStopPath, admin.BlockingRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	send(seenByA, 1) // reaches the server, so it is not counted
+	if _, err := b.client.ChangeBlocking(t.Context(), admin.BlockingReleasePath, admin.BlockingRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	within(t, enforcementBound, "the blocks after the stop", func(ctx context.Context) error {
+		if got, _, err := entries(ctx); err != nil || len(got) != 3 {
+			return fmt.Errorf("%d entries, %w", len(got), err)
+		}
+		return nil
+	})
+	send(seenByA, 1)
+	within(t, enforcementBound, "the packet after the stop", func(ctx context.Context) error {
+		_, resp, err := entries(ctx) // reads the counters
+		if err == nil && resp.Dropped.IPv4.Packets != 15 {
+			err = fmt.Errorf("dropped = %+v, want 15 packets", resp.Dropped)
+		}
+		return err
+	})
+
 	s, err := b.client.Summary(t.Context(), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.To < day || s.Blocked != 3 || s.TriedWhileBlocked == nil || *s.TriedWhileBlocked != 2 ||
 		s.FirstReported != (admin.FirstReportedResponse{ThisNode: 1, OtherNodes: 2}) || s.FirstReportedElsewhereShare == nil ||
-		!near(*s.FirstReportedElsewhereShare, 2.0/3) || s.Dropped.IPv4.Packets != 14 || s.Dropped.IPv6.Packets != 2 || s.UnassignedPackets != 0 {
+		!near(*s.FirstReportedElsewhereShare, 2.0/3) || s.Dropped.IPv4.Packets != 15 || s.Dropped.IPv6.Packets != 2 || s.UnassignedPackets != 0 {
 		t.Errorf("summary = %+v", s)
 	}
 	if len(s.Gaps) != 1 || s.Gaps[0].Reason != "table_rebuilt" {

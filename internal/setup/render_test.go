@@ -37,7 +37,10 @@ func federated(t *testing.T) Answers {
 // TestRenderSetsTheAnswers checks that the rendered file is a valid
 // configuration with exactly the answered keys changed from the defaults.
 func TestRenderSetsTheAnswers(t *testing.T) {
-	for name, a := range map[string]Answers{"defaults": Defaults(), "federated": federated(t)} {
+	containers, watching := federated(t), Defaults()
+	containers.Forward, watching.Forward = true, true
+	for name, a := range map[string]Answers{"defaults": Defaults(), "federated": federated(t), "containers": containers,
+		"containers in observe mode": watching} {
 		data, err := Render(a, testPath)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -58,9 +61,10 @@ func TestRenderSetsTheAnswers(t *testing.T) {
 		for _, p := range a.Allow {
 			want.Allowlist.CIDRs = append(want.Allowlist.CIDRs, p.String())
 		}
-		if a.Mode == config.ModeEnforce {
+		if a.Mode == config.ModeEnforce || a.Forward {
 			want.Enforce.Backend = config.BackendNFTables
 		}
+		want.Enforce.NFTables.Forward = a.Forward
 		if !reflect.DeepEqual(*cfg, want) {
 			t.Errorf("%s: rendered configuration =\n%+v\nwant\n%+v\n%s", name, *cfg, want, data)
 		}

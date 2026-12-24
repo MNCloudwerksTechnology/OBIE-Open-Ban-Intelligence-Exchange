@@ -26,6 +26,8 @@ node:
   # observe: decide, log and show decisions, but never block anything.
   # enforce: additionally push blocks to the enforcement backend.
   # The mode changes only here: edit it and send obied SIGHUP (or restart).
+  # sudo obiectl stop-blocking stops blocking at once, whatever is set here;
+  # sudo obiectl try-blocking --for 10m tries it and ends by itself.
   mode: observe
   # Longest time a graceful shutdown (SIGTERM/SIGINT) may take before obied
   # gives up waiting for its subsystems and exits non-zero (> 0).
@@ -191,7 +193,9 @@ enforce:
   reconcile_interval: 10s
   nftables:
     # Also drop blocked sources in a `forward` chain (routers, container
-    # hosts), not only in the `input` chain.
+    # hosts), not only in the `input` chain. Set it to true wherever Docker
+    # or another runtime publishes ports: with false, blocked addresses
+    # still reach those. obied self-check warns about it.
     forward: false
     # Remove the table inet obie when the systemd unit stops (its
     # ExecStopPost runs `obied teardown-firewall --on-stop`). false keeps

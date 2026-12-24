@@ -33,6 +33,7 @@ type kernel struct {
 	exists  bool
 	created bool
 	blind   bool
+	stuck   bool // List does not answer
 	entries map[netip.Prefix]enforce.Entry
 	rules   [2]enforce.Count
 }
@@ -45,7 +46,11 @@ func (k *kernel) Setup(context.Context) error {
 	return nil
 }
 
-func (k *kernel) List(context.Context) ([]enforce.Entry, error) {
+func (k *kernel) List(ctx context.Context) ([]enforce.Entry, error) {
+	if k.stuck {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if !k.exists {
 		return nil, errors.New("no table")
 	}
@@ -505,6 +510,26 @@ func TestForgetsTheOldest(t *testing.T) {
 	}
 	if s := n.summary(t0, t0); !s.CompleteFrom.Equal(t0.Add(time.Hour)) {
 		t.Errorf("complete from %v, want the end of the last one forgotten", s.CompleteFrom)
+	}
+}
+
+// TestStuckReadingDoesNotHoldUpAWithdrawal: an emergency stop removes the
+// blocks in the time it has, even if the counters cannot be read; the
+// summary then says that packets may be missing.
+func TestStuckReadingDoesNotHoldUpAWithdrawal(t *testing.T) {
+	n := newNode(t)
+	n.block(addrA, time.Hour, there(t0))
+	n.pass()
+	n.kernel.stuck = true
+	n.gate.SetMode(config.ModeObserve)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := n.rec.Withdraw(ctx); err != nil || n.kernel.exists {
+		t.Fatalf("Withdraw = %v, table left: %v", err, n.kernel.exists)
+	}
+	s, err := n.tally.Summarize(t0, t0)
+	if err != nil || len(s.Gaps) != 1 || s.Gaps[0].Reason != GapUnread {
+		t.Errorf("summary = %+v, %v; want the gap of the unread counters", s, err)
 	}
 }
 

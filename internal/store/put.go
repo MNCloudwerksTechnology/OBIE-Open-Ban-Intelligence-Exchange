@@ -23,7 +23,7 @@ type record struct {
 	Revocation *Revocation `json:"revocation,omitempty"`
 	// First is when the publisher first issued a verdict on the indicator of
 	// those that followed each other while active, if Event is not that one
-	// (ADR 0040).
+	// (ADR 0042).
 	First *time.Time `json:"first,omitempty"`
 }
 

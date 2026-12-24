@@ -99,7 +99,7 @@ func goldenRecords() []Record {
 	self := decision.Contributor{PeerID: "12D3KooWSelf", EventID: "0199a1b2-c3d4-7e5f-8a6b-00000000000c", Weight: 1,
 		Confidence: 1}
 
-	// Servers of one group count once (ADR 0039).
+	// Servers of one group count once (ADR 0041).
 	limited := decision.Decision{Indicator: ipv4("203.0.113.8"), State: decision.StateNone, Score: 0.9, Threshold: 1.8,
 		Contributors: 1, Quorum: 2, GroupsPrevented: true, Reason: "below consensus: score 0.9 < threshold 1.8, 1 < quorum 2; " +
 			"a group counts once: north (2 publishers); without groups it would be a block"}
@@ -125,6 +125,14 @@ func goldenRecords() []Record {
 		PeerConnection(Peer{ID: "12D3KooWPeerC"}, false),
 		ConfigReloaded("/etc/obie/obied.yaml", []string{"node.mode", "decision.threshold"}, []string{"mesh.listen"}),
 		ModeChanged("observe", "enforce"),
+		Blocking(ActionBlockingStopped, Origin{Via: OriginAdminAPI, UserID: "0", UserName: "root"}, "locked out a customer",
+			time.Time{}, true),
+		ModeChangedWhileStopped("observe", "enforce"),
+		Blocking(ActionBlockingReleased, Origin{Via: "stop-file"}, "", time.Time{}, false),
+		Blocking(ActionBlockingTrialStarted, Origin{Via: OriginAdminAPI, UserID: "0", UserName: "root"}, "first time",
+			t0.Add(10*time.Minute), false),
+		Blocking(ActionBlockingTrialConfirmed, Origin{Via: OriginAdminAPI, UserID: "0", UserName: "root"}, "", time.Time{}, false),
+		Blocking(ActionBlockingTrialEnded, Origin{Via: "time-limit"}, "first time", time.Time{}, true),
 	}
 }
 
@@ -132,7 +140,8 @@ func goldenRecords() []Record {
 // and so carry obie.indicator and rule.name.
 func aboutAddress(action Action) bool {
 	switch action {
-	case ActionPeerConnected, ActionPeerDisconnected, ActionConfigReloaded, ActionModeChanged:
+	case ActionPeerConnected, ActionPeerDisconnected, ActionConfigReloaded, ActionModeChanged,
+		ActionBlockingStopped, ActionBlockingReleased, ActionBlockingTrialStarted, ActionBlockingTrialConfirmed, ActionBlockingTrialEnded:
 		return false
 	default:
 		return true

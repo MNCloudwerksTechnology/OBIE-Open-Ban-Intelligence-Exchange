@@ -51,6 +51,13 @@ const DeferDelay = ExpiryTolerance + time.Second
 // fails, is retried and shows in the readiness.
 const PassTimeout = 30 * time.Second
 
+// lastReadTimeout bounds the reading of the counters before the blocks are
+// withdrawn: an emergency stop has 2 seconds in all, and matters more.
+const lastReadTimeout = time.Second
+
+// lockPoll is how often Withdraw tries to get hold of the backend.
+const lockPoll = 20 * time.Millisecond
+
 // Skip reasons of decided blocks that are not applied.
 const (
 	SkipAllowlist  = "allowlist"
@@ -423,6 +430,9 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 		r.backend = backendUnknown // e.g. the table was changed by hand
 		return r.fail(mode, fmt.Errorf("list the applied entries: %w", err))
 	}
+	if r.gate.Mode() != config.ModeEnforce { // switched during the calls above
+		return r.observe(ctx)
+	}
 	add, remove := Diff(p.entries, have)
 	add, remove, deferred := settle(add, remove, have, r.opts.Now())
 	r.deferred = len(deferred) > 0
@@ -447,6 +457,24 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 	return nil
 }
 
+// Withdraw removes every applied entry now, unless the gate enforces
+// again, instead of with the next pass, which may be a retry later. It
+// waits for a backend call in progress, at most until ctx ends.
+func (r *Reconciler) Withdraw(ctx context.Context) error {
+	for !r.enfMu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("a reconciliation is still in progress: %w", ctx.Err())
+		case <-time.After(lockPoll):
+		}
+	}
+	defer r.enfMu.Unlock()
+	if r.gate.Mode() == config.ModeEnforce {
+		return nil
+	}
+	return r.observe(ctx)
+}
+
 // observe withdraws the entries once after the switch to observe mode (or
 // at the first pass, for entries an earlier run left behind). Callers hold
 // enfMu.
@@ -454,7 +482,9 @@ func (r *Reconciler) observe(ctx context.Context) error {
 	if r.backend != backendTornDown {
 		read := false
 		if r.opts.Tally != nil {
-			_, err := r.list(ctx) // fails if there is no table
+			rctx, cancel := context.WithTimeout(ctx, lastReadTimeout)
+			_, err := r.list(rctx) // fails if there is no table
+			cancel()
 			read = err == nil
 		}
 		if err := r.enf.Teardown(ctx); err != nil {
@@ -513,7 +543,11 @@ func (r *Reconciler) desired(now time.Time) plan {
 	skipped := map[netip.Prefix]string{}
 	refused := map[netip.Prefix]int{} // blocks by refused range
 	blocks := 0
+	until := r.gate.Until()
 	for _, d := range r.gate.Blocks() {
+		if !until.IsZero() && until.Before(d.ExpiresAt) {
+			d.ExpiresAt = until
+		}
 		if d.State != decision.StateBlock || d.ExpiresAt.Sub(now) < MinTimeout {
 			continue
 		}

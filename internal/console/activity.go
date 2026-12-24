@@ -45,7 +45,8 @@ var activityKinds = []activityKind{
 	{"revocations", "Revocations of this node", []string{actionRevocation}},
 	{"peers", "Peers connecting or disconnecting", []string{actionPeerConnected, actionPeerDisconnected}},
 	{"reloads", "Configuration reloads", []string{actionConfigReloaded}},
-	{"mode", "Mode changes", []string{actionModeChanged}},
+	{"mode", "Mode changes, stops and trials", []string{actionModeChanged, actionBlockingStopped, actionBlockingReleased,
+		actionTrialStarted, actionTrialConfirmed, actionTrialEnded}},
 }
 
 // The audit actions the timeline shows (ADR 0015, ADR 0025).
@@ -63,6 +64,11 @@ const (
 	actionPeerDisconnected = "peer-disconnected"
 	actionConfigReloaded   = "config-reloaded"
 	actionModeChanged      = "mode-changed"
+	actionBlockingStopped  = "blocking-stopped"
+	actionBlockingReleased = "blocking-released"
+	actionTrialStarted     = "blocking-trial-started"
+	actionTrialConfirmed   = "blocking-trial-confirmed"
+	actionTrialEnded       = "blocking-trial-ended"
 )
 
 // actionNames name an action for one entry and for several, and give the
@@ -81,6 +87,11 @@ var actionNames = map[string]struct{ kind, one, many string }{
 	actionPeerDisconnected: {"peers", "Peer disconnected", "peers disconnected"},
 	actionConfigReloaded:   {"reloads", "Configuration reloaded", "configuration reloads"},
 	actionModeChanged:      {"mode", "Mode changed", "mode changes"},
+	actionBlockingStopped:  {"mode", "Blocking stopped", "blocking stops"},
+	actionBlockingReleased: {"mode", "Blocking released", "blocking releases"},
+	actionTrialStarted:     {"mode", "Blocking trial started", "blocking trials started"},
+	actionTrialConfirmed:   {"mode", "Blocking trial confirmed", "blocking trials confirmed"},
+	actionTrialEnded:       {"mode", "Blocking trial ended", "blocking trials ended"},
 }
 
 // activityQuery is what the timeline shows. It is the view's URL, so a
@@ -184,6 +195,8 @@ func newActivityRow(e *ActivityEntry) activityRow {
 	case actionModeChanged:
 		r.Label = "Mode changed to " + modeText(e.Mode)
 		r.Subject, r.Href = "node.mode", "/configuration#section-node"
+	case actionBlockingStopped, actionBlockingReleased, actionTrialStarted, actionTrialConfirmed, actionTrialEnded:
+		r.Subject, r.Href = "Blocking", "/enforcement"
 	}
 	r.Facts = entryFacts(e)
 	return r
@@ -235,7 +248,7 @@ func entryFacts(e *ActivityEntry) []string {
 		facts = append(facts, who)
 	}
 	switch e.Action {
-	case actionBlockAdded, actionBlockUpdated, actionOverrideSet, actionLocalReport:
+	case actionBlockAdded, actionBlockUpdated, actionOverrideSet, actionLocalReport, actionBlockingStopped, actionTrialStarted:
 		if !e.ExpiresAt.IsZero() {
 			facts = append(facts, "Until "+stamp(e.ExpiresAt).Text)
 		} else if e.Action != actionLocalReport {
@@ -254,8 +267,20 @@ func entryFacts(e *ActivityEntry) []string {
 	return facts
 }
 
+// blockingOrigins say what else than an operator changed the emergency stop
+// or the trial (ADR 0040).
+var blockingOrigins = map[string]string{
+	"stop-file":  "By the stop file",
+	"time-limit": "By the time limit",
+	"trial":      "By the end of a trial",
+	"restart":    "By a restart of obied",
+	"reload":     "By a reload to observe mode",
+	"state-file": "Because the saved state cannot be read",
+}
+
 // originText says who carried out an operator action and through which
-// door; empty for changes no operator made (ADR 0026).
+// door, or what else switched blocking; empty for other changes no
+// operator made (ADR 0026).
 func originText(e *ActivityEntry) string {
 	var door string
 	switch e.Origin {
@@ -264,7 +289,7 @@ func originText(e *ActivityEntry) string {
 	case "admin-api":
 		door = "with obiectl or another client of the admin socket"
 	default:
-		return ""
+		return blockingOrigins[e.Origin]
 	}
 	who := "an operator"
 	switch {

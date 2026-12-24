@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
@@ -26,6 +27,7 @@ type Gate struct {
 
 	mu     sync.Mutex
 	mode   config.Mode
+	until  time.Time
 	blocks map[string]decision.Decision
 }
 
@@ -86,17 +88,31 @@ func (g *Gate) Handle(c decision.Change) {
 	}
 }
 
-// SetMode switches the mode and notifies the reconciler, which applies
-// every current block when switching to enforce and withdraws them when
-// switching to observe.
-func (g *Gate) SetMode(mode config.Mode) {
+// Until returns when the current mode ends (SetModeUntil); zero for never.
+func (g *Gate) Until() time.Time {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if mode == g.mode {
+	return g.until
+}
+
+// SetMode switches the mode without a time limit, see SetModeUntil.
+func (g *Gate) SetMode(mode config.Mode) { g.SetModeUntil(mode, time.Time{}) }
+
+// SetModeUntil switches the mode and notifies the reconciler, which applies
+// every current block when switching to enforce and withdraws them when
+// switching to observe. With a non-zero until no block is applied beyond
+// it: the firewall then drops the blocks on its own, even if nothing
+// switches the mode back.
+func (g *Gate) SetModeUntil(mode config.Mode, until time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if mode == g.mode && until.Equal(g.until) {
 		return
 	}
-	g.log.Warn("node mode changed", "from", g.mode, "to", mode, "blocks", len(g.blocks))
-	g.mode = mode
+	if mode != g.mode {
+		g.log.Warn("node mode changed", "from", g.mode, "to", mode, "blocks", len(g.blocks))
+	}
+	g.mode, g.until = mode, until
 	setModeMetric(mode)
 	if g.notify != nil {
 		g.notify()

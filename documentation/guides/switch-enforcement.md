@@ -12,6 +12,11 @@ time.
 > the server that does not depend on its network, and know the way back
 > below before you switch.
 
+To try it first, block
+[on trial](../operations/stop-blocking.md#blocking-on-trial): without your
+confirmation the node lifts its blocks by itself after the time you set,
+even if you are locked out.
+
 ## Before you start
 
 - Your node runs in observe mode, as

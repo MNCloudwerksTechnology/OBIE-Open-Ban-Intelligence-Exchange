@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/setup"
 )
 
@@ -37,6 +38,7 @@ func testSetupEnv(sessionAddr string) setupEnv {
 		euid:          func() int { return 1000 },
 		userName:      func() string { return "alice" },
 		terminal:      func() bool { return true },
+		published:     func() []published.Port { return nil },
 	}
 }
 
@@ -145,6 +147,67 @@ func TestSetupEnterTakesSafeDefaults(t *testing.T) {
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != setup.FileMode {
 		t.Errorf("file mode = %v, %v; want %04o", info.Mode(), err, setup.FileMode)
+	}
+}
+
+// TestSetupProposesPublishedPorts: on a server whose containers publish
+// ports the assistant proposes to protect them, says why, and takes no for
+// an answer; without questions it protects them unless told otherwise.
+func TestSetupProposesPublishedPorts(t *testing.T) {
+	web := []published.Port{{Protocol: "tcp", Port: "80"}}
+	const forward = "  nftables:\n"
+	tests := []struct {
+		name  string
+		ports []published.Port
+		stdin string
+		args  []string
+		// forward is enforce.nftables.forward in the file written.
+		forward bool
+		out     []string
+		silent  bool // nothing about containers is said
+	}{
+		{name: "proposed", ports: web, stdin: strings.Repeat("\n", 7), forward: true,
+			out: []string{"It asks 6 questions.", "6/6  Should blocks cover the ports of your containers too?",
+				"Containers publish 80/tcp on this server.", "enforce.nftables.forward", "Protect the published ports too? [Y/n]: ",
+				"Published ports: protected too"}},
+		{name: "declined", ports: web, stdin: strings.Repeat("\n", 5) + "n\n\n",
+			out: []string{"Published ports: not protected: blocked addresses still reach them"}},
+		{name: "nothing published", stdin: strings.Repeat("\n", 6), out: []string{"It asks 5 questions."}, silent: true},
+		{name: "without questions", ports: web, args: []string{"--non-interactive", "--mode", "enforce"}, forward: true,
+			out: []string{"Containers publish 80/tcp on this server.", "enforce.nftables.forward", "--protect-published no"}},
+		{name: "without questions, no", ports: web, args: []string{"--non-interactive", "--protect-published", "no"}, silent: true},
+		{name: "without questions, yes", args: []string{"--non-interactive", "--protect-published", "yes"}, forward: true, silent: true},
+		{name: "without questions, nothing published", args: []string{"--non-interactive"}, silent: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := configPathIn(t)
+			env := testSetupEnv("")
+			env.published = func() []published.Port { return tt.ports }
+			code, stdout, stderr := runSetupTest(t, env, tt.stdin, append([]string{"--config", path}, tt.args...)...)
+			if code != ExitOK {
+				t.Fatalf("exit code %d\n%s\n%s", code, stdout, stderr)
+			}
+			cfg, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Enforce.NFTables.Forward != tt.forward || strings.Contains(readText(t, path), forward) != tt.forward {
+				t.Errorf("enforce.nftables.forward = %v, want %v:\n%s", cfg.Enforce.NFTables.Forward, tt.forward, readText(t, path))
+			}
+			for _, want := range tt.out {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("output lacks %q:\n%s", want, stdout)
+				}
+			}
+			if tt.silent && strings.Contains(strings.ToLower(stdout), "containers") {
+				t.Errorf("output mentions containers:\n%s", stdout)
+			}
+		})
+	}
+	code, _, stderr := runSetupTest(t, testSetupEnv(""), "", "--config", configPathIn(t), "--non-interactive", "--protect-published", "maybe")
+	if code != ExitUsage || !strings.Contains(stderr, `--protect-published: "maybe" is not an answer`) {
+		t.Errorf("exit code %d, stderr %q", code, stderr)
 	}
 }
 

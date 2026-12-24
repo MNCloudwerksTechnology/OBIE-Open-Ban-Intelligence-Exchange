@@ -1,4 +1,4 @@
-# ADR 0040: Counting what the blocks drop, and who reported first
+# ADR 0042: Counting what the blocks drop, and who reported first
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
@@ -49,7 +49,8 @@ say whose packets it counted. A repeated report replaces the verdict before
   node had not withdrawn it, if a counter stands lower than before, or if the
   last counts could not be read, the time since the last reading is recorded
   as a gap, logged, counted (`obie_enforcer_count_gaps_total`) and part of
-  every summary of that period. A counter that was reset and has passed its
+  every summary of that period. An emergency stop (ADR 0040) waits at most a
+  second for the last reading. A counter that was reset and has passed its
   old reading since then cannot be told from one that went on.
 - **Unassigned packets.** An entry that expires takes the packets since its
   last reading, at most `enforce.reconcile_interval` ago, with it. The rules

@@ -54,6 +54,57 @@ A table `inet obie` with a different structure (an older version, a manual
 edit) is replaced at start; a table deleted or changed by hand is restored
 by the next reconciliation (`enforce.reconcile_interval`, plus a second).
 
+## Containers and published ports
+
+A port that a container publishes, for example with
+`docker run -p 80:80`, is not a port of the server itself. Docker rewrites
+the packets for it and forwards them to the container, so they pass the
+`forward` hook and never the `input` hook. With `forward: false`, **a
+blocked address still reaches every published port**, although
+`obiectl enforced` lists it. Switch the forward chain on wherever
+containers publish ports:
+
+```yaml
+enforce:
+  backend: nftables
+  nftables:
+    forward: true
+```
+
+It takes a restart: `sudo systemctl restart obied`. OBIE proposes the
+setting where it matters:
+
+- `obied setup` looks for published ports and proposes to protect them, or
+  does so on its own with `--non-interactive` (`--protect-published`).
+- `obied self-check` warns in enforce mode while published ports are not
+  protected, and names them.
+
+Both read the server's NAT rules (Docker's, Podman's or your own, in
+iptables or nftables) as root. OBIE never talks to Docker, and the node
+itself does not look for containers. A port published on `127.0.0.1` only
+is left out: other hosts cannot reach it. Containers with an address of
+their own (macvlan, routed networks) publish no port, so nothing detects
+them; set `forward: true` yourself.
+
+What to expect with the setting on:
+
+- Blocked addresses reach neither the server's own ports nor published
+  ones, over IPv4 and IPv6.
+- Everything else the server forwards is filtered as well: a blocked
+  address also gets no traffic through a router or VPN gateway.
+- The drop works by source address in both directions of a connection: when
+  a container opens a connection to a blocked address, the answers are
+  dropped and the connection fails.
+- A restart of Docker does not touch OBIE's table. A reload of the
+  firewall that flushes every table (`nft flush ruleset`, the default of
+  the `nftables` service) removes it; the node puts it back with its next
+  pass, `enforce.reconcile_interval` (10 seconds) plus about a second
+  later. Such a flush removes Docker's own rules as well, until you restart
+  Docker.
+
+Fail2Ban's own ban does not necessarily cover published ports either; see
+[the Fail2Ban guide](fail2ban.md#containers).
+
 ## Permissions
 
 `obied` needs CAP_NET_ADMIN, nothing more. Without it every nftables call

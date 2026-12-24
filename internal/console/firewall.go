@@ -151,6 +151,11 @@ func buildFirewall(in firewallInput) firewallPage {
 			p.Entries = append(p.Entries, newEntryRow(e, kind))
 		}
 	}
+	if observing(in.mode, fw) && fw.Blocking.State == blockingStopped {
+		p.Observe = "Blocking is stopped " + blockingEnd(fw.Blocking) + ": the firewall applies nothing, so the decided " +
+			"blocks and the entries are not compared. obiectl release-blocking lets the node block again."
+		return p
+	}
 	if observing(in.mode, fw) {
 		p.Observe = "Observe mode: the firewall applies nothing, by design. The node decides and logs every block, " +
 			"but none reaches the firewall, so the decided blocks and the entries are not compared. Set node.mode to " +
@@ -267,7 +272,14 @@ func buildFirewallSummary(now time.Time, mode string, fw *Firewall) firewallSumm
 	if !ok {
 		label = mode
 	}
-	s.Facts = append(s.Facts, fact{Label: "Mode", Value: label, Note: "node.mode"},
+	modeNote := "node.mode"
+	switch fw.Blocking.State {
+	case blockingStopped:
+		modeNote = "blocking is stopped; node.mode is " + fw.Blocking.ConfiguredMode
+	case blockingTrial:
+		modeNote = "on trial " + blockingEnd(fw.Blocking) + "; node.mode is " + fw.Blocking.ConfiguredMode
+	}
+	s.Facts = append(s.Facts, fact{Label: "Mode", Value: label, Note: modeNote},
 		fact{Label: "Backend", Value: f.Backend, Note: "enforce.backend"},
 		fact{Label: "Entry limit", Value: count(f.MaxEntries), Note: "enforce.max_entries"})
 	pass := fw.Pass
@@ -281,6 +293,9 @@ func buildFirewallSummary(now time.Time, mode string, fw *Firewall) firewallSumm
 	case pass == nil:
 		s.Summary = summary{State: stateWaiting, Title: "The firewall has not run an enforcement pass yet.",
 			Text: "The first pass runs as soon as the decision engine and the firewall have started."}
+	case (mode == modeObserve || pass.Mode == modeObserve) && fw.Blocking.State == blockingStopped:
+		s.Summary = summary{State: stateStopped, Title: "Blocking is stopped " + blockingEnd(fw.Blocking) + ".",
+			Text: blockingChangeText(fw.Blocking.Change) + " obiectl release-blocking lets the node block again."}
 	case mode == modeObserve || pass.Mode == modeObserve:
 		s.Summary = summary{State: stateWaiting, Title: "Observe mode: the firewall applies nothing, by design.",
 			Text: "The node decides and logs every block, but none reaches the firewall. Set node.mode to enforce to apply them."}

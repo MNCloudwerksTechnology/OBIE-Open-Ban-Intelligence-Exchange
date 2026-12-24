@@ -80,7 +80,7 @@ func (b *Backend) chains(t *nftables.Table) []*nftables.Chain {
 }
 
 // newSet returns the set of f, whose elements each count what they drop
-// (ADR 0040). A kernel before Linux 5.8 ignores that.
+// (ADR 0042). A kernel before Linux 5.8 ignores that.
 func newSet(t *nftables.Table, f family) *nftables.Set {
 	return &nftables.Set{Table: t, Name: f.set, KeyType: f.keyType, Interval: true, HasTimeout: true, Counter: true}
 }
@@ -575,6 +575,22 @@ func Probe(ctx context.Context) error {
 	}
 	_, err = findTable(conn)
 	return err
+}
+
+// Forwards reports, changing nothing, whether the table inet obie of the
+// network namespace drops forwarded traffic too, as the running node set
+// it up. Without the table it does not.
+func Forwards(ctx context.Context) (bool, error) {
+	b := New(Options{}, slog.New(slog.DiscardHandler))
+	conn, err := b.newConn(ctx)
+	if err != nil {
+		return false, err
+	}
+	chains, err := conn.ListChainsOfTableFamily(nftables.TableFamilyINet)
+	if err != nil {
+		return false, permission(fmt.Errorf("list the nftables chains: %w", err))
+	}
+	return slices.ContainsFunc(chains, func(c *nftables.Chain) bool { return c.Table.Name == Table && c.Name == ChainForward }), nil
 }
 
 // newConn returns a netlink connection to the backend's network

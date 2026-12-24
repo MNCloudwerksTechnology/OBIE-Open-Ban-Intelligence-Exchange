@@ -242,6 +242,8 @@ type Firewall struct {
 	// Facts are the enforcement settings and the condition after the last
 	// pass, as the overview shows them.
 	Facts EnforceFacts
+	// Blocking are the emergency stop and the trial.
+	Blocking BlockingFacts
 	// Pass is the last successful pass; nil before the first one.
 	Pass *FirewallPass
 	// ExpiryTolerance is how far an entry's expiry may drift from the

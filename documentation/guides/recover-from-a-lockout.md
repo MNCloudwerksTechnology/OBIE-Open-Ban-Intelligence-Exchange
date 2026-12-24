@@ -50,6 +50,11 @@ not your address.
 
 ## Steps
 
+If the node still answers, `sudo obiectl stop-blocking` lifts every block
+at once and keeps the node running
+([Emergency stop](../operations/stop-blocking.md#emergency-stop)). The way
+below works in any case.
+
 Stop the node, and remove its firewall table with every block in it. Stop
 it first: in enforce mode, a running node puts its blocks back.
 

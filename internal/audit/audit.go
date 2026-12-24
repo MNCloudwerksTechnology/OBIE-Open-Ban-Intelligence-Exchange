@@ -48,7 +48,7 @@ const (
 	// indicator with verdicts from being blocked.
 	ActionAllowed Action = "allowed-by-allowlist"
 	// ActionGroupLimited: an indicator would be blocked if every publisher
-	// of a group counted, and is not (ADR 0039).
+	// of a group counted, and is not (ADR 0041).
 	ActionGroupLimited Action = "group-limited"
 	// ActionOverrideSet: the operator set or replaced an override.
 	ActionOverrideSet Action = "override-set"
@@ -66,6 +66,18 @@ const (
 	ActionConfigReloaded Action = "config-reloaded"
 	// ActionModeChanged: a reload switched node.mode.
 	ActionModeChanged Action = "mode-changed"
+	// ActionBlockingStopped: an emergency stop removed every block (ADR
+	// 0040).
+	ActionBlockingStopped Action = "blocking-stopped"
+	// ActionBlockingReleased: the emergency stop ended.
+	ActionBlockingReleased Action = "blocking-released"
+	// ActionBlockingTrialStarted: the node blocks until a time limit.
+	ActionBlockingTrialStarted Action = "blocking-trial-started"
+	// ActionBlockingTrialConfirmed: the operator ended the trial, and the
+	// node goes on blocking.
+	ActionBlockingTrialConfirmed Action = "blocking-trial-confirmed"
+	// ActionBlockingTrialEnded: the trial ended without a confirmation.
+	ActionBlockingTrialEnded Action = "blocking-trial-ended"
 )
 
 // OutcomeSuccess is the event.outcome of every record: only changes that
@@ -88,12 +100,12 @@ type Contributor struct {
 	Weight     float64 `json:"weight"`
 	Confidence float64 `json:"confidence"`
 	VerdictID  string  `json:"verdict_id"`
-	// Group is the publisher's group, if any (ADR 0039).
+	// Group is the publisher's group, if any (ADR 0041).
 	Group string `json:"group,omitempty"`
 }
 
 // Group is how a group of publishers counts in a decision: one entry of
-// obie.groups (ADR 0039).
+// obie.groups (ADR 0041).
 type Group struct {
 	Group string `json:"group"`
 	// Publishers counts its publishers among the contributors; Score is the
@@ -126,13 +138,14 @@ type Record struct {
 	Groups       []Group
 	// Cause is what triggered a decision change, e.g. "verdict" or "reload".
 	Cause string
-	// ExpiresAt is when a block, override or verdict ends; zero for never.
+	// ExpiresAt is when a block, override, verdict, emergency stop or trial
+	// ends; zero for never.
 	ExpiresAt time.Time
 	// EventID is the ID of the event this node issued.
 	EventID string
 	// Revokes is the ID of the verdict a revocation withdraws.
 	Revokes string
-	// Note is the operator's note on an override.
+	// Note is the operator's note on an override or on the blocking switch.
 	Note string
 	// PreviousMode is node.mode before a mode change.
 	PreviousMode string
@@ -143,7 +156,8 @@ type Record struct {
 	// the keys that wait for a restart.
 	Settings, RestartSettings []string
 	// Origin is who carried out an operator action, and through which
-	// door; zero for changes no operator made (ADR 0026).
+	// door; zero for changes no operator made (ADR 0026), except those of
+	// the blocking switch, whose Via says what made them.
 	Origin Origin
 }
 
@@ -479,7 +493,8 @@ type ObieFields struct {
 	PeerName        string        `json:"peer_name,omitempty"`
 	Settings        []string      `json:"settings,omitempty"`
 	RestartSettings []string      `json:"restart_settings,omitempty"`
-	// Origin is the door of an operator action: console or admin-api.
+	// Origin is the door of an operator action: console or admin-api. The
+	// blocking switch has more: internal/blocking.
 	Origin string `json:"origin,omitempty"`
 }
 

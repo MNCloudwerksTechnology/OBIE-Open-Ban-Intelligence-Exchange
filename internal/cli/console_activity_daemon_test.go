@@ -26,6 +26,8 @@ var activityKinds = map[string]string{
 	"block-added": "blocks", "block-updated": "blocks", "block-removed": "blocks", "allowed-by-allowlist": "allowlist", "group-limited": "groups",
 	"override-set": "overrides", "override-removed": "overrides", "local-report": "reports", "revocation": "revocations",
 	"peer-connected": "peers", "peer-disconnected": "peers", "config-reloaded": "reloads", "mode-changed": "mode",
+	"blocking-stopped": "mode", "blocking-released": "mode", "blocking-trial-started": "mode",
+	"blocking-trial-confirmed": "mode", "blocking-trial-ended": "mode",
 }
 
 // timelineRow matches a row of the timeline: its kind and time.

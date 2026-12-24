@@ -17,7 +17,7 @@ func TestRunCtlUsage(t *testing.T) {
 	}{
 		{name: "version", args: []string{"--version"}, wantCode: ExitOK, wantStdout: "obiectl dev\n"},
 		{name: "version single dash", args: []string{"-version"}, wantCode: ExitOK, wantStdout: "obiectl dev\n"},
-		{name: "help", args: []string{"--help"}, wantCode: ExitOK, wantStdout: "\n  status      show whether the node runs"},
+		{name: "help", args: []string{"--help"}, wantCode: ExitOK, wantStdout: "\n  status            show whether the node runs"},
 		{name: "help lists socket", args: []string{"--help"}, wantCode: ExitOK, wantStdout: "(default: /run/obie/obie.sock)"},
 		{name: "help command", args: []string{"help"}, wantCode: ExitOK, wantStdout: "Start here: sudo obiectl status"},
 		{name: "help on a command", args: []string{"help", "status"}, wantCode: ExitOK, wantStdout: "obiectl status: show whether"},

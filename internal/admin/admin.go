@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/httpserver"
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
 	"github.com/MNCloudwerksTechnology/obie/internal/lifecycle"
@@ -39,6 +40,9 @@ type StatusResponse struct {
 	// Ready is true when every subsystem is ready.
 	Ready      bool                       `json:"ready"`
 	Subsystems map[string]SubsystemStatus `json:"subsystems"`
+	// Blocking is the emergency stop and the trial, which stand above
+	// node.mode; Mode is the mode in effect. Omitted by nodes without it.
+	Blocking *blocking.Status `json:"blocking,omitempty"`
 }
 
 // Uptime returns the uptime as a duration.
@@ -123,7 +127,8 @@ func (p *PeerResponse) Latency() time.Duration {
 // Info is what the admin API reports about the node.
 type Info struct {
 	Version string
-	// Mode returns the current node.mode, which a reload may change.
+	// Mode returns the mode in effect, which a reload and the blocking
+	// switch may change.
 	Mode      func() string
 	StartedAt time.Time
 	Identity  IdentityResponse
@@ -140,6 +145,9 @@ type Info struct {
 	// Overrides manages the operator overrides; the override endpoints
 	// answer 503 when nil.
 	Overrides Overrides
+	// Blocking stops, releases and tries blocking; its endpoints answer 503
+	// when nil.
+	Blocking Blocking
 	// Verdicts reports, revokes and lists verdicts; those endpoints answer
 	// 503 when nil.
 	Verdicts VerdictService
@@ -191,6 +199,10 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 		for _, s := range statuses {
 			resp.Subsystems[s.Name] = SubsystemStatus{State: s.State, Ready: s.Ready, Error: s.Error, Detail: s.Detail}
 		}
+		if info.Blocking != nil {
+			s := info.Blocking.Status()
+			resp.Blocking = &s
+		}
 		writeJSON(w, resp, log)
 	})
 	mux.HandleFunc("GET "+IdentityPath, func(w http.ResponseWriter, _ *http.Request) {
@@ -205,6 +217,7 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	})
 	handleDecisions(mux, info, log)
 	handleOverrides(mux, info, log)
+	handleBlocking(mux, info, log)
 	handleVerdicts(mux, info, log)
 	handleEnforced(mux, info, log)
 	handleSummary(mux, info, now, log)

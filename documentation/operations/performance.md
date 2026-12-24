@@ -217,7 +217,7 @@ state and 22.0 MiB of audit log. How to read them:
 ## Counting what is dropped
 
 Every element of the nftables sets has a counter
-([ADR 0040](../adr/0040-counting-what-blocks-drop.md)). Measured on the
+([ADR 0042](../adr/0042-counting-what-blocks-drop.md)). Measured on the
 [test machine](#test-machine) (32 CPUs, Linux 7.0) with 100,000 entries in a
 network namespace of its own, four runs each:
 

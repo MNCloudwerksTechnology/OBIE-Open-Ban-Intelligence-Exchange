@@ -1,5 +1,5 @@
 // Package tally keeps what the blocks achieved: the packets each one
-// dropped, who reported its address first, and when it held (ADR 0040). The
+// dropped, who reported its address first, and when it held (ADR 0042). The
 // kernel counts; the Tally adds up what the enforcement backend reads from
 // it, so that the counts outlive a replaced entry, a restart and a new
 // table, and reports a gap where they cannot.
