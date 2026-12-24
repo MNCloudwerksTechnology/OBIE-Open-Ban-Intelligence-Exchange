@@ -80,8 +80,11 @@ func TestMeshGossip(t *testing.T) {
 				_, err := storeA.Get(ev.ID)
 				return err == nil
 			})
-			if b.Held(ev.ID) || b.TopicPeers() != 1 {
-				t.Errorf("Held = %v, TopicPeers = %d after A received the event", b.Held(ev.ID), b.TopicPeers())
+			// B records that it sent the event only after sending it, so A
+			// may store it first.
+			waitFor(t, 5*time.Second, "B to record the event as sent", func() bool { return !b.Held(ev.ID) })
+			if n := b.TopicPeers(); n != 1 {
+				t.Errorf("TopicPeers = %d after A received the event, want 1", n)
 			}
 			return
 		case <-time.After(200 * time.Millisecond):
