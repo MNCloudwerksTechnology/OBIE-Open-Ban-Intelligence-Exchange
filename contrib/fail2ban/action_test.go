@@ -107,8 +107,9 @@ func TestActionBan(t *testing.T) {
 			if stdin := env.stdin(t); stdin != wantStdin {
 				t.Errorf("obiectl stdin = %q, want %q", stdin, wantStdin)
 			}
-			if logged := env.logged(t); logged != "" {
-				t.Errorf("successful report logged %q", logged)
+			want := "-t obie-fail2ban -p daemon.info -- reported " + tc.ticket.ip + " of jail " + tc.jail + " to OBIE\n"
+			if logged := env.logged(t); logged != want {
+				t.Errorf("successful report logged %q, want %q", logged, want)
 			}
 			if _, err := os.Stat(filepath.Join(env.dir, "pwned")); err == nil {
 				t.Error("matched log lines were executed")

@@ -46,6 +46,9 @@ const (
 		"(getting started, step 6: documentation/getting-started.md#6-connect-fail2ban)"
 	nextTestBan = "test the way from Fail2Ban to the node: sudo fail2ban-client set sshd banip 203.0.113.7, " +
 		"then sudo journalctl -t obie-fail2ban -n 1 -o cat (getting started, step 6)"
+	nextStartFail2Ban = "start it, now and at every boot: sudo systemctl enable --now fail2ban; " +
+		"if it does not start, see why: sudo journalctl -u fail2ban -n 20"
+	nextReportsFail     = "see documentation/operations/troubleshooting.md#fail2ban-reports-do-not-arrive for every message and its fix"
 	nextRestartFail2Ban = "restart Fail2Ban (a reload is not enough): sudo systemctl restart fail2ban"
 )
 
@@ -68,29 +71,24 @@ func (r *run) checkFail2Ban() Check {
 		return newCheck(id, name, problem(fmt.Sprintf("Fail2Ban is installed, but OBIE's action %s is not", action),
 			fmt.Sprintf("run install.sh from the release again, which adds it, or copy fail2ban/action.d/obie.conf from the release to %s", action)))
 	}
-	jails, jailsFinding := r.jails(client, lookErr)
-	findings := []finding{jailsFinding}
-	if jails > 0 {
-		findings = append(findings, r.reportsFinding())
-	}
+	findings := r.jailFindings(client, lookErr)
 	return newCheck(id, name, append(findings, ok("OBIE's action is installed: "+action))...)
 }
 
-// jails lists the jails that use the obie action.
-func (r *run) jails(client string, lookErr error) (int, finding) {
+// jailFindings say which jails use the obie action, whether Fail2Ban runs
+// them, and whether their reports reach the node.
+func (r *run) jailFindings(client string, lookErr error) []finding {
 	if lookErr != nil {
-		return 0, warn("fail2ban-client is not on the PATH, so the jails that use OBIE's action cannot be listed",
-			`check them yourself: sudo fail2ban-client -d | grep "'obie'"`)
+		return []finding{warn("fail2ban-client is not on the PATH, so the jails that use OBIE's action cannot be listed",
+			`check them yourself: sudo fail2ban-client -d | grep "'obie'"`)}
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, commandTimeout)
-	defer cancel()
-	out, err := r.env.Command(ctx, client, "-d")
+	out, err := r.command(client, "-d")
 	if err != nil {
 		next := "check the Fail2Ban configuration: sudo fail2ban-client -t"
 		if r.env.Euid() != 0 {
 			next = r.asRoot()
 		}
-		return 0, warn(fmt.Sprintf("cannot list the jails with fail2ban-client -d: %v", err), next)
+		return []finding{warn(fmt.Sprintf("cannot list the jails with fail2ban-client -d: %v", err), next)}
 	}
 	var names []string
 	for _, m := range jailAction.FindAllStringSubmatch(string(out), -1) {
@@ -98,64 +96,135 @@ func (r *run) jails(client string, lookErr error) (int, finding) {
 			names = append(names, m[1])
 		}
 	}
+	// The configuration says nothing about the running Fail2Ban: -d reads
+	// the files only.
+	_, pingErr := r.command(client, "ping")
+	down := fmt.Sprintf("Fail2Ban does not run or does not answer (fail2ban-client ping: %v)", pingErr)
 	if len(names) == 0 {
 		// As without Fail2Ban, the node works; the tutorial connects a jail
 		// only after the first start.
-		return 0, warn("no Fail2Ban jail uses OBIE's action yet, so no ban is reported", nextAddJail)
+		findings := []finding{warn("no Fail2Ban jail uses OBIE's action yet, so no ban is reported", nextAddJail)}
+		if pingErr != nil && r.env.Euid() == 0 {
+			findings = append(findings, warn(down, nextStartFail2Ban))
+		}
+		return findings
+	}
+	list := strings.Join(names, ", ")
+	switch {
+	case pingErr != nil && r.env.Euid() != 0:
+		// Its socket is open to root only.
+		return []finding{warn(fmt.Sprintf("cannot ask Fail2Ban as user %s whether it runs the jails that use OBIE's action: %s", r.me(), list), r.asRoot())}
+	case pingErr != nil:
+		return []finding{problem(down+", so this server detects and reports no attacks", nextStartFail2Ban)}
 	}
 	// Fail2Ban adds an action to a running jail only when it restarts: a
 	// reload keeps the jail's actions as they were.
-	var stale []string
+	var stale, stopped []string
 	for _, name := range names {
-		if actions, known := r.runningActions(client, name); known && !slices.Contains(actions, "obie") {
+		actions, known, err := r.runningActions(client, name)
+		switch {
+		case err != nil:
+			stopped = append(stopped, name)
+		case known && !slices.Contains(actions, "obie"):
 			stale = append(stale, name)
 		}
 	}
-	if len(stale) > 0 {
-		return len(names), warn(fmt.Sprintf("Fail2Ban's configuration gives %s OBIE's action, but the running jail does not use it yet, "+
+	jails := ok("jails that report every ban to the node: " + list)
+	switch {
+	case len(stopped) > 0:
+		jails = problem(fmt.Sprintf("Fail2Ban runs without the jail %s, although its configuration enables it: "+
+			"attacks on it are neither detected nor reported", strings.Join(stopped, ", ")), nextRestartFail2Ban)
+	case len(stale) > 0:
+		jails = warn(fmt.Sprintf("Fail2Ban's configuration gives %s OBIE's action, but the running jail does not use it yet, "+
 			"so its bans are not reported", strings.Join(stale, ", ")), nextRestartFail2Ban)
 	}
-	return len(names), ok("jails that report every ban to the node: " + strings.Join(names, ", "))
+	return append([]finding{jails}, r.reportFindings(names)...)
+}
+
+// command runs a program within commandTimeout.
+func (r *run) command(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(r.ctx, commandTimeout)
+	defer cancel()
+	return r.env.Command(ctx, name, args...)
 }
 
 // runningActions returns the actions the running Fail2Ban uses in a jail;
-// known is false if Fail2Ban does not say, for example because it does
-// not run.
-func (r *run) runningActions(client, jail string) (actions []string, known bool) {
-	ctx, cancel := context.WithTimeout(r.ctx, commandTimeout)
-	defer cancel()
-	out, err := r.env.Command(ctx, client, "get", jail, "actions")
+// known is false if it answers in another form, and err is set if it has no
+// such jail.
+func (r *run) runningActions(client, jail string) (actions []string, known bool, err error) {
+	out, err := r.command(client, "get", jail, "actions")
 	if err != nil {
-		return nil, false
+		return nil, false, err
 	}
 	head, list, _ := strings.Cut(string(out), "\n")
 	if m := runningActions.FindStringSubmatch(head); m == nil || m[1] != jail {
-		return nil, false
+		return nil, false, nil
 	}
-	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }), true
+	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }), true, nil
 }
 
-// reportsFinding says whether bans reach the node: it holds verdicts of
-// its own, or the action logged what the node answered to the last one.
-func (r *run) reportsFinding() finding {
+// reportMessage matches what the Fail2Ban action logs about a ban of a jail.
+var reportMessage = regexp.MustCompile(`^(reported|could not) .* of jail (\S+)`)
+
+// reportFindings say whether the bans of jails reach the node. The last
+// message of the action about each jail decides: verdicts the node holds may
+// be older than a report that failed, or come from elsewhere.
+func (r *run) reportFindings(jails []string) []finding {
 	if r.denied() {
-		return r.cannotAsk("whether bans reach it")
+		return []finding{r.cannotAsk("whether bans reach it")}
 	}
 	if !r.running() {
-		return warn("whether bans reach the node shows only while it runs", "start the node, then run the self-check again")
+		return []finding{warn("whether bans reach the node shows only while it runs", "start the node, then run the self-check again")}
+	}
+	messages, err := r.actionMessages()
+	if err != nil {
+		return []finding{warn(fmt.Sprintf("cannot read in the journal whether the last reports reached the node: %v", err),
+			"look for messages of OBIE's action yourself: sudo grep obie-fail2ban /var/log/syslog")}
+	}
+	lastOf := map[string]string{} // by jail
+	var last string
+	arrived := false // any report, by the log
+	for _, message := range messages {
+		m := reportMessage.FindStringSubmatch(message)
+		if m == nil || !slices.Contains(jails, m[2]) {
+			continue
+		}
+		last, lastOf[m[2]] = message, message
+		arrived = arrived || m[1] == "reported"
+	}
+	var failed []finding
+	for _, jail := range jails {
+		message := lastOf[jail]
+		if !strings.HasPrefix(message, "could not") || isRefusedAsIntended(message) {
+			continue
+		}
+		next := nextReportsFail
+		if !arrived {
+			// Before OBIE's action logged reports that arrive, only failures
+			// were in the log; Fail2Ban runs the old action until a reload.
+			next += "; if bans have reached the node since, Fail2Ban runs an older version of OBIE's action, which logs only failures: " +
+				"load the installed one with sudo fail2ban-client reload"
+		}
+		failed = append(failed, problem("the last report failed: "+message, next))
+	}
+	switch {
+	case len(failed) > 0:
+		return failed
+	case isRefusedAsIntended(last):
+		return []finding{ok("the last report reached the node, which refused it as intended: " + last)}
+	case last != "":
+		return []finding{ok("the last report reached the node: " + last)}
 	}
 	if n, err := r.ownVerdicts(); err == nil && n > 0 {
-		return ok("the node holds verdicts of its own, so bans reach it")
+		return []finding{ok("the node holds verdicts of its own, and no report has failed in the past day")}
 	}
-	last := r.lastActionMessage()
-	switch {
-	case last == "":
-		return warn("no ban has reached the node yet", nextTestBan)
-	case slices.ContainsFunc(refusedAsIntended, func(part string) bool { return strings.Contains(last, part) }):
-		return ok("the last report reached the node, which refused it as intended: " + last)
-	}
-	return problem("the last report failed: "+last,
-		"see documentation/operations/troubleshooting.md#fail2ban-reports-do-not-arrive for every message and its fix")
+	return []finding{warn("no ban has reached the node yet", nextTestBan)}
+}
+
+// isRefusedAsIntended reports whether message is about a report that the
+// node refuses by design.
+func isRefusedAsIntended(message string) bool {
+	return slices.ContainsFunc(refusedAsIntended, func(part string) bool { return strings.Contains(message, part) })
 }
 
 // ownVerdicts counts (up to one) active verdicts this node published.
@@ -173,17 +242,15 @@ func (r *run) ownVerdicts() (int, error) {
 	return len(page.Indicators), nil
 }
 
-// lastActionMessage returns the last message the Fail2Ban action logged in
-// the past day (it logs only failed reports), or "".
-func (r *run) lastActionMessage() string {
-	ctx, cancel := context.WithTimeout(r.ctx, commandTimeout)
-	defer cancel()
-	out, err := r.env.Command(ctx, "journalctl", "--quiet", "--no-pager", "--output", "cat",
-		"--identifier", "obie-fail2ban", "--since", "-24h", "--lines", "1")
+// actionMessages returns what the Fail2Ban action logged in the past day,
+// oldest first.
+func (r *run) actionMessages() ([]string, error) {
+	out, err := r.command("journalctl", "--quiet", "--no-pager", "--output", "cat",
+		"--identifier", "obie-fail2ban", "--since", "-24h", "--lines", "10000")
 	if err != nil {
-		return ""
+		return nil, err
 	}
-	return strings.TrimSpace(string(out))
+	return strings.Split(strings.TrimSpace(string(out)), "\n"), nil
 }
 
 // checkFirewall: in enforce mode, the backend can block.

@@ -26,7 +26,8 @@ obiectl --socket /run/obie/obie.sock --timeout 5s report --ip <ip> \
   down, hung or refuses the report (for example for an address on its
   [allow-list](../glossary.md#allow-list) or this server's own), the action
   logs the error to syslog with the tag `obie-fail2ban` and still succeeds.
-  The ban itself is not affected.
+  The ban itself is not affected. A report that arrives is logged there too,
+  with the priority `daemon.info`.
 - **A manual ban counts as one event.** `fail2ban-client set <jail> banip`
   has no failures and no matched lines, so it reports one event without
   evidence.
@@ -228,8 +229,11 @@ not the proxy's or Docker's.
    ```
 
    Each ban appears as a verdict with the jail's protocol, reason and failure
-   count, expiring at the end of the ban. A successful report logs nothing.
-   `journalctl -t obie-fail2ban` lists only the failures.
+   count, expiring at the end of the ban. `journalctl -t obie-fail2ban` shows
+   every report: `reported <ip> of jail sshd to OBIE` for one that arrived,
+   `could not report …` with the reason for one that did not. `sudo obied
+   self-check` reports a jail whose last report failed, and a Fail2Ban that
+   does not run.
 
 ## Remove
 

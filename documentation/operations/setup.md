@@ -131,7 +131,7 @@ WARNING  Peers          stand-alone node: no peers are configured, so the node a
                         Next: if that is what you want, there is nothing to do; to exchange verdicts with other nodes, ...
 OK       Clock          the clock is synchronized (estimated error 12ms)
 OK       Fail2Ban       jails that report every ban to the node: sshd
-                        - the node holds verdicts of its own, so bans reach it
+                        - the last report reached the node: reported 85.10.0.7 of jail sshd to OBIE
                         - OBIE's action is installed: /etc/fail2ban/action.d/obie.conf
 OK       Firewall       not needed yet: in observe mode the node blocks nothing
 OK       SSH session    your SSH session comes from 85.10.3.20, which is protected (allow-listed: allowlist.cidrs entry 85.10.3.20/32)
@@ -156,7 +156,7 @@ Every warning and problem is followed by a line `Next:` with what to do.
 | Node (`node`) | `obied` is running, every part of it is ready, and it is the installed version | a stopped node is a warning |
 | Peers (`peers`) | peers are configured, each peer in `mesh.bootstrap` answers on its port, and, while the node runs, each is connected; no peers at all is a warning, as a node on its own may be what you want | only whether the peers answer |
 | Clock (`clock`) | the time is plausible and kept in sync by NTP: verdicts expire by this clock, and peers drop verdicts dated more than five minutes ahead | the same |
-| Fail2Ban (`fail2ban`) | Fail2Ban is installed, OBIE's action is installed, a jail uses it in the configuration and in the running Fail2Ban, and bans reach the node: the node holds verdicts of its own, or the action's last message says why not | whether bans arrive shows once the node runs |
+| Fail2Ban (`fail2ban`) | Fail2Ban is installed, OBIE's action is installed, a jail uses it in the configuration, Fail2Ban runs with that jail and the action in it, and the last ban of each jail reached the node, as the action logged it in the past day; a stopped Fail2Ban and a report that failed since the last one that arrived are problems, whatever verdicts the node holds | whether bans arrive shows once the node runs |
 | Firewall (`firewall`) | in enforce mode, the nftables backend can block; the running node's mode matches the configuration, unless blocking is [stopped or on trial](stop-blocking.md), which it then says; ports published by containers are protected too | nftables is probed without changing anything |
 | SSH session (`session`) | the address your SSH session comes from is protected from being blocked, by the allow-list or an [override](../glossary.md#override); without an SSH session, that you declared any address you manage the server from there | the allow-list of the configuration |
 

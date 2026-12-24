@@ -191,8 +191,9 @@ Verdicts about to expire within a minute are not sent any more.
 
 ## Fail2Ban reports do not arrive
 
-Fail2Ban bans, but `obiectl indicators --mine` stays empty. The action
-logs every failure with the tag `obie-fail2ban`:
+Fail2Ban bans, but `obiectl indicators --mine` stays empty, or `obied
+self-check` says that the last report failed. The action logs every report,
+arrived or failed, with the tag `obie-fail2ban`:
 
 ```sh
 sudo journalctl -t obie-fail2ban -n 20

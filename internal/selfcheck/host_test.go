@@ -69,6 +69,37 @@ func TestCheckFail2BanInstallation(t *testing.T) {
 	assertCheck(t, h.run(t, "fail2ban"), Warning, "no Fail2Ban jail uses OBIE's action yet, so no ban is reported", "jail.local")
 }
 
+// TestCheckFail2BanStopped: the configuration of a Fail2Ban that does not
+// run still names its jails, but nothing is detected.
+func TestCheckFail2BanStopped(t *testing.T) {
+	h := newTestHost(t, "")
+	h.installFail2Ban(t, true)
+	h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
+	h.node.indicators = 1
+	h.commands["journalctl"] = func([]string) ([]byte, error) {
+		return []byte("reported 85.10.0.7 of jail sshd to OBIE\n"), nil
+	}
+	dump := fail2banDump
+	h.commands["fail2ban-client"] = func(a []string) ([]byte, error) {
+		if a[0] == "-d" {
+			return []byte(dump), nil
+		}
+		return nil, errors.New("exit status 255")
+	}
+	assertCheck(t, h.run(t, "fail2ban"), Problem, "Fail2Ban does not run or does not answer (fail2ban-client ping: exit status 255), "+
+		"so this server detects and reports no attacks", "sudo systemctl enable --now fail2ban")
+
+	// Before a jail is connected it is a warning like the missing jail.
+	dump = "['set', 'sshd', 'addaction', 'iptables']\n"
+	assertCheck(t, h.run(t, "fail2ban"), Warning, "no Fail2Ban jail uses OBIE's action yet", "jail.local", "sudo systemctl enable --now fail2ban")
+
+	// Only root may ask Fail2Ban.
+	dump = fail2banDump
+	h.env.Euid = func() int { return 1000 }
+	assertCheck(t, h.run(t, "fail2ban"), Warning, "cannot ask Fail2Ban as user alice whether it runs the jails that use OBIE's action: sshd, nginx-http-auth",
+		"sudo obied self-check")
+}
+
 func TestCheckFail2BanReports(t *testing.T) {
 	h := newTestHost(t, "")
 	h.installFail2Ban(t, true)
@@ -88,9 +119,10 @@ func TestCheckFail2BanReports(t *testing.T) {
 	h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
 	var journal string
 	var journalArgs []string
-	h.commands["journalctl"] = func(a []string) ([]byte, error) { journalArgs = a; return []byte(journal), nil }
+	var journalErr error
+	h.commands["journalctl"] = func(a []string) ([]byte, error) { journalArgs = a; return []byte(journal), journalErr }
 	assertCheck(t, h.run(t, "fail2ban"), Warning, "no ban has reached the node yet", "sudo fail2ban-client set sshd banip 203.0.113.7")
-	if got := strings.Join(journalArgs, " "); !strings.Contains(got, "--identifier obie-fail2ban") || !strings.Contains(got, "--lines 1") {
+	if got := strings.Join(journalArgs, " "); !strings.Contains(got, "--identifier obie-fail2ban") || !strings.Contains(got, "--since -24h") {
 		t.Errorf("journalctl %s", got)
 	}
 
@@ -107,11 +139,59 @@ func TestCheckFail2BanReports(t *testing.T) {
 	journal = "could not report 85.10.0.7 of jail sshd to OBIE (obiectl exit code 127): obiectl: not found"
 	assertCheck(t, h.run(t, "fail2ban"), Problem, "the last report failed: could not report 85.10.0.7", "troubleshooting.md#fail2ban-reports-do-not-arrive")
 
+	// Verdicts the node holds are no proof that the last report arrived: they
+	// may be older, or come from elsewhere.
 	h.node.indicators = 1
+	assertCheck(t, h.run(t, "fail2ban"), Problem, "the last report failed: could not report 85.10.0.7", "older version of OBIE's action")
+
+	journal = ""
 	c = h.run(t, "fail2ban")
 	assertCheck(t, c, OK, "jails that report every ban to the node: sshd, nginx-http-auth")
-	if len(c.Details) != 2 || c.Details[0] != "the node holds verdicts of its own, so bans reach it" {
+	if len(c.Details) != 2 || c.Details[0] != "the node holds verdicts of its own, and no report has failed in the past day" {
 		t.Errorf("details = %q", c.Details)
+	}
+
+	journalErr = errors.New("executable file not found in $PATH")
+	assertCheck(t, h.run(t, "fail2ban"), Warning, "cannot read in the journal whether the last reports reached the node: executable file not found", "/var/log/syslog")
+}
+
+// TestCheckFail2BanLastReport: the last message about each jail decides,
+// whatever verdicts the node holds.
+func TestCheckFail2BanLastReport(t *testing.T) {
+	const (
+		sshdFails  = "could not report 85.10.0.7 of jail sshd to OBIE (obiectl exit code 1): obiectl: obied is not running\n"
+		sshdWorks  = "reported 85.10.0.8 of jail sshd to OBIE\n"
+		nginxFails = "could not report 85.10.0.9 of jail nginx-http-auth to OBIE (obiectl exit code 127): obiectl: not found\n"
+		nginxWorks = "reported 85.10.0.9 of jail nginx-http-auth to OBIE\n"
+		refused    = "could not report 203.0.113.7 of jail sshd to OBIE (obiectl exit code 1): obiectl: 203.0.113.7 is not a public address\n"
+	)
+	for _, tt := range []struct {
+		name, journal string
+		status        Status
+		text          string // of the summary or a detail
+		next          []string
+	}{
+		{"only successes", sshdWorks + nginxWorks, OK, "the last report reached the node: reported 85.10.0.9", nil},
+		{"failure, then success", sshdFails + sshdWorks, OK, "the last report reached the node: reported 85.10.0.8", nil},
+		{"success, then failure", sshdWorks + sshdFails, Problem, "the last report failed: could not report 85.10.0.7", []string{"fail2ban-reports-do-not-arrive"}},
+		{"failure, then a refusal", sshdFails + refused, OK, "which refused it as intended: could not report 203.0.113.7", nil},
+		{"refusal, then a failure", refused + sshdFails, Problem, "the last report failed: could not report 85.10.0.7", []string{"load the installed one with sudo fail2ban-client reload"}},
+		{"success of another jail", sshdFails + nginxWorks, Problem, "the last report failed: could not report 85.10.0.7", []string{"fail2ban-reports-do-not-arrive"}},
+		{"two jails fail", sshdWorks + sshdFails + nginxFails, Problem, "the last report failed: could not report 85.10.0.9", []string{"fail2ban-reports-do-not-arrive"}},
+		{"a jail without the action", "could not report 85.10.0.7 of jail recidive to OBIE (obiectl exit code 1): x\n", OK, "no report has failed", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHost(t, "")
+			h.installFail2Ban(t, true)
+			h.commands["fail2ban-client"] = func([]string) ([]byte, error) { return []byte(fail2banDump), nil }
+			h.commands["journalctl"] = func([]string) ([]byte, error) { return []byte(tt.journal), nil }
+			h.node.status, h.node.statusErr, h.node.indicators = readyStatus("1.2.3", "observe"), nil, 1
+			c := h.run(t, "fail2ban")
+			assertCheck(t, c, tt.status, "", tt.next...)
+			if all := strings.Join(append(c.Details, c.Summary), "\n"); !strings.Contains(all, tt.text) {
+				t.Errorf("check = %+v, want %q", c, tt.text)
+			}
+		})
 	}
 }
 
@@ -126,8 +206,13 @@ func TestCheckFail2BanRunningJails(t *testing.T) {
 		"sshd":            "The jail sshd has the following actions:\nnftables\n",
 		"nginx-http-auth": "The jail nginx-http-auth has the following actions:\nnftables, obie\n",
 	}
+	h.commands["journalctl"] = func([]string) ([]byte, error) { return nil, nil }
+	stopped := ""
 	h.commands["fail2ban-client"] = func(a []string) ([]byte, error) {
 		if len(a) == 3 && a[0] == "get" && a[2] == "actions" {
+			if a[1] == stopped {
+				return nil, errors.New("exit status 255: Sorry but the jail '" + stopped + "' does not exist")
+			}
 			return []byte(running[a[1]]), nil
 		}
 		return []byte(fail2banDump), nil
@@ -142,8 +227,13 @@ func TestCheckFail2BanRunningJails(t *testing.T) {
 	running["sshd"] = "The jail sshd has the following actions:\nnftables, obie\n"
 	assertCheck(t, h.run(t, "fail2ban"), OK, "jails that report every ban to the node: sshd, nginx-http-auth")
 
-	// A Fail2Ban that does not answer, or answers in another form, leaves
-	// the configuration to speak.
+	// An enabled jail that the running Fail2Ban does not have detects nothing.
+	stopped = "sshd"
+	assertCheck(t, h.run(t, "fail2ban"), Problem, "Fail2Ban runs without the jail sshd, although its configuration enables it", "sudo systemctl restart fail2ban")
+	stopped = ""
+
+	// A Fail2Ban that answers in another form leaves the configuration to
+	// speak.
 	delete(running, "sshd")
 	assertCheck(t, h.run(t, "fail2ban"), OK, "jails that report every ban to the node: sshd, nginx-http-auth")
 }

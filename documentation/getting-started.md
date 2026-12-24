@@ -665,7 +665,7 @@ OK       Peers          1 of 1 peer in mesh.bootstrap connected; 1 connected in 
                         - friend is connected
 OK       Clock          the clock is synchronized (estimated error 12ms)
 OK       Fail2Ban       jails that report every ban to the node: sshd
-                        - the node holds verdicts of its own, so bans reach it
+                        - the last report reached the node: reported 85.10.0.7 of jail sshd to OBIE
                         - OBIE's action is installed: /etc/fail2ban/action.d/obie.conf
 OK       Firewall       not needed yet: in observe mode the node blocks nothing
 OK       SSH session    your SSH session comes from 85.10.3.20, which is protected (allow-listed: allowlist.cidrs entry 85.10.3.20/32)

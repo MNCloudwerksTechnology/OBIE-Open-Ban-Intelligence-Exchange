@@ -99,6 +99,12 @@ All notable changes to OBIE are recorded in this file. The format follows
   a state directory or audit log outside `/var/lib/obie` and `/var/log/obie`
   it prints commands that create them and write a valid drop-in; before, the
   printed setting was one that systemd rejects.
+- **The self-check no longer calls a dead Fail2Ban OK.** It reports a
+  Fail2Ban that does not run, an enabled jail it does not run, and a report
+  that failed after the last one that arrived, whatever verdicts the node
+  holds. OBIE's action now logs reports that arrive too (tag
+  `obie-fail2ban`, priority `daemon.info`): install the new action and run
+  `sudo fail2ban-client reload`.
 
 ## [0.1.0] - 2026-10-01
 

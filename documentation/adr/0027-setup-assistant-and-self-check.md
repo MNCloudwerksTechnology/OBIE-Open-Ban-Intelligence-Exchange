@@ -65,8 +65,9 @@ without help, and nobody to lock themselves out on the way.
   comes from `adjtimex(2)` (what `timedatectl` shows as "NTP
   synchronized"); nftables is probed by listing the tables over netlink;
   Fail2Ban by `fail2ban-client -d` (which jails use the `obie` action),
-  the node's own active verdicts and the last `obie-fail2ban` journal
-  message; peers by a TCP connection to their address and the running
+  `ping` and `get <jail> actions` (whether it runs with them), and the last
+  `obie-fail2ban` journal message about each jail, with the node's own
+  active verdicts only if there is none; peers by a TCP connection to their address and the running
   node's peer list. The self-check changes nothing and never prints the
   node key.
 
