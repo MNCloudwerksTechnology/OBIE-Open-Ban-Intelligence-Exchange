@@ -415,6 +415,14 @@ func TestIndicatorsEndpoint(t *testing.T) {
 		"?limit=0":      "limit",
 		"?limit=1001":   "limit",
 		"?limit=ten":    "limit",
+		// A value that names nothing is a mistake, not an empty page.
+		"?publisher=nonsense":            `publisher: "nonsense"`,
+		"?publisher=12D3KooWAAA":         `publisher: "12D3KooWAAA"`,
+		"?cursor=zz":                     `cursor: "zz"`,
+		"?cursor=85.10.0.7":              `cursor: "85.10.0.7"`,
+		"?cursor=ipv4:85.10.0.300":       `cursor: "ipv4:85.10.0.300"`,
+		"?publisher=nonsense&cursor=zz":  `publisher: "nonsense"`,
+		"?mine=1&publisher=no&limit=100": `publisher: "no"`,
 	} {
 		if rec := f.do(t, http.MethodGet, IndicatorsPath+query, ""); rec.Code != http.StatusBadRequest ||
 			!strings.Contains(rec.Body.String(), msg) {
@@ -428,6 +436,20 @@ func TestIndicatorsEndpointEmpty(t *testing.T) {
 	rec := f.do(t, http.MethodGet, IndicatorsPath, "")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"indicators":[]}` {
 		t.Errorf("GET empty = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestIndicatorsOfASilentPeer: a valid peer ID without verdicts and a cursor
+// of an indicator that has expired since are no mistakes.
+func TestIndicatorsOfASilentPeer(t *testing.T) {
+	f := newVerdictFixture(t)
+	f.do(t, http.MethodPost, ReportsPath, sshBody)
+	const silent = "12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd"
+	for _, query := range []string{"?publisher=" + silent, "?cursor=ipv6:2001:db8::1", "?cursor=cidr:203.0.113.0/24"} {
+		rec := f.do(t, http.MethodGet, IndicatorsPath+query, "")
+		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), `{"indicators":[`) {
+			t.Errorf("GET %s = %d %s", query, rec.Code, rec.Body.String())
+		}
 	}
 }
 

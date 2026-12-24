@@ -379,8 +379,18 @@ func indicatorsQuery(q url.Values) (publisher string, page store.Page, err error
 		}
 		page.Limit = n
 	}
-	page.After = q.Get("cursor")
-	return q.Get("publisher"), page, nil
+	if publisher = q.Get("publisher"); publisher != "" {
+		if _, err := obieproto.PublicKeyFromPeerID(publisher); err != nil {
+			return "", store.Page{}, fmt.Errorf("publisher: %q is not the peer ID of a node; one looks like 12D3KooW... and has 52 characters", publisher)
+		}
+	}
+	// The cursor of a page is the key of its last indicator.
+	if page.After = q.Get("cursor"); page.After != "" {
+		if ind, err := ParseIndicator(page.After); err != nil || ind.Key() != page.After {
+			return "", store.Page{}, fmt.Errorf("cursor: %q is not a cursor; take next_cursor of the page before, such as ipv4:203.0.113.7", page.After)
+		}
+	}
+	return publisher, page, nil
 }
 
 func indicatorResponse(ind obieproto.Indicator, events []*obieproto.Event, self string) IndicatorResponse {

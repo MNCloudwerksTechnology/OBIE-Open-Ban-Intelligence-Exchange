@@ -85,6 +85,9 @@ All notable changes to OBIE are recorded in this file. The format follows
   every record is on a line of its own.
 - **`teardown_on_stop`** follows the setting the node was started with, also
   when the configuration file is invalid by the time it stops.
+- **`obiectl indicators` refuses a wrong publisher or cursor** and names it,
+  instead of answering "No active verdicts" with exit status 0; so does
+  `GET /v1/indicators`.
 
 ## [0.1.0] - 2026-10-01
 
