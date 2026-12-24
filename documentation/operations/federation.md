@@ -362,6 +362,10 @@ the hub (`sudo systemctl restart obied`). The servers keep the defaults.
 500 and 1,000 servers. With 1,000 servers that report 5 bans a second, it was
 about 270 MiB of memory besides the verdicts, a third of a fast processor
 core and 50 Mbit/s of upstream.
+If `node.memory_limit` is set, as `obied setup` does on a
+[small server](setup.md#memory-on-a-small-server), raise it by the memory of
+the connections, or lower `store.max_indicators`: the proposed values leave no
+room for so many.
 
 **Run two hubs**, with every server connected to both and the hubs to each
 other. If one stops, the other delivers. A server that is connected to no hub
