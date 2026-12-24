@@ -191,7 +191,7 @@ func (o *outgoing) ids(withdrawals bool, limit int) []string {
 
 // PutOutgoing is Put for an event of this node, which then waits to be
 // sent; see Store.
-func (s *DB) PutOutgoing(ev *obieproto.Event) (bool, error) { return s.store(ev, true) }
+func (s *DB) PutOutgoing(ev *obieproto.Event) (bool, error) { return s.store(ev, putOutgoing) }
 
 // enqueue makes ev, which was just stored, wait to be sent; cur is the
 // verdict of this node it replaced or withdraws, nil if there was none. The
@@ -222,6 +222,14 @@ func (s *DB) enqueue(txn *badger.Txn, ev *obieproto.Event, cur *record, now time
 		return push(ev, &queued{Fresh: !counted, lane: laneReport})
 	}
 
+	// No peer has a verdict that stayed here.
+	switch _, err := txn.Get(localKey(ev.Revokes)); {
+	case err == nil:
+		out.queue = nil
+		return nil
+	case !errors.Is(err, badger.ErrKeyNotFound):
+		return err
+	}
 	if err := setEvent(txn, ev, s.expiry(ev)); err != nil {
 		return err
 	}

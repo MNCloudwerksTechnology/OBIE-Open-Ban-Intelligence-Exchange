@@ -110,6 +110,9 @@ func Render(a Answers, path string) ([]byte, error) {
 			if p.Group != "" {
 				w("      group: %s\n", quote(p.Group))
 			}
+			if p.Export {
+				w("      export: true\n")
+			}
 		}
 	}
 	w("%s", a.keptLines("trust.", "  "))

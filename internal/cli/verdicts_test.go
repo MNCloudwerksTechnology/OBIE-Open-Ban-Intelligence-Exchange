@@ -47,6 +47,7 @@ Publisher:   12D3KooWSSS
 		headline string
 	}{
 		"issued":    {admin.ReportResponse{Event: reportedVerdict()}, "Reported ipv4:85.10.0.7: verdict 01a0e7e2-de00-7000-8000-000000000001 issued and published."},
+		"kept here": {admin.ReportResponse{Event: reportedVerdict(), Local: true}, "Reported ipv4:85.10.0.7: verdict 01a0e7e2-de00-7000-8000-000000000001 issued. It counts on this node only, because mesh.publish is false."},
 		"refreshed": {admin.ReportResponse{Event: reportedVerdict(), Supersedes: "01a0e7e2-0000-7000-8000-000000000000"}, "Refreshed the verdict on ipv4:85.10.0.7: 01a0e7e2-de00-7000-8000-000000000001 replaces 01a0e7e2-0000-7000-8000-000000000000."},
 		"coalesced": {admin.ReportResponse{Event: reportedVerdict(), Coalesced: true}, "Coalesced: this node reported ipv4:85.10.0.7 less than a minute ago; the events are added to the next refresh of verdict 01a0e7e2-de00-7000-8000-000000000001."},
 	} {

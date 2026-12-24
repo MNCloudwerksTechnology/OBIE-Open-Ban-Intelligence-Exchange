@@ -707,3 +707,23 @@ func TestMemoIsBounded(t *testing.T) {
 		t.Errorf("kept %d/%d values, want %d", len(o.byID), len(o.order), maxOutcomes)
 	}
 }
+
+// TestUnpublishedActionsSaySo: a node that publishes nothing promises no
+// peer anything.
+func TestUnpublishedActionsSaySo(t *testing.T) {
+	w := consequenceWriter{review: &ActionReview{Range: netip.MustParsePrefix("198.51.100.7/32"), Local: true, Peers: 2,
+		Planned: &PlannedVerdict{Action: "ban", TTL: time.Hour}, Verdict: &OwnVerdict{Action: "ban"}},
+		req: ActionRequest{Kind: ActionReport, Report: ReportDetails{Events: 1}}, now: time.Now(), addr: "198.51.100.7"}
+	for name, got := range map[string][]consequence{"report": w.report(), "revocation": w.revoke()} {
+		for _, c := range got {
+			if strings.Contains(c.Text, "will publish") || strings.Contains(c.Text, "2 peers") || strings.Contains(c.Text, "Every peer") {
+				t.Errorf("%s says %q", name, c.Text)
+			}
+		}
+	}
+	for kind, want := range map[string]string{ActionReport: "on this node only", ActionRevoke: "no peer had learned of it"} {
+		if n := outcomeNotice(kind, &ActionOutcome{Range: w.review.Range, Local: true, Peers: 2}); !strings.Contains(n.Title, want) || n.Level != "ok" {
+			t.Errorf("%s: %+v", kind, n)
+		}
+	}
+}

@@ -28,7 +28,7 @@ func TestPublishersSurvive(t *testing.T) {
 	const id = "12D3KooWEyoppNCUx8Yx66oV9fJnriXwCcXwDDUA2kj6vnc6iDEp"
 	cfg := config.Default()
 	cfg.Mesh.Bootstrap = []string{"/ip4/203.0.113.1/tcp/4001/p2p/" + id}
-	pub := config.Publisher{PeerID: id, Name: "friend: one", Weight: 0.5, Group: "acme #1"}
+	pub := config.Publisher{PeerID: id, Name: "friend: one", Weight: 0.5, Group: "acme #1", Export: true}
 	for i := range reflect.TypeFor[config.Publisher]().NumField() {
 		if reflect.ValueOf(pub).Field(i).IsZero() {
 			t.Fatalf("set %s in this test", reflect.TypeFor[config.Publisher]().Field(i).Name)

@@ -1,0 +1,138 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
+)
+
+// TestPutLocal: what peers have, and still get, of an address whose verdicts
+// stay on this node.
+func TestPutLocal(t *testing.T) {
+	// A step is "+" for a verdict that is published, "=" for one that stays
+	// here, "send" sends what waits, "-" withdraws the last verdict and what
+	// PeersHave names.
+	for _, tt := range []struct {
+		name  string
+		steps []string
+		want  []string // what is sent, in order
+	}{
+		{"stays", []string{"=", "send"}, nil},
+		{"withdrawn", []string{"=", "-", "send"}, nil},
+		{"refreshed and withdrawn", []string{"=", "=", "-", "send"}, nil},
+		{"replaces a published one", []string{"+", "send", "="}, []string{"+1"}},
+		{"and is withdrawn", []string{"+", "send", "=", "-", "send"}, []string{"+1", "-1"}},
+		{"and is refreshed and withdrawn", []string{"+", "send", "=", "=", "-", "send"}, []string{"+1", "-1"}},
+		{"replaces one that waits", []string{"+", "=", "send", "-", "send"}, nil},
+		{"replaces a refresh that waits", []string{"+", "send", "+", "=", "-", "send"}, []string{"+1", "+2", "-2"}},
+		{"published again", []string{"=", "+", "send", "-", "send"}, []string{"+2", "-2"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			clk := newClock()
+			s := newCappedDB(t, clk, 0, pubA)
+			names := map[string]string{}
+			var verdicts []*obieproto.Event
+			put := func(ev *obieproto.Event, name string, fn func(*obieproto.Event) (bool, error)) {
+				t.Helper()
+				names[ev.ID] = name
+				if ok, err := fn(ev); err != nil || !ok {
+					t.Fatalf("%s: %v, %v", name, ok, err)
+				}
+			}
+			number := func() string { return string(rune('0' + len(verdicts))) }
+			var sent []string
+			for _, step := range tt.steps {
+				switch step {
+				case "+", "=":
+					v := verdict(pubA, ipv4("85.0.0.1"), clk.Now(), time.Hour)
+					verdicts = append(verdicts, v)
+					fn := s.PutOutgoing
+					if step == "=" {
+						fn = s.PutLocal
+					}
+					put(v, step+number(), fn)
+				case "send":
+					sent = append(sent, drain(t, s, names)...)
+				case "-":
+					v := verdicts[len(verdicts)-1]
+					before, _, err := s.PeersHave(v.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					put(revoke(pubA, v, clk.Now()), "-"+number(), s.PutOutgoing)
+					if i := slices.IndexFunc(verdicts, func(v *obieproto.Event) bool { return v.ID == before }); i >= 0 {
+						put(revoke(pubA, verdicts[i], clk.Now()), "-"+string(rune('1'+i)), s.PutOutgoing)
+					}
+				}
+			}
+			if !slices.Equal(sent, tt.want) {
+				t.Errorf("sent %v, want %v", sent, tt.want)
+			}
+		})
+	}
+}
+
+// TestCrossings: a waiting event is there after a restart, a verdict that
+// went across is remembered without its address until it expires, and an
+// erasure removes what no peer has yet.
+func TestCrossings(t *testing.T) {
+	clk := newClock()
+	s := New(t.TempDir(), discardLogger(), Options{Now: clk.Now, Self: pubC})
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Stop(context.Background()) })
+	sent := verdict(pubA, ipv4("85.0.0.1"), clk.Now(), time.Hour)
+	tried := verdict(pubA, ipv4("85.0.0.1"), clk.Now(), time.Hour)
+	waits := verdict(pubB, ipv4("85.0.0.1"), clk.Now(), time.Hour)
+	withdrawal := revoke(pubA, sent, clk.Now())
+	for _, c := range []struct {
+		ev             *obieproto.Event
+		waiting, tried bool
+	}{{sent, true, true}, {sent, false, true}, {tried, true, true}, {waits, true, false}, {withdrawal, true, false}} {
+		if err := s.SaveCrossing(WayOut, c.ev, c.waiting, c.tried); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(s.Stop(context.Background()), s.Start(context.Background())); err != nil {
+		t.Fatal(err)
+	}
+	ids := func() []string {
+		t.Helper()
+		list, err := s.WaitingCrossings(WayOut)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, c := range list {
+			out = append(out, c.ID)
+		}
+		return out
+	}
+	if got, want := ids(), []string{tried.ID, waits.ID, withdrawal.ID}; !slices.Equal(got, want) {
+		t.Errorf("waiting = %v, want %v", got, want)
+	}
+	if c, err := s.Crossing(WayOut, sent.ID); err != nil || !c.Tried || c.Publisher != pubA || c.Event != nil {
+		t.Errorf("Crossing = %+v, %v; want it remembered without the event", c, err)
+	}
+	if _, err := s.Crossing(WayIn, sent.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the other way: %v, want ErrNotFound", err)
+	}
+
+	if _, err := s.Erase(func(key string) bool { return key == "ipv4:85.0.0.1/32" || key == sent.Key() }); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(), []string{tried.ID, withdrawal.ID}; !slices.Equal(got, want) {
+		t.Errorf("waiting after the erasure = %v, want %v", got, want)
+	}
+	if err := s.DropCrossing(WayOut, withdrawal.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Crossing(WayOut, withdrawal.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a dropped crossing: %v", err)
+	}
+}

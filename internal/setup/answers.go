@@ -97,6 +97,8 @@ type Peer struct {
 	// Group is trust.publishers[].group of a peer of the configuration that
 	// is replaced; the assistant does not ask for one.
 	Group string
+	// Export is trust.publishers[].export of such a peer.
+	Export bool
 	// More are further addresses of the peer. A peer of a configuration that
 	// is replaced may have several, or none: then Address is empty, and the
 	// node only trusts it.

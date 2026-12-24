@@ -44,6 +44,8 @@ func outcomeNotice(kind string, out *ActionOutcome) actionNotice {
 		switch {
 		case out.Coalesced:
 			n.Title = "Your report on " + addr + " was added to the next refresh of your verdict."
+		case out.Local:
+			n.Title = "Your verdict on " + addr + " is stored and counts on this node only, because mesh.publish is false."
 		case out.Held:
 			n.Level = "warning"
 			n.Title = "Your verdict on " + addr + " is stored and counts on this node."
@@ -52,7 +54,9 @@ func outcomeNotice(kind string, out *ActionOutcome) actionNotice {
 			n.Title = fmt.Sprintf("Your verdict on %s was published to %s.", addr, plural(out.Peers, "peer", "peers"))
 		}
 	case ActionRevoke:
-		if out.Unsent {
+		if out.Local {
+			n.Title = "Your verdict on " + addr + " was revoked; no peer had learned of it."
+		} else if out.Unsent {
 			n.Title = "Your verdict on " + addr + " was revoked before it was sent to any peer."
 		} else if out.Held {
 			n.Level = "warning"

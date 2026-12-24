@@ -39,8 +39,12 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
 
-// Name is the subsystem name of the mesh.
-const Name = "mesh"
+// Name is the subsystem name of the mesh, ExternalName that of the group of
+// external peers (ADR 0056).
+const (
+	Name         = "mesh"
+	ExternalName = "external"
+)
 
 // connGracePeriod is how long a new connection is safe from being trimmed.
 const connGracePeriod = time.Minute
@@ -66,6 +70,17 @@ type Options struct {
 	Bootstrap  []string
 	Trust      config.Trust
 	Membership config.Membership
+	Excluded   []string
+	// External makes it the host of the external peers instead: a second
+	// mesh next to the node's own, with a name and gauges of its own.
+	External bool
+	// Takes, if set, reports whether the mesh takes in events of its peers at
+	// all; AdmitsEvent decides on those it does not.
+	Takes func() bool
+	// AdmitsEvent, Stored and Silent are gossip.Options.
+	AdmitsEvent func(ev *obieproto.Event) bool
+	Stored      func(ev *obieproto.Event)
+	Silent      bool
 	// UserAgent is announced to peers.
 	UserAgent string
 	// Store holds the events received from and published to the mesh; it
@@ -187,7 +202,7 @@ func New(id identity.Identity, opts Options, log *slog.Logger) (*Mesh, error) {
 		m.listen = append(m.listen, addr)
 	}
 
-	if err := m.SetPeers(Peering{Bootstrap: opts.Bootstrap, Trust: opts.Trust, Membership: opts.Membership}); err != nil {
+	if err := m.SetPeers(Peering{Bootstrap: opts.Bootstrap, Trust: opts.Trust, Membership: opts.Membership, Excluded: opts.Excluded}); err != nil {
 		return nil, err
 	}
 	return m, nil
@@ -234,7 +249,12 @@ func withDefaults(opts Options) Options {
 }
 
 // Name returns the subsystem name.
-func (m *Mesh) Name() string { return Name }
+func (m *Mesh) Name() string {
+	if m.opts.External {
+		return ExternalName
+	}
+	return Name
+}
 
 // Start creates the host, which listens once Start returns, joins the
 // gossip topic and starts dialing the bootstrap peers in the background.
@@ -264,7 +284,11 @@ func (m *Mesh) Start(context.Context) error {
 		SendLimit:      m.opts.SendLimit,
 		Metrics:        metrics,
 		Trace:          trace,
-		Admits:         m.gate.admitsPublisher,
+		Admits:         func(id string) bool { return (m.opts.Takes == nil || m.opts.Takes()) && m.gate.admitsPublisher(id) },
+		AdmitsEvent:    m.opts.AdmitsEvent,
+		Stored:         m.opts.Stored,
+		Silent:         m.opts.Silent,
+		OnlyPass:       m.opts.External,
 
 		ScoreInspectInterval:     m.opts.ScoreInspectInterval,
 		AllowDocumentationRanges: m.opts.AllowDocumentationRanges,
@@ -294,7 +318,7 @@ func (m *Mesh) Start(context.Context) error {
 	peers := m.peers.Load()
 	m.applyPeers(h, peers)
 
-	peersConnected.Set(float64(len(h.Network().Peers())))
+	m.connectedGauge().Set(float64(len(h.Network().Peers())))
 	m.log.Info("mesh listening", "peer_id", h.ID().String(), "addrs", addrStrings(h.Network().ListenAddresses()),
 		"bootstrap_peers", len(peers.bootstrap), "closed", peers.closed)
 	return nil
@@ -382,7 +406,7 @@ func (m *Mesh) Stop(ctx context.Context) error {
 	}
 	g.Close()
 	err := h.Close()
-	peersConnected.Set(0)
+	m.connectedGauge().Set(0)
 	// Validations still running may write a last line or drop it.
 	if terr := trace.Close(); terr != nil {
 		m.log.Warn("closing the event trace failed", "error", terr)
@@ -469,6 +493,22 @@ func (m *Mesh) Publish(ctx context.Context, ev *obieproto.Event) error {
 	}
 	return g.Publish(ctx, ev)
 }
+
+// Pass sends ev, which another part of the node stored, to the peers as it
+// is; see gossip.Gossip.Pass. It fails while the mesh is not started.
+func (m *Mesh) Pass(ctx context.Context, ev *obieproto.Event) error {
+	m.mu.Lock()
+	g := m.gossip
+	m.mu.Unlock()
+	if g == nil {
+		return errors.New("mesh not started")
+	}
+	return g.Pass(ctx, ev)
+}
+
+// Publishes reports whether the node sends its own reports to its peers
+// (mesh.publish).
+func (m *Mesh) Publishes() bool { return !m.opts.Silent }
 
 // Held reports whether this node's event with the ID id waits to be sent:
 // for a peer to join the topic, or for its turn (ADR 0050).

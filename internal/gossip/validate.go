@@ -31,6 +31,9 @@ type validator struct {
 	peers      *limiter
 	// admits reports whether events of a publisher are stored and relayed.
 	admits func(publisher string) bool
+	// admitsToo and stored are Options.AdmitsEvent and Options.Stored.
+	admitsToo func(ev *obieproto.Event) bool
+	stored    func(ev *obieproto.Event)
 	// observe, if set, sees the message ID and outcome of every checked
 	// message (Testing.Observe).
 	observe func(id string, from peer.ID, outcome Outcome)
@@ -80,7 +83,7 @@ func (v *validator) check(from peer.ID, data []byte, now time.Time) (Outcome, pu
 
 	// The event is ignored, not rejected: an honest peer that lists more
 	// publishers, or has not read the newest roster yet, may forward it.
-	if !v.admits(ev.Publisher.PeerID) {
+	if !v.admits(ev.Publisher.PeerID) && (v.admitsToo == nil || !v.admitsToo(ev)) {
 		v.log.Debug("ignoring event: its publisher is not listed", "event", ev.ID, "publisher", ev.Publisher.PeerID,
 			"peer", from.String())
 		return UnlistedPublisher, pubsub.ValidationIgnore
@@ -105,9 +108,14 @@ func (v *validator) check(from peer.ID, data []byte, now time.Time) (Outcome, pu
 	// The event is valid whatever the store makes of it (e.g. a verdict
 	// older than the publisher's current one): it is relayed either way. The
 	// store says once, not per event, that its disk is full or read-only.
-	if _, err := v.store.Put(ev); err != nil && !errors.Is(err, store.ErrClosed) &&
+	stored, err := v.store.Put(ev)
+	if err != nil && !errors.Is(err, store.ErrClosed) &&
 		!errors.Is(err, store.ErrDiskFull) && !errors.Is(err, store.ErrReadOnly) {
 		v.log.Error("storing received event failed", "event", ev.ID, "err", err)
+	}
+	if v.stored != nil && (stored || (err != nil && ev.Type == obieproto.TypeRevoke)) {
+		// A withdrawal the store could not take must still follow its verdict.
+		v.stored(ev)
 	}
 	observeDelay(createdAt(ev), now)
 	return Accepted, pubsub.ValidationAccept

@@ -74,6 +74,9 @@ type Options struct {
 	Allowlist func() *sovereignty.Allowlist
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// Local says that the Publisher keeps verdicts on this node
+	// (mesh.publish is false); results tell.
+	Local bool
 	// AllowDocumentationRanges issues verdicts on documentation addresses
 	// (obieproto.AllowDocumentationRanges). Only for multi-node tests;
 	// production nodes never set it.
@@ -116,6 +119,8 @@ type Result struct {
 	// Supersedes is the ID of the verdict the new one refreshes; empty for
 	// a first verdict and for coalesced reports.
 	Supersedes string
+	// Local is set if the verdict stays on this node (Options.Local).
+	Local bool
 }
 
 // RevokeAllBatch is the most verdicts a Revocation of All withdraws at once:
@@ -186,7 +191,7 @@ func (s *Service) Report(ctx context.Context, r Report) (Result, error) {
 		s.coalesce(prev, r.Events)
 		s.log.Info("report coalesced into the current verdict", "event", prev.ID, "indicator", ev.Key(),
 			"events", r.Events)
-		return Result{Event: prev, Coalesced: true}, nil
+		return Result{Event: prev, Coalesced: true, Local: s.opts.Local}, nil
 	}
 
 	var supersedes string
@@ -204,7 +209,7 @@ func (s *Service) Report(ctx context.Context, r Report) (Result, error) {
 	s.log.Info("verdict issued", "event", ev.ID, "indicator", ev.Key(), "action", ev.Verdict.SuggestedAction,
 		"events", ev.Evidence.Events, "ttl", (time.Duration(ev.Verdict.TTLSeconds) * time.Second).String(),
 		"supersedes", supersedes, "log_hash", ev.Evidence.LogHash)
-	return Result{Event: ev, Supersedes: supersedes}, nil
+	return Result{Event: ev, Supersedes: supersedes, Local: s.opts.Local}, nil
 }
 
 // Plan is what a report would do, as Check tells it.
@@ -323,20 +328,20 @@ func (s *Service) withdraw(ctx context.Context, targets []*obieproto.Event, reas
 	done func(ev, target *obieproto.Event)) ([]*obieproto.Event, error) {
 	revocations := make([]*obieproto.Event, 0, len(targets))
 	for _, target := range targets {
-		ev := &obieproto.Event{
-			ID:        obieproto.NewID(now),
-			Spec:      obieproto.Spec,
-			Type:      obieproto.TypeRevoke,
-			IssuedAt:  obieproto.NewTimestamp(now),
-			Indicator: target.Indicator,
-			Revokes:   target.ID,
-			Reason:    reason,
-			Publisher: obieproto.Publisher{PeerID: s.PeerID()},
+		// While the node kept its reports to itself, the peers may still
+		// count one from before: that ends first, so that a failure in
+		// between leaves this node's own verdict to be revoked again.
+		before, _, err := s.opts.Store.PeersHave(target.ID)
+		if err != nil {
+			return revocations, fmt.Errorf("read what the peers have on %s: %w", target.Key(), err)
 		}
-		if err := s.validate(ev, now); err != nil {
-			return revocations, err
+		if before != "" {
+			if _, err := s.revoke(ctx, target, before, reason, now); err != nil {
+				return revocations, err
+			}
 		}
-		if err := s.publish(ctx, ev); err != nil {
+		ev, err := s.revoke(ctx, target, target.ID, reason, now)
+		if err != nil {
 			return revocations, err
 		}
 		delete(s.pending, target.Key())
@@ -344,6 +349,25 @@ func (s *Service) withdraw(ctx context.Context, targets []*obieproto.Event, reas
 		revocations = append(revocations, ev)
 	}
 	return revocations, nil
+}
+
+// revoke issues a revocation of this node's verdict id on the indicator of
+// target. The caller holds mu.
+func (s *Service) revoke(ctx context.Context, target *obieproto.Event, id, reason string, now time.Time) (*obieproto.Event, error) {
+	ev := &obieproto.Event{
+		ID:        obieproto.NewID(now),
+		Spec:      obieproto.Spec,
+		Type:      obieproto.TypeRevoke,
+		IssuedAt:  obieproto.NewTimestamp(now),
+		Indicator: target.Indicator,
+		Revokes:   id,
+		Reason:    reason,
+		Publisher: obieproto.Publisher{PeerID: s.PeerID()},
+	}
+	if err := s.validate(ev, now); err != nil {
+		return nil, err
+	}
+	return ev, s.publish(ctx, ev)
 }
 
 // revocationTargets returns this node's active verdicts that r names, or

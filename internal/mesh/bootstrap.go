@@ -145,7 +145,7 @@ func (m *Mesh) watchConnections(ctx context.Context, h host.Host, sub event.Subs
 			m.disconnectedFrom(e.Peer)
 			m.reportConnection(e.Peer, false)
 		}
-		peersConnected.Set(float64(len(h.Network().Peers())))
+		m.connectedGauge().Set(float64(len(h.Network().Peers())))
 		if d := m.dialerOf(e.Peer); d != nil {
 			select {
 			case d.changed <- struct{}{}:

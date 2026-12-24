@@ -29,7 +29,8 @@ type peerSetter interface {
 
 // peeringOf returns what cfg says about the node's peers.
 func peeringOf(cfg *config.Config) mesh.Peering {
-	return mesh.Peering{Bootstrap: cfg.Mesh.Bootstrap, Trust: cfg.Trust, Membership: cfg.Mesh.Membership}
+	return mesh.Peering{Bootstrap: cfg.Mesh.Bootstrap, Trust: cfg.Trust, Membership: cfg.Mesh.Membership,
+		Excluded: cfg.External.PeerIDs()}
 }
 
 // reloader applies a new configuration to the running node: the peers with
@@ -48,6 +49,8 @@ type reloader struct {
 	engine   *decision.Engine
 	blocking *blocking.Control
 	mesh     peerSetter
+	// external are the external peers; nil without them.
+	external *externalGroup
 	// store is told whom the operator trusts and what they must agree on; nil without store.
 	store interface {
 		SetTrusted(peerIDs []string, agree store.Agreement)
@@ -89,6 +92,7 @@ func (r *reloader) apply(ctx context.Context) (admin.ReloadResponse, error) {
 	// allow-list protects those, not the new ones.
 	allowCfg := *next
 	allowCfg.Mesh.Listen = r.running.Config.Mesh.Listen
+	allowCfg.External.Listen = r.running.Config.External.Listen
 	allow, err := sovereignty.Build(ctx, &allowCfg, r.env, r.log)
 	if err != nil {
 		all := sovereignty.FileProblems(next.Allowlist.Files)
@@ -97,8 +101,16 @@ func (r *reloader) apply(ctx context.Context) (admin.ReloadResponse, error) {
 		}
 		return admin.ReloadResponse{}, r.reject(allowlistError{fmt.Errorf("allow-list: %w", err), all})
 	}
-	// SetPeers is the only step that can fail; it comes first.
+	// SetPeers is the only step that can fail; it comes first, and it fails
+	// for both groups of peers or for none: the configuration was checked.
+	// What must not reach the external peers any more is held back before
+	// anybody may join the mesh.
+	r.external.setPolicy(next)
 	if err := r.mesh.SetPeers(peeringOf(next)); err != nil {
+		r.external.setPolicy(r.running.Effective())
+		return admin.ReloadResponse{}, r.reject(err)
+	}
+	if err := r.external.setPeers(next); err != nil {
 		return admin.ReloadResponse{}, r.reject(err)
 	}
 	if r.store != nil {

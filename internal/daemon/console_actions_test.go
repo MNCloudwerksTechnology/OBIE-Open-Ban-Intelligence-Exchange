@@ -66,6 +66,8 @@ func (m *publishingMesh) Publish(_ context.Context, ev *obieproto.Event) error {
 	return nil
 }
 
+func (m *publishingMesh) Publishes() bool { return true }
+
 func (m *publishingMesh) TopicPeers() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

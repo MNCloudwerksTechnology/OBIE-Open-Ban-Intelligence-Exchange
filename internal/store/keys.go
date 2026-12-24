@@ -24,6 +24,11 @@ var (
 	prefixTally = []byte("t/")
 	// prefixQueue holds which events wait to be sent (ADR 0050).
 	prefixQueue = []byte("q/")
+	// prefixLocal holds which verdicts of this node no peer was told, and
+	// prefixCrossing what passed between the mesh and the external peers
+	// (ADR 0056).
+	prefixLocal    = []byte("l/")
+	prefixCrossing = []byte("f/")
 	// maxAgeKey holds the Options.MaxAge that the entries were stored with,
 	// in nanoseconds (ADR 0051).
 	maxAgeKey       = []byte("m/max_age")
@@ -106,6 +111,16 @@ func overrideKey(indicator string) []byte {
 // expiredOverrideKey is the key of an indicator's override that expired.
 func expiredOverrideKey(indicator string) []byte {
 	return join(prefixExpiredOverride, []byte(indicator))
+}
+
+// localKey marks a verdict of this node that no peer was told.
+func localKey(id string) []byte {
+	return join(prefixLocal, []byte(id))
+}
+
+// crossingKey is the key of the event id that passes in the direction way.
+func crossingKey(way Way, id string) []byte {
+	return join(prefixCrossing, []byte(way), []byte("/"), []byte(id))
 }
 
 // expiryKey indexes target (a verdict or override key) under its expiry, so

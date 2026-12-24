@@ -130,7 +130,9 @@ func (w *consequenceWriter) report() []consequence {
 	} else {
 		verdict := fmt.Sprintf("a signed %s verdict on %s (%s %s, %s, confidence %s, for %s)", pl.Action, w.addr,
 			rep.Protocol, rep.Reason, plural(int(rep.Events), "event", "events"), score(pl.Confidence), spanText(pl.TTL))
-		if w.review.Peers > 0 {
+		if w.review.Local {
+			out = append(out, consequence{Text: "This will issue " + verdict + ". It stays on this node, because mesh.publish is false."})
+		} else if w.review.Peers > 0 {
 			out = append(out, consequence{Text: fmt.Sprintf("This will publish %s to the %s connected now, who pass it on to theirs.",
 				verdict, plural(w.review.Peers, "peer", "peers"))})
 			out = append(out, w.backlog()...)
@@ -143,6 +145,9 @@ func (w *consequenceWriter) report() []consequence {
 		}
 	}
 	out = append(out, w.afterVerdicts("This node will block "+w.addr))
+	if w.review.Local {
+		return append(out, consequence{Text: "You can revoke the verdict later."})
+	}
 	return append(out, consequence{Text: "Every peer decides for itself, with the trust it places in this node. You can revoke the verdict later."})
 }
 
@@ -154,7 +159,9 @@ func (w *consequenceWriter) revoke() []consequence {
 	revocation := fmt.Sprintf("a signed revocation of your %s verdict on %s (%s %s, issued %s)", v.Action, w.addr, v.Protocol,
 		v.Reason, stamp(v.IssuedAt).Text)
 	var out []consequence
-	if w.review.Peers > 0 {
+	if w.review.Local {
+		out = append(out, consequence{Text: "This will issue " + revocation + ". No peer had learned of the verdict, and none learns of this."})
+	} else if w.review.Peers > 0 {
 		out = append(out, consequence{Text: fmt.Sprintf("This will publish %s to the %s connected now: they stop counting it.",
 			revocation, plural(w.review.Peers, "peer", "peers"))})
 		out = append(out, w.backlog()...)

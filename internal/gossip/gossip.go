@@ -95,6 +95,22 @@ type Options struct {
 	// stored and relayed; nil admits every publisher. It is called
 	// concurrently on the validation path and must be fast.
 	Admits func(publisher string) bool
+	// AdmitsEvent, if set, decides on a valid event of a publisher that Admits
+	// turned away; such an event is accepted if it returns true.
+	AdmitsEvent func(ev *obieproto.Event) bool
+	// Stored, if set, is called with every event that the node accepted: its
+	// own, unless they stay here, and those of others. For a verdict it is
+	// called only if the store took it. It runs on the validation path,
+	// concurrently, before the event is passed on.
+	Stored func(ev *obieproto.Event)
+	// Silent keeps the node's own verdicts on this node: they are stored but
+	// not sent (mesh.publish). Withdrawals of verdicts that peers have are
+	// sent all the same.
+	Silent bool
+	// OnlyPass is set for a second Gossip on the same Store: what waits there
+	// to be sent is the first one's, and this one sends only what Pass hands
+	// it. Publish fails.
+	OnlyPass bool
 	// Metrics observes the outcome of every received message besides the
 	// Prometheus metrics; nil for none.
 	Metrics Metrics
@@ -164,6 +180,10 @@ type Gossip struct {
 	scores *scoreBoard
 	// trace records the node's publications; nil for none.
 	trace *eventtrace.Writer
+	// silent and stored are Options.Silent and Options.Stored.
+	silent   bool
+	onlyPass bool
+	stored   func(ev *obieproto.Event)
 
 	// pubMu serializes the node's publications, so that they go out in
 	// order, and guards the fields below.
@@ -213,6 +233,8 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 		publishers: newLimiter(opts.PublisherLimit.EventsPerSecond, opts.PublisherLimit.Burst),
 		peers:      newLimiter(opts.PeerLimit.EventsPerSecond, opts.PeerLimit.Burst),
 		admits:     opts.Admits,
+		admitsToo:  opts.AdmitsEvent,
+		stored:     opts.Stored,
 		observe:    opts.Testing.Observe,
 	}
 
@@ -235,7 +257,7 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 	}
 	g := &Gossip{topic: topic, self: h.ID(), store: opts.Store, now: opts.Now, log: log, receive: receive, cancel: cancel,
 		tracer: tr, scores: scores, trace: opts.Trace, limiter: rate.NewLimiter(rate.Limit(pace.EventsPerSecond), pace.Burst),
-		wake: make(chan struct{}, 1)}
+		wake: make(chan struct{}, 1), silent: opts.Silent, onlyPass: opts.OnlyPass, stored: opts.Stored}
 	// Subscribing makes the node a member of the topic's mesh. Accepted
 	// events are stored by the validator, so deliveries are discarded.
 	g.wg.Go(func() {
@@ -258,7 +280,9 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 			}
 		}
 	})
-	g.wg.Go(func() { g.sendWaiting(ctx) })
+	if !opts.OnlyPass {
+		g.wg.Go(func() { g.sendWaiting(ctx) })
+	}
 	return g, nil
 }
 
@@ -374,10 +398,14 @@ func messageID(msg *pb.Message) string {
 // checked like a received one and stored locally first, so it takes effect
 // on this node even without peers. It is sent at once if a peer is on the
 // topic and the pace allows (Options.SendLimit). Otherwise it waits in the
-// store, also across a restart, withdrawals before reports (ADR 0050).
+// store, also across a restart, withdrawals before reports (ADR 0050). A
+// silent node only stores its verdicts (ADR 0056).
 func (g *Gossip) Publish(ctx context.Context, ev *obieproto.Event) error {
 	if ev.Publisher.PeerID != g.self.String() {
 		return fmt.Errorf("publish event %s by %s: %w", ev.ID, ev.Publisher.PeerID, ErrNotLocal)
+	}
+	if g.onlyPass {
+		return fmt.Errorf("publish event %s: this topic only passes events on", ev.ID)
 	}
 	data, err := json.Marshal(ev)
 	if err != nil {
@@ -387,8 +415,17 @@ func (g *Gossip) Publish(ctx context.Context, ev *obieproto.Event) error {
 	if err != nil {
 		return fmt.Errorf("publish event %s: %w", ev.ID, err)
 	}
+	if g.silent && checked.Type == obieproto.TypeVerdict {
+		if _, err := g.store.PutLocal(checked); err != nil {
+			return fmt.Errorf("store event %s: %w", ev.ID, err)
+		}
+		return nil
+	}
 	stored, err := g.store.PutOutgoing(checked)
 	if stored {
+		if g.stored != nil {
+			g.stored(checked)
+		}
 		// Also if only syncing it failed: it took effect here, so peers must
 		// learn of it.
 		g.trace.Write(ev.ID, g.self.String(), g.now(), eventtrace.Published)
@@ -445,7 +482,7 @@ func (g *Gossip) sendWaiting(ctx context.Context) {
 func (g *Gossip) flush(ctx context.Context) (next time.Duration, waiting bool) {
 	g.pubMu.Lock()
 	defer g.pubMu.Unlock()
-	for g.store.Outgoing().Total() > 0 {
+	for g.waiting() {
 		if len(g.topic.ListPeers()) == 0 {
 			return retryInterval, true
 		}
@@ -475,6 +512,28 @@ func (g *Gossip) flush(ctx context.Context) (next time.Duration, waiting bool) {
 	}
 	g.sent, g.expired = 0, 0
 	return 0, false
+}
+
+// waiting reports whether an event is to be sent. On a silent node those are
+// the withdrawals, which come first, and what peers need before one; reports
+// from before it was silent stay where they are.
+func (g *Gossip) waiting() bool {
+	n := g.store.Outgoing()
+	return n.Withdrawals > 0 || (!g.silent && n.Reports > 0)
+}
+
+// Pass sends ev, a valid event of any publisher that this node stored, to
+// the peers on the topic as it is. Unlike Publish it neither stores nor
+// paces: that is up to the caller. It fails if no peer is on the topic.
+func (g *Gossip) Pass(ctx context.Context, ev *obieproto.Event) error {
+	data, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	if g.TopicPeers() == 0 {
+		return errors.New("no peer is on the topic")
+	}
+	return g.topic.Publish(ctx, data)
 }
 
 // publish sends ev to the peers. The caller holds pubMu.

@@ -23,6 +23,16 @@ var (
 		Name:      "peers_configured",
 		Help:      "Peers this node dials: those in mesh.bootstrap and those with an address in a roster file (without this node itself).",
 	})
+	externalConnected = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: "obie",
+		Name:      "external_peers_connected",
+		Help:      "External peers (external.peers) this node is connected to.",
+	})
+	externalConfigured = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: "obie",
+		Name:      "external_peers_configured",
+		Help:      "External peers this node dials: those in external.peers with an address.",
+	})
 	peersRefused = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "obie",
 		Name:      "peers_refused_total",
@@ -38,6 +48,21 @@ var (
 	}, []string{"reason"})
 )
 
+// connectedGauge and configuredGauge are the gauges of the peers of m.
+func (m *Mesh) connectedGauge() prometheus.Gauge {
+	if m.opts.External {
+		return externalConnected
+	}
+	return peersConnected
+}
+
+func (m *Mesh) configuredGauge() prometheus.Gauge {
+	if m.opts.External {
+		return externalConfigured
+	}
+	return peersConfigured
+}
+
 func init() {
 	for _, dir := range []string{directionInbound, directionOutbound} {
 		for _, why := range refusals {
@@ -45,5 +70,5 @@ func init() {
 		}
 	}
 	peersTrimmed.WithLabelValues(trimmedAboveHigh)
-	prometheus.MustRegister(peersConnected, peersConfigured, peersRefused, peersTrimmed)
+	prometheus.MustRegister(peersConnected, peersConfigured, externalConnected, externalConfigured, peersRefused, peersTrimmed)
 }

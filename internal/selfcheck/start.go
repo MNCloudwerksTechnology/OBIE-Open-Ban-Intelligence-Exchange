@@ -44,7 +44,7 @@ const cannotStart = "the node is not running and cannot start: "
 
 // portFindings name the addresses the node must listen on and another
 // process has taken. The node runs as long as it can listen on one address
-// of mesh.listen, so those count only if none is left.
+// of mesh.listen and one of external.listen, so those count only if none is left.
 func (r *run) portFindings() []finding {
 	var out []finding
 	taken := func(network, address, key string) finding {
@@ -62,20 +62,24 @@ func (r *run) portFindings() []finding {
 			out = append(out, taken("tcp", address, "metrics.listen"))
 		}
 	}
-	var mesh []finding
-	for _, addr := range r.cfg.Mesh.Listen {
-		network, address, ok := listenAddress(addr)
-		if !ok {
-			return out
+	allTaken := func(key string, addrs []string) []finding {
+		var found []finding
+		for _, addr := range addrs {
+			network, address, ok := listenAddress(addr)
+			if !ok {
+				return nil
+			}
+			switch err := r.env.Listen(network, address); {
+			case err == nil:
+				return nil
+			case errors.Is(err, syscall.EADDRINUSE):
+				found = append(found, taken(network, address, key))
+			}
 		}
-		switch err := r.env.Listen(network, address); {
-		case err == nil:
-			return out
-		case errors.Is(err, syscall.EADDRINUSE):
-			mesh = append(mesh, taken(network, address, "mesh.listen"))
-		}
+		return found
 	}
-	return append(out, mesh...)
+	out = append(out, allTaken("mesh.listen", r.cfg.Mesh.Listen)...)
+	return append(out, allTaken("external.listen", r.cfg.External.Listen)...)
 }
 
 // listenAddress returns the network and address a multiaddr of mesh.listen

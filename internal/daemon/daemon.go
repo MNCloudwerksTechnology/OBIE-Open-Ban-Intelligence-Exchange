@@ -127,6 +127,8 @@ type Endpoints struct {
 	// Mesh are the multiaddrs the mesh listens on, with the bound ports
 	// and without /p2p.
 	Mesh []string
+	// External are those the external peers connect to.
+	External []string
 	// Metrics is the host:port of the ops endpoints (/metrics).
 	Metrics string
 }
@@ -189,11 +191,13 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	auditLog := newAuditLog(cfg.Audit.Path, cfg.Node.Retention.Std(), func() config.Mode { return gate.Mode() }, logs.Logger(audit.Name))
 	// go-libp2p's own logs join ours; below warn they are too chatty.
 	mesh.UseLogHandler(logs.Logger("libp2p").Handler(), slog.LevelWarn)
-	m, err := mesh.New(id, mesh.Options{
+	peering := peeringOf(cfg)
+	meshOptions := mesh.Options{
 		Listen:      cfg.Mesh.Listen,
-		Bootstrap:   cfg.Mesh.Bootstrap,
-		Trust:       cfg.Trust,
-		Membership:  cfg.Mesh.Membership,
+		Bootstrap:   peering.Bootstrap,
+		Trust:       peering.Trust,
+		Membership:  peering.Membership,
+		Excluded:    peering.Excluded,
 		UserAgent:   "obied/" + version.Version,
 		Store:       db,
 		RateLimit:   cfg.Mesh.RateLimit,
@@ -202,11 +206,25 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		SendLimit:   cfg.Mesh.SendLimit,
 		TracePath:   cfg.Mesh.TracePath,
 		Connections: auditConnections(auditLog),
+		Silent:      !cfg.Mesh.Publish,
 
 		AllowDocumentationRanges: opts.Testing.AllowDocumentationRanges,
-	}, logs.Logger(mesh.Name))
+	}
+	// The external peers get a host of their own, and nothing but what the
+	// exchange hands over (ADR 0056).
+	others, err := newExternalGroup(cfg, id, db, meshOptions, logs)
+	if err != nil {
+		return err
+	}
+	if others != nil {
+		meshOptions.Stored, meshOptions.AdmitsEvent = others.exchange.FromMesh, others.exchange.WithdrawsExported
+	}
+	m, err := mesh.New(id, meshOptions, logs.Logger(mesh.Name))
 	if err != nil {
 		return fmt.Errorf("mesh: %w", err)
+	}
+	if others != nil {
+		others.exchange.Connect(m, others.mesh)
 	}
 
 	mgr := lifecycle.New(logs.Logger("lifecycle"), lifecycle.Options{StopTimeout: cfg.Node.ShutdownTimeout.Std()})
@@ -278,7 +296,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	engine.Subscribe(gate.Handle)
 	facts = &consoleFacts{mesh: m, engine: engine, reconciler: reconciler, store: db, loads: loads, enforce: cfg.Enforce,
 		blocking: control, now: time.Now}
-	peers = &consolePeers{mesh: m, engine: engine, store: db, now: time.Now}
+	peers = &consolePeers{mesh: m, external: others, engine: engine, store: db, now: time.Now}
 	decisions.engine, decisions.reconciler, decisions.counts, decisions.blocking = engine, reconciler, counts, control
 	verdictSource.engine, rules.engine = engine, engine
 	// The audit log opens before the engine starts and closes after
@@ -301,7 +319,15 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	}
 	opsServer := ops.New(metricsListen, mgr.Status, logs.Logger(ops.Name))
 	mgr.Register(opsServer)
+	// The exchange reads what waits before the meshes hand it more, and stops
+	// after them.
+	if others != nil {
+		mgr.Register(others.exchange)
+	}
 	mgr.Register(m)
+	if others != nil {
+		mgr.Register(others.mesh)
+	}
 	reporter := verdicts.New(verdicts.Options{
 		Store:     db,
 		Publisher: m,
@@ -311,6 +337,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		DefaultTTL: cfg.Node.Retention.Limit(cfg.Decision.DefaultTTL.Std()),
 		MaxTTL:     cfg.Node.Retention.Limit(cfg.Decision.MaxTTL.Std()),
 		Allowlist:  engine.Allowlist,
+		Local:      !cfg.Mesh.Publish,
 
 		AllowDocumentationRanges: opts.Testing.AllowDocumentationRanges,
 	}, logs.Logger(verdicts.Name))
@@ -330,7 +357,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		StartedAt: startedAt,
 		Identity:  admin.NewIdentityResponse(id),
 		Status:    mgr.Status,
-		Peers:     func() []admin.PeerResponse { return peerResponses(m.Peers()) },
+		Peers:     func() []admin.PeerResponse { return append(peerResponses(m.Peers()), others.peerResponses()...) },
 		Explain: func(ind obieproto.Indicator) (admin.DecisionResponse, error) {
 			d, err := engine.Explain(ind)
 			if err != nil {
@@ -383,11 +410,11 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		"console", con.Detail())
 
 	if opts.Testing.Started != nil {
-		opts.Testing.Started(Endpoints{Mesh: multiaddrStrings(m.ListenAddrs()), Metrics: opsServer.Addr().String()})
+		opts.Testing.Started(Endpoints{Mesh: multiaddrStrings(m.ListenAddrs()), External: others.listenAddrs(), Metrics: opsServer.Addr().String()})
 	}
 
 	rl := &reloader{running: running, refreshEvery: opts.Testing.AllowlistRefresh, self: id.PeerID(), load: opts.LoadConfig, env: env,
-		engine: engine, blocking: control, mesh: m, store: db, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
+		engine: engine, blocking: control, mesh: m, external: others, store: db, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
 		learned: func(allow *sovereignty.Allowlist) { saveLearned(cfg.Node.StateDir, allow, log) },
 		console: func(c config.Console) { con.Apply(consoleConfig(c, opts.Testing)) }}
 	rl.keepAllowlist(allow, cfg.Allowlist)

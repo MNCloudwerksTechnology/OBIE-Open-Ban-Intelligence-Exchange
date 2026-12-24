@@ -31,7 +31,7 @@ func From(file *config.File) Answers {
 	}
 	// A file that cannot be read now protects nothing for certain.
 	a.covered, _ = sovereignty.ReadFiles(cfg.Allowlist.Files)
-	a.covered = append(a.covered, peerEntries(file.Effective().Mesh.Bootstrap)...)
+	a.covered = append(a.covered, peerEntries(file.Effective().Dialed())...)
 	return a
 }
 
@@ -63,7 +63,7 @@ func peersOf(cfg *config.Config) []Peer {
 			peers = append(peers, Peer{PeerID: pub.PeerID})
 			p = &peers[len(peers)-1]
 		}
-		p.Name, p.Weight, p.Group, p.Untrusted = pub.Name, pub.Weight, pub.Group, false
+		p.Name, p.Weight, p.Group, p.Export, p.Untrusted = pub.Name, pub.Weight, pub.Group, pub.Export, false
 	}
 	return peers
 }

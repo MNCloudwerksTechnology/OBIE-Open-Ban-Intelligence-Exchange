@@ -62,6 +62,12 @@ func (s *memStore) PutOutgoing(ev *obieproto.Event) (bool, error) {
 	return ok, err
 }
 
+// PutLocal is Put: the simulation keeps no verdict back.
+func (s *memStore) PutLocal(ev *obieproto.Event) (bool, error) { return s.Put(ev) }
+
+// PeersHave names none.
+func (s *memStore) PeersHave(string) (string, bool, error) { return "", false, nil }
+
 // NextOutgoing returns the event that waits longest.
 func (s *memStore) NextOutgoing() (*obieproto.Event, error) {
 	s.mu.Lock()
