@@ -135,7 +135,9 @@ func TestTeardownProblems(t *testing.T) {
 }
 
 func TestRestoreProblems(t *testing.T) {
-	checkProblem(t, restoreProblem(errors.New("store: in use")), "restore-failed", "the stored blocks were not restored: store: in use",
+	checkProblem(t, restoreProblem(fmt.Errorf("store: %w", store.ErrInUse)), "restore-failed",
+		"the stored blocks were not restored: store: it is in use", "a running node", "sudo obiectl enforced")
+	checkProblem(t, restoreProblem(errors.New("store: boom")), "restore-failed", "the stored blocks were not restored: store: boom",
 		"can connect", "sudo systemctl start obied")
 	checkProblem(t, restoreProblem(fmt.Errorf("%w: boom", daemon.ErrUnknownAddresses)), "restore-failed",
 		"the stored blocks were not restored: not every protected address is known yet: boom", "must know them all", "start the node once")

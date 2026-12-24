@@ -231,3 +231,28 @@ func TestRestoreDoesNothing(t *testing.T) {
 		})
 	}
 }
+
+type trustRecorder struct{ trusted []string }
+
+func (r *trustRecorder) SetTrusted(peerIDs []string) { r.trusted = peerIDs }
+
+// TestReloadTellsTheStoreAndRecordsAddresses: a reload gives newly trusted
+// publishers their room in the store and records the protected addresses for
+// the next boot; a rejected one does neither.
+func TestReloadTellsTheStoreAndRecordsAddresses(t *testing.T) {
+	f := newReloadFixture(t)
+	rec, learned := &trustRecorder{}, 0
+	f.rl.store, f.rl.learned = rec, func(*sovereignty.Allowlist) { learned++ }
+	f.next.Trust.Publishers = []config.Publisher{{PeerID: restoreFriend, Name: "friend", Weight: 1}}
+	f.err = errors.New("boom")
+	if err := f.rl.reload(context.Background()); err == nil || learned != 0 || rec.trusted != nil {
+		t.Fatalf("rejected reload: %v, %d recorded, trusted %v", err, learned, rec.trusted)
+	}
+	f.err = nil
+	if err := f.rl.reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if learned != 1 || !slices.Equal(rec.trusted, []string{restoreFriend}) {
+		t.Errorf("%d recorded, trusted %v; want 1 and the new publisher", learned, rec.trusted)
+	}
+}
