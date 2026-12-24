@@ -231,10 +231,11 @@ type stopFile struct {
 
 // readStopFile reads the stop file in dir and reports whether it is there
 // and its time limit has not passed at now. Only its existence matters: an
-// empty, unreadable or unclear file stops blocking without a limit.
+// empty, unreadable or unclear file stops blocking without a limit, and so
+// does one whose existence cannot be told.
 func readStopFile(dir string, now time.Time) (stopFile, bool) {
 	path := filepath.Join(dir, StopFileName)
-	if _, err := os.Lstat(path); err != nil {
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		return stopFile{}, false
 	}
 	data, err := readLimited(path, maxStopFile)

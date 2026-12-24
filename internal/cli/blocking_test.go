@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -216,6 +217,27 @@ func TestStopWithoutNodeFails(t *testing.T) {
 				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+// TestStopOnOlderNode: a node from before the emergency stop would put its
+// blocks back, so the command does not claim to have stopped it.
+func TestStopOnOlderNode(t *testing.T) {
+	asRoot(t, true)
+	calls := fakeTeardown(t, nil)
+	socket := filepath.Join(t.TempDir(), "old.sock")
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.NotFoundHandler(), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	var stdout, stderr bytes.Buffer
+	code := RunCtl([]string{"--socket", socket, "stop-blocking"}, &stdout, &stderr)
+	if code != ExitFailure || *calls != 0 || stdout.Len() > 0 ||
+		!strings.Contains(stderr.String(), "/var/lib/obie/stop-blocking && sudo systemctl restart obied") {
+		t.Errorf("exit %d, %d teardowns, stdout %q, stderr %q", code, *calls, stdout.String(), stderr.String())
 	}
 }
 

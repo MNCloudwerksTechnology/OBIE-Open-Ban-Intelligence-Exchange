@@ -344,8 +344,9 @@ func (c *Control) checkLimits() bool {
 	c.mu.Lock()
 	stop, trial := c.Stop, c.Trial
 	c.mu.Unlock()
+	expired := stop != nil && stop.Until != nil && !now.Before(*stop.Until)
 	switch {
-	case present && (stop == nil || trial != nil):
+	case present && (stop == nil || trial != nil || expired && !stop.File):
 		c.stop(&Stop{Actor: Actor{At: now, Origin: OriginStopFile, Note: file.note}, Until: file.until, File: true})
 		return true
 	case trial != nil && over(trial.Until, now):
@@ -362,7 +363,7 @@ func (c *Control) checkLimits() bool {
 			c.mu.Unlock()
 		}
 		return false
-	case stop.Until != nil && !now.Before(*stop.Until):
+	case expired:
 		c.release(OriginTimeLimit, now)
 		return true
 	case stop.File:
@@ -405,13 +406,15 @@ func (c *Control) release(origin string, now time.Time) {
 }
 
 // endTrial ends the trial without a confirmation. If node.mode is enforce,
-// blocking stays stopped. The caller holds opMu, or is New.
+// blocking stays stopped until it is released, even if the stop before the
+// trial had a time limit: its end would apply the blocks that nobody
+// confirmed. The caller holds opMu, or is New.
 func (c *Control) endTrial(origin string) {
 	now := c.opts.Now()
 	c.mu.Lock()
 	trial := c.Trial
 	c.Trial, c.withdraw = nil, true
-	if c.Stop == nil && c.configured == config.ModeEnforce {
+	if (c.Stop == nil || c.Stop.Until != nil) && c.configured == config.ModeEnforce {
 		c.Stop = &Stop{Actor: Actor{At: now, Origin: OriginTrial, UserID: trial.UserID, UserName: trial.UserName,
 			Note: trial.Note}}
 	}

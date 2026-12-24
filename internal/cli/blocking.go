@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"time"
 
@@ -71,7 +72,10 @@ func runStopBlocking(ctx context.Context, client *admin.Client, args []string, s
 	var apiErr *admin.APIError
 	switch {
 	case err == nil:
-	case errors.As(err, &apiErr), errors.Is(err, fs.ErrPermission), ctx.Err() != nil:
+	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound:
+		stopUnknownProblem().write(stderr, program)
+		return ExitFailure
+	case apiErr != nil, errors.Is(err, fs.ErrPermission), ctx.Err() != nil:
 		reportClientError(ctx, stderr, program, client, err)
 		return ExitFailure
 	default:
@@ -166,6 +170,17 @@ func stopFailedProblem(err error) problem {
 		next: []string{"run it as root: sudo obiectl stop-blocking",
 			"by hand: sudo nft delete table inet " + nft.Table + ", then create the file " + blocking.StopFileName +
 				" in the node's state directory: sudo touch " + config.Default().Node.StateDir + "/" + blocking.StopFileName}}
+}
+
+// stopUnknownProblem explains that the running node is older than the
+// emergency stop: it would put its blocks back if only the table were
+// removed.
+func stopUnknownProblem() problem {
+	return problem{id: "stop-unknown", what: "blocking is not stopped: the running node is older than obiectl and has no emergency stop",
+		why: "OBIE was updated, but the node was not restarted since",
+		next: []string{"start the installed version with blocking stopped: sudo touch " + config.Default().Node.StateDir + "/" +
+			blocking.StopFileName + " && sudo systemctl restart obied",
+			"or, if it is still the old version, stop the node and remove its blocks: sudo systemctl stop obied && sudo obied teardown-firewall"}}
 }
 
 // stopIncompleteProblem explains that the node stopped, but could not

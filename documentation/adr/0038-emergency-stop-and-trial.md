@@ -45,7 +45,8 @@ decisions again.
 - **A restart ends a trial.** A reboot may be the operator's attempt to get
   back in, and the clock may be wrong right after it.
 - **An unconfirmed trial leaves a stop** if `node.mode` is enforce;
-  otherwise the node would go on blocking at the end of the trial.
+  otherwise the node would go on blocking at the end of the trial. It has
+  no time limit, also if a stop from before the trial had one.
 - **Withdrawing is synchronous.** The reconciler's loop may wait for a
   retry; a stop calls the backend directly, within 2 seconds, and says in
   its answer if that failed.

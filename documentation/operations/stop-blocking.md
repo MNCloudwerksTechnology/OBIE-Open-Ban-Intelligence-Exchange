@@ -85,8 +85,9 @@ Without a confirmation, blocking ends at the time given (at least 10
 seconds, at most 7 days):
 
 - The node removes its blocks and only observes. If `node.mode` is
-  `enforce`, or blocking was stopped before the trial, it stays stopped
-  until `sudo obiectl release-blocking`.
+  `enforce`, it stays stopped until `sudo obiectl release-blocking`, even
+  if a stop from before the trial had a time limit. If `node.mode` is
+  `observe`, a stop from before the trial goes on as it was.
 - Every block in the firewall carries the end of the trial as its own
   expiry. The kernel removes it at that time even if the node has crashed
   or hangs.

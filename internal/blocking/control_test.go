@@ -234,8 +234,41 @@ func TestStopFileBesideStop(t *testing.T) {
 		t.Errorf("stop = %+v", c.Status().Stop)
 	}
 	n.after(c, time.Minute)
-	n.after(c, time.Second)
 	n.expect(c, StateStopped, config.ModeObserve, false)
+	n.expectActions("blocking-stopped admin-api", "blocking-stopped stop-file") // never released in between
+}
+
+// TestStopFileUnknown: a state directory that cannot be read is no reason
+// to block again.
+func TestStopFileUnknown(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := readStopFile(file, t0); !present { // ENOTDIR
+		t.Error("an unknown stop file counts as absent")
+	}
+}
+
+// TestTrialAfterStopWithTimeLimit: the time limit of a stop from before an
+// unconfirmed trial does not let a node in enforce mode block again.
+func TestTrialAfterStopWithTimeLimit(t *testing.T) {
+	for name, configured := range map[string]config.Mode{"enforcing": config.ModeEnforce, "observing": config.ModeObserve} {
+		t.Run(name, func(t *testing.T) {
+			n := newNode(t, configured)
+			c := n.start()
+			must(t)(c.StopBlocking(alice(), time.Hour, ""))
+			must(t)(c.StartTrial(alice(), 10*time.Minute, "again"))
+			n.after(c, 10*time.Minute)
+			n.expect(c, StateStopped, config.ModeObserve, false)
+			n.after(c, 2*time.Hour)
+			state := StateStopped
+			if configured == config.ModeObserve {
+				state = StateNormal
+			}
+			n.expect(c, state, config.ModeObserve, false)
+		})
+	}
 }
 
 // TestWrittenStopFile: the file obiectl writes for a node that does not
