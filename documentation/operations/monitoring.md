@@ -176,7 +176,9 @@ the summary lists the time from the last reading on, and
 as always.
 
 Ended blocks are forgotten after `store.ended_retention`, 30 days by default;
-set it to `62d` to sum up any whole month. The summary says when its counts
+set it to `62d` to sum up any whole month. [`node.retention`](privacy.md#limit-how-long)
+forgets them earlier if it is shorter, so it has to be `none` or at least `62d`
+then, too. The summary says when its counts
 begin if that is later than the period. On kernels before Linux 5.8 the
 packets of single addresses may be unknown; the totals are right.
 [ADR 0044](../adr/0044-counting-what-blocks-drop.md) has the details.
@@ -199,6 +201,7 @@ changes:
 | `override-set` / `override-removed` | The operator set or deleted an [override](../glossary.md#override) (`obiectl allow`, `block`, `unoverride`, or the web console). |
 | `local-report` | This node issued a verdict (`obiectl report`, Fail2Ban, or the web console). |
 | `revocation` | This node revoked one of its verdicts (`obiectl revoke`, or the web console). |
+| `address-erased` | The operator [erased](privacy.md#erase-an-address) an address (`obiectl erase`). The record does not name it; `obie.erased` counts what was removed, by kind. |
 | `peer-connected` / `peer-disconnected` | The mesh connected to a peer, or lost its last connection to it. |
 | `config-reloaded` | A reload (SIGHUP, also logrotate's) took effect; a rejected reload is not recorded. |
 | `mode-changed` | A reload switched `node.mode`. |
@@ -213,7 +216,7 @@ Records follow the Elastic Common Schema (nested objects):
 
 - `source.ip` is set for single addresses; ranges are only in
   `obie.indicator` (e.g. `cidr:203.0.113.0/24`). Records about no address
-  (peers, reloads, mode changes, stops and trials) have neither, and no `rule.name`.
+  (peers, reloads, mode changes, stops, trials and erasures) have neither, and no `rule.name`.
 - `rule.name` is `consensus`, `local_autoblock`, `allowlist`,
   `force_allow`, `force_block`, `group`, `local_report` or `revocation`.
 - `obie.score`, `obie.threshold` and `obie.publishers` (contributing
@@ -247,7 +250,7 @@ Records follow the Elastic Common Schema (nested objects):
   — and `user.id` and `user.name` name the local user who carried it out:
   the UID from the socket's peer credentials, and its name if the host
   knows it. Only `override-set`, `override-removed`, `local-report`,
-  `revocation` and the `blocking-…` actions have them; those of a stop or
+  `revocation`, `address-erased` and the `blocking-…` actions have them; those of a stop or
   trial that no operator changed name the cause as `obie.origin`, e.g.
   `stop-file` or `time-limit`, and no user:
 
@@ -276,6 +279,19 @@ of its own also after a failure; only a crash or a power loss can leave one
 incomplete line.
 
 ### Rotation
+
+**With [`node.retention`](privacy.md#limit-how-long)** the node rotates the
+audit log itself, and you need nothing else. Each time the file has been
+written to for an eighth of the limit, it is renamed to
+`audit.jsonl.<time>`, such as `audit.jsonl.20260928T120000Z`, and a new one
+begins. A file goes before its first record reaches the limit, so a record is
+kept for about seven eighths of the limit at least, and never past it. The node also
+removes older records from files that logrotate made next to it (`audit.jsonl.1`,
+`audit.jsonl.2.gz`, `audit.jsonl-20260928`): it reads and rewrites plain and
+gzip files, and deletes those of other compressions by their date. You may
+keep logrotate running, or remove its file.
+
+**Without a limit** nothing removes audit records: rotate the file yourself.
 
 `obied` reopens the audit log on SIGHUP. SIGHUP also reloads the
 configuration and the allow-list files: a rotation applies any edit already

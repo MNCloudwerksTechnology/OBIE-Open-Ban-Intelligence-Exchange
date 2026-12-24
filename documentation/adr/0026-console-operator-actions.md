@@ -149,7 +149,7 @@ things need a decision:
 
 ### Delivery once a peer is reachable
 
-*Amended by [ADR 0049](0049-paced-persistent-sending.md): every event of the
+*Amended by [ADR 0050](0050-paced-persistent-sending.md): every event of the
 node goes through a queue on disk, sent at a pace and withdrawals first. The
 rest of this section describes the version before.*
 

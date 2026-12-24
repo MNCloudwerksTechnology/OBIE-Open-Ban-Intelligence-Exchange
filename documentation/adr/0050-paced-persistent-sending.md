@@ -1,4 +1,4 @@
-# ADR 0049: A node paces its own events and keeps waiting ones on disk
+# ADR 0050: A node paces its own events and keeps waiting ones on disk
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

@@ -85,7 +85,8 @@ What peers can still learn:
 Connections between nodes are encrypted, but every node that passes a
 verdict on can read it. Attacker addresses count as personal data in many
 jurisdictions, for example under the GDPR in the EU; sharing them is your
-responsibility as operator. The threat model has the details under
+responsibility as operator. [Privacy](operations/privacy.md) lists what your
+node stores, and how to limit and erase it. The threat model has the details under
 [privacy leakage](../SECURITY.md#privacy-leakage).
 
 ## What if a peer is malicious?

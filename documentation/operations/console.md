@@ -186,7 +186,7 @@ to [its page](#the-peers-view), a reload to the
 this node's [verdicts](#the-verdicts-view) on it.
 
 **Filters.** *Kind* shows one kind of entry (blocks, the allow-list,
-overrides, reports, revocations, peers, reloads or mode changes);
+overrides, reports, revocations, erasures, peers, reloads or mode changes);
 *Address or network* shows the entries about any address or network
 that overlaps it. The filters are in the link, so *Copy link* shares them.
 
