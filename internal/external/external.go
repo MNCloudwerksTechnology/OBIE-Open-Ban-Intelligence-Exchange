@@ -53,6 +53,9 @@ type Policy struct {
 	OptedIn map[string]bool
 	// Peers are the external peers. Their events never go out.
 	Peers map[string]bool
+	// Others are the publishers listed with external: true, which belong to
+	// somebody else as well. Their events do not go out either.
+	Others map[string]bool
 	// Import is external.import.
 	Import bool
 }
@@ -60,11 +63,14 @@ type Policy struct {
 // PolicyOf returns the policy of cfg, a configuration in effect
 // (config.File.Effective).
 func PolicyOf(cfg *config.Config) Policy {
-	p := Policy{Export: cfg.External.Export, Import: cfg.External.Import, OptedIn: map[string]bool{}, Peers: map[string]bool{}}
+	p := Policy{Export: cfg.External.Export, Import: cfg.External.Import, OptedIn: map[string]bool{},
+		Peers: map[string]bool{}, Others: map[string]bool{}}
 	for _, pub := range cfg.Trust.Publishers {
 		// Events write the canonical form of a peer ID, the configuration may
 		// hold another.
-		if id, err := peer.Decode(pub.PeerID); err == nil && pub.Export {
+		if id, err := peer.Decode(pub.PeerID); err == nil && pub.External {
+			p.Others[id.String()] = true
+		} else if err == nil && pub.Export {
 			p.OptedIn[id.String()] = true
 		}
 	}
@@ -77,7 +83,7 @@ func PolicyOf(cfg *config.Config) Policy {
 // exports reports whether the verdicts of publisher go out.
 func (p *Policy) exports(publisher string) bool {
 	switch {
-	case p.Peers[publisher]:
+	case p.Peers[publisher] || p.Others[publisher]:
 		return false
 	case p.Export == config.ExportAll:
 		return true

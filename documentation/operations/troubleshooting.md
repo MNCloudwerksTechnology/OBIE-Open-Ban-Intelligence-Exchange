@@ -215,7 +215,14 @@ degraded: 0 peers connected`.
   `obie_peers_refused_total` grows with a reason that ends in `_limit` or
   `_rate`. With many servers behind one address, or a proxy in front of the
   node, it is `address_limit` or `address_rate`:
-  [Size a hub](federation.md#size-a-hub).
+  [Size a hub](federation.md#size-a-hub). `sudo obied self-check` on that node
+  names the trusted peers that may be refused. With `connection_limit` or
+  `handshake_slow` in an open mesh, strangers use up its connections: let that
+  node list your address, too, so that it dials you, open its port only to the
+  nodes you know, or [close the mesh](federation.md#run-a-closed-mesh).
+- **Does the other node list you with `external: true`?** Then it counts your
+  verdicts and refuses your connection (`not_listed`). Connect to the hub of
+  that operator.
 - **Is the node listening where you think?** `sudo journalctl -u obied | grep
   'mesh listening'` shows the addresses. Behind NAT, forward port 4001 and
   give peers the public address.

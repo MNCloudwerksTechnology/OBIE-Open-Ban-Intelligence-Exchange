@@ -196,6 +196,7 @@ func consolePeer(k *mesh.KnownPeer) console.Peer {
 		Name:           k.Name,
 		Bootstrap:      k.Bootstrap,
 		Publisher:      k.Publisher,
+		External:       k.External,
 		Connected:      k.Connected,
 		Addrs:          k.Addrs,
 		ConnectedSince: k.ConnectedSince,

@@ -113,7 +113,8 @@ rate-limited, and peers that forward invalid events are scored down and
 eventually ignored by GossipSub. With `mesh.membership: closed` a node
 disconnects every peer it does not list right after the handshake, and
 neither stores nor relays events of publishers it does not list
-([ADR 0038](documentation/adr/0038-closed-mesh-and-roster-files.md)).
+([ADR 0038](documentation/adr/0038-closed-mesh-and-roster-files.md)). A listed
+publisher may connect too, unless its entry says `external: true`.
 
 **Remaining risk.** The mesh is open by default: any node that reaches the
 mesh port can connect and gossip, so Sybil nodes cost you bandwidth, CPU
@@ -172,9 +173,14 @@ blocks out.
 signature check. Token buckets limit the events accepted per publisher
 (10/s, burst 50) and per connected peer (50/s, burst 250); events beyond
 them are dropped and not relayed. libp2p's resource manager bounds
-connections and streams, and the connection manager trims them back when
+connections and streams: other nodes may open 64, plus 8 for each GiB of
+memory. Where that is more, the connection manager trims them back when
 there are more than 128. A hub can be set to accept more
-([ADR 0055](documentation/adr/0055-hub-capacity.md)). Events expire from the store with their TTL, and
+([ADR 0055](documentation/adr/0055-hub-capacity.md)). In an open mesh, a quarter
+of these connections is kept for the peers you list. Such a peer takes the place
+of a stranger, and a handshake that hangs makes way for the next, so strangers
+who hold every connection they get do not lock it out
+([ADR 0058](documentation/adr/0058-room-for-listed-peers.md)). Events expire from the store with their TTL, and
 what the store keeps for publishers without a trust weight is bounded for
 all of them together, whatever they sign: verdicts, ended verdicts and
 withdrawals of verdicts it has not seen. They cannot take the room of a
@@ -198,6 +204,18 @@ Keep the mesh port open only to your peers, or close the mesh, which keeps
 events of unlisted publishers out of the store. A flood of well-formed events
 from a trusted publisher can fill `enforce.max_entries` with its blocks;
 alert on `obie_enforcer_skipped_total`.
+
+In an open mesh, an attacker with many addresses, by calculation about 40 for
+a server with 1.5 GB, can still open connections faster than hanging
+handshakes expire, and keep a listed peer out that only connects from its
+side. Far fewer are enough if that peer uses only a QUIC address of the node.
+Someone who shares the peer's address can keep it out by using up its
+`mesh.connections.per_address`. What helps: list each other with a TCP
+address, so that both nodes dial; open the mesh port only to your peers; close
+the mesh, which leaves an attacker only unfinished handshakes; or raise
+`mesh.connections.max_inbound`. `obied self-check` warns when a trusted peer
+may be among the refused connections, and `obie_peers_refused_total` counts
+them.
 
 ### Self-DoS via allow-list gaps
 

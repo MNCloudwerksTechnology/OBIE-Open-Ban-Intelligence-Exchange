@@ -16,6 +16,12 @@ All notable changes to OBIE are recorded in this file. The format follows
   verdict that went out, also after the consent ended
   ([guide](documentation/operations/federation.md#exchange-with-other-operators),
   [ADR 0056](documentation/adr/0056-external-peers-and-consent.md)).
+- **Count a partner without letting it connect.** `external: true` in a roster or
+  `trust.publishers` entry counts the publisher's verdicts, and refuses its
+  connections. If your servers list a partner to import its verdicts, add it:
+  without it the partner may connect to them and receives everything
+  ([ADR 0057](documentation/adr/0057-publishers-that-may-not-connect.md)).
+  Update every node before you use the key.
 - **Test cases and a network check for other implementations.** Data files say
   what a receiver does with replaced, withdrawn, expired and broken events
   ([test cases](documentation/spec/test-cases/README.md)), and `make
@@ -189,6 +195,14 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Fixed
 
+- **Strangers no longer lock out a listed peer.** In an open mesh, a node keeps a
+  quarter of its inbound connections for the peers it lists, lets such a peer
+  take the place of a stranger, and ends handshakes that hang while others wait.
+  Before, strangers could hold every connection of a small server. The limits
+  stay as they are, so such a node accepts a quarter fewer strangers. `obied
+  self-check` warns when a trusted peer may be among the refused connections, and
+  `GET /v1/peers` counts them
+  ([ADR 0058](documentation/adr/0058-room-for-listed-peers.md)).
 - **Switching enforcement on blocks on small servers too.** On a server with
   less than about 7.5 GB of memory, `obied setup` wrote a section `enforce:`
   without `backend: nftables`, and the

@@ -51,6 +51,8 @@ A [node](#node) of another operator that your node keeps apart from its
 [mesh](#mesh): it gets only [verdicts](#verdict) of the
 [publishers](#publisher) that agreed, and has an address of its own to
 connect to ([guide](operations/federation.md#exchange-with-other-operators)).
+The other nodes of a fleet list it with `external: true`, which counts its
+verdicts without letting it connect.
 
 ## Fail2Ban
 

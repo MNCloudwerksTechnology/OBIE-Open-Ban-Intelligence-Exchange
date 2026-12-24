@@ -12,6 +12,10 @@ const (
 // mesh.connections.high was reached.
 const trimmedAboveHigh = "above_high"
 
+// trimmedForListed is the reason label of obie_peers_trimmed_total: a peer
+// the configuration lists needed the place.
+const trimmedForListed = "for_listed"
+
 var (
 	peersConnected = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: "obie",
@@ -37,13 +41,15 @@ var (
 		Namespace: "obie",
 		Name:      "peers_refused_total",
 		Help: "Connections this node refused, by direction (inbound, outbound) and reason (not_listed: the mesh is closed and " +
-			"the peer is not listed; connection_limit: mesh.connections.max_inbound; address_limit: mesh.connections.per_address; " +
-			"address_rate: too many new connections from one address; peer_limit: too many from one peer; other_limit).",
+			"the peer is not listed, or may not connect; connection_limit: mesh.connections.max_inbound; address_limit: mesh.connections.per_address; " +
+			"address_rate: too many new connections from one address; peer_limit: too many from one peer; kept_for_listed: the remaining connections are " +
+			"kept for peers the configuration lists; handshake_slow: the handshake hung while others waited; other_limit).",
 	}, []string{"direction", "reason"})
 	peersTrimmed = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "obie",
 		Name:      "peers_trimmed_total",
-		Help: "Connections this node closed to make room, by reason (above_high: mesh.connections.high was reached). " +
+		Help: "Connections this node closed to make room, by reason (above_high: mesh.connections.high was reached; " +
+			"for_listed: a peer named in the configuration needed the place). " +
 			"Peers named in the configuration are never closed.",
 	}, []string{"reason"})
 )
@@ -70,5 +76,6 @@ func init() {
 		}
 	}
 	peersTrimmed.WithLabelValues(trimmedAboveHigh)
+	peersTrimmed.WithLabelValues(trimmedForListed)
 	prometheus.MustRegister(peersConnected, peersConfigured, externalConnected, externalConfigured, peersRefused, peersTrimmed)
 }

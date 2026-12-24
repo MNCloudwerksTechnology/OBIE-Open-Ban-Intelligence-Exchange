@@ -51,6 +51,7 @@ func externalPeering(cfg *config.Config) mesh.Peering {
 	}
 	for _, pub := range cfg.Trust.Publishers {
 		if listed[pub.PeerID] {
+			pub.External = false // that bars it from the mesh, not from here
 			p.Trust.Publishers = append(p.Trust.Publishers, pub)
 		}
 	}
@@ -87,6 +88,13 @@ func (g *externalGroup) peerResponses() []admin.PeerResponse {
 		out[i].External = true
 	}
 	return out
+}
+
+func (g *externalGroup) refused() mesh.Refused {
+	if g == nil {
+		return mesh.Refused{}
+	}
+	return g.mesh.Refused()
 }
 
 func (g *externalGroup) knownPeers() []mesh.KnownPeer {

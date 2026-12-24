@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -191,10 +192,21 @@ func (r *run) checkPeers() Check {
 		bootstrap = append(bootstrap, addr)
 	}
 	publishers := make([]config.Publisher, 0, len(r.cfg.Trust.Publishers))
+	delivered := 0 // publishers that may not connect: others deliver their verdicts
+	external := r.cfg.External.PeerIDs()
 	for _, p := range r.cfg.Trust.Publishers {
-		if p.PeerID != selfID {
+		switch {
+		case p.PeerID == selfID:
+		case p.External && !slices.Contains(external, p.PeerID):
+			delivered++
+		default:
 			publishers = append(publishers, p)
 		}
+	}
+	if len(bootstrap) == 0 && len(publishers) == 0 && delivered > 0 {
+		return newCheck(id, name, append([]finding{warn(fmt.Sprintf("%s listed with external: true, and no peer that delivers their verdicts",
+			plural(delivered, "publisher")), "list the hub that exchanges verdicts with them in mesh.bootstrap or a roster file and reload; "+
+			"see documentation/operations/federation.md#exchange-with-other-operators")}, self...)...)
 	}
 	if len(bootstrap) == 0 && len(publishers) == 0 {
 		return newCheck(id, name, append([]finding{warn("stand-alone node: no peers are configured, so the node acts only on what this server detects",
@@ -202,6 +214,7 @@ func (r *run) checkPeers() Check {
 				"or see documentation/operations/federation.md")}, self...)...)
 	}
 	connected := map[string]bool{}
+	var refused *admin.RefusedResponse
 	if r.running() {
 		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
 		peers, err := r.node.Peers(ctx)
@@ -212,6 +225,7 @@ func (r *run) checkPeers() Check {
 		for _, p := range peers.Peers {
 			connected[p.PeerID] = true
 		}
+		refused = peers.Refused
 	}
 	var findings []finding
 	if len(bootstrap) == 0 {
@@ -223,10 +237,41 @@ func (r *run) checkPeers() Check {
 			findings = append(findings, r.peerFinding(p, connected[p.peerID]))
 		}
 	}
+	if f, ok := refusedFinding(refused, publishers, connected); ok {
+		// The first finding is the summary; a peer locked out outranks
+		// that others are connected.
+		findings = append([]finding{f}, findings...)
+	}
 	if r.denied() {
 		findings = append(findings, r.cannotAsk("which peers are connected"))
 	}
 	return newCheck(id, name, append(findings, self...)...)
+}
+
+// maxNamed is how many peers a finding names.
+const maxNamed = 3
+
+// refusedFinding warns if the node refuses connections while trusted peers
+// are not connected. Whose they are shows only after a handshake, which a
+// refused connection never gets.
+func refusedFinding(refused *admin.RefusedResponse, publishers []config.Publisher, connected map[string]bool) (finding, bool) {
+	var missing []string
+	for _, p := range publishers {
+		if !connected[p.PeerID] {
+			missing = append(missing, p.Name)
+		}
+	}
+	if refused == nil || refused.Count == 0 || len(missing) == 0 {
+		return finding{}, false
+	}
+	names := strings.Join(missing[:min(len(missing), maxNamed)], ", ")
+	if more := len(missing) - maxNamed; more > 0 {
+		names += fmt.Sprintf(" and %d more", more)
+	}
+	return warn(fmt.Sprintf("the node refused %s in the last 10 minutes before it knew whose they were (last reason: %s); "+
+		"trusted peers that are not connected may be among them: %s", plural(refused.Count, "connection"), refused.LastReason, names),
+		"add the addresses of these peers to mesh.bootstrap or the roster and reload, so that this node dials them; "+
+			"for the reason see documentation/operations/troubleshooting.md#no-peers"), true
 }
 
 // selfPeerID returns this node's peer ID: as the running node tells it, or

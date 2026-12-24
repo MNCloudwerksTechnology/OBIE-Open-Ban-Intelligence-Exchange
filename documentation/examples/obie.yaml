@@ -108,7 +108,8 @@ mesh:
     # Most connections other nodes may open to this one; further ones are
     # refused. 0 derives it from the server's memory: 64, plus 8 for each GiB
     # (80 at 2 GiB, 128 at 8 GiB), but not below a high raised above 128.
-    # Otherwise at least high.
+    # Otherwise at least high. In an open mesh a quarter of them is kept for
+    # the peers named here and in the roster files, if there are any.
     max_inbound: 0
     # Most connections from one IPv4 address or one IPv6 /56 network; an IPv6
     # /48 may have eight times as many. Raise it only if the node sees many
@@ -193,6 +194,7 @@ roster:
   #       weight: 0.8
   #       group: customer-a                       # optional, see trust below
   #       export: true                            # optional, see external above
+  #       external: false                         # optional, see trust below
   #       addresses: [/ip4/192.0.2.17/tcp/4001]   # optional: dial it here
   #   ...
   # For a peer that trust.publishers lists too, the name, weight and group
@@ -208,6 +210,9 @@ trust:
   #     weight: 0.8
   #     group: partner-a    # optional
   #     export: true        # optional: it agreed to external.export
+  #     external: false     # optional; true: a node of another operator whose
+  #                         # verdicts a hub delivers. They count, but it may
+  #                         # not connect here. Needs mesh.membership: closed
   # Publishers with the same group count once: together they are one of the
   # publishers decision.quorum asks for, and only the strongest of their
   # verdicts adds to the score. Use it for servers that share one

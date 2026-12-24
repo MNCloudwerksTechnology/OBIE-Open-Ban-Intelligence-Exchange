@@ -263,7 +263,10 @@ Only the packages that exist today are listed in detail; the remaining
   and a resource manager (`limits.go`). Their limits are go-libp2p's own with
   water marks 32/128, unless `mesh.connections` sets them for a hub; with
   `mesh.relay_peers` the hub then sends every event to all its peers
-  (ADR 0055). It
+  (ADR 0055). In an open mesh that lists peers, `room.go` keeps a quarter of the
+  inbound connections for these, closes a stranger's when a listed peer needs
+  the place; in every mesh it ends handshakes that hang while others wait
+  (ADR 0058). It
   is ready once it listens; zero connected peers is a valid, degraded state
   shown in the status detail, never "not ready". Every `mesh.bootstrap` peer
   is dialed at start, or once a reload adds it, and redialed whenever it is disconnected, with
@@ -298,7 +301,9 @@ Only the packages that exist today are listed in detail; the remaining
 - **External peers.** With `external.listen` the node has a second `mesh.Mesh`
   (`external`): its own libp2p host and topic, always closed. The two share the
   store and nothing else; a peer in `external.peers` is excluded from the first
-  whatever else lists it. Only `internal/external` moves events between them,
+  whatever else lists it. A publisher with `external: true`, on nodes without such
+  a group, may not connect either, but its events are taken in when a hub
+  delivers them (ADR 0057). Only `internal/external` moves events between them,
   after `gossip` stored them: it asks the policy (`external.export` and the
   publisher's `export`, `external.import`), records the crossing in the store
   *before* it sends, and passes a revocation if and only if its verdict was

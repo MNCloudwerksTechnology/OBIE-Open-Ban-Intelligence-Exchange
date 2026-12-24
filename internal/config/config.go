@@ -234,6 +234,10 @@ type Publisher struct {
 	// Export says that the publisher agreed that its events go to the
 	// external peers (External.Export, ADR 0056).
 	Export bool `yaml:"export,omitempty"`
+	// External says that the publisher is a node of somebody else whose
+	// events arrive over other nodes, such as a hub that imports them: they
+	// count, but it may not connect to the mesh (ADR 0057).
+	External bool `yaml:"external,omitempty"`
 }
 
 // Decision configures the weighted-consensus decision.
@@ -419,7 +423,7 @@ func CheckFile(path string) (*File, error) {
 	if err != nil { // a path that is no absolute one is already among the problems
 		paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !filepath.IsAbs(p) })
 	}
-	rosters, rosterErr := readRosters(paths)
+	rosters, rosterErr := readRosters(f.Config, paths)
 	f.rosters = rosters
 	switch {
 	case err == nil:
@@ -433,7 +437,7 @@ func CheckFile(path string) (*File, error) {
 // NewFile returns cfg, which was not read from a file, with the roster
 // files it names.
 func NewFile(cfg *Config) (*File, error) {
-	rosters, err := readRosters(cfg.Roster.Files)
+	rosters, err := readRosters(cfg, cfg.Roster.Files)
 	if err != nil {
 		return nil, err
 	}

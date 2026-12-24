@@ -3,6 +3,7 @@ package mesh
 import (
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/connmgr"
@@ -112,7 +113,8 @@ func libraryLimits() *rcmgr.ScalingLimitConfig {
 // server with go-libp2p's own limits auto. It counts every connection it
 // refuses at g.
 func newResourceManager(c config.Connections, auto rcmgr.ConcreteLimitConfig, g *gate) (network.ResourceManager, error) {
-	rm, err := rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(resourceLimits(c, auto)), addressLimits(c.PerAddress)...)
+	limits := resourceLimits(c, auto)
+	rm, err := rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(limits), addressLimits(c.PerAddress)...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +123,8 @@ func newResourceManager(c config.Connections, auto rcmgr.ConcreteLimitConfig, g 
 		_ = rm.Close()
 		return nil, errors.New("go-libp2p's resource manager does not tell its connection limit")
 	}
+	set := limits.ToPartialLimitConfig()
+	g.room.inbound, g.room.handshakes = int(set.System.ConnsInbound), int(set.Transient.ConnsInbound)
 	return refusalCounter{limited, g}, nil
 }
 
@@ -177,31 +181,97 @@ type refusalCounter struct {
 
 // OpenConnection reserves the resources of a new connection.
 func (r refusalCounter) OpenConnection(dir network.Direction, usefd bool, endpoint ma.Multiaddr) (network.ConnManagementScope, error) {
+	// go-libp2p asks before the QUIC handshake, and offers no way to end it.
+	quic := dir == network.DirInbound && isQUIC(endpoint) && r.gate.peers.Load().expects
+	if quic && !r.gate.room.mayBeginQUIC() {
+		r.gate.refuse(dir, "", endpoint, connectionLimit)
+		return nil, network.ErrResourceLimitExceeded
+	}
 	scope, err := r.limitedResourceManager.OpenConnection(dir, usefd, endpoint)
 	if err != nil {
+		if quic {
+			r.gate.room.endQUIC()
+		}
 		r.gate.refuse(dir, "", endpoint, limitRefusal(err))
+	}
+	if dir == network.DirInbound {
+		r.gate.room.opened(endpoint, err == nil)
+	}
+	if err != nil {
 		return nil, err
 	}
-	return peerCounter{scope, dir, endpoint, r.gate}, nil
+	return &peerCounter{ConnManagementScope: scope, dir: dir, endpoint: endpoint, gate: r.gate, quic: quic}, nil
 }
 
-// peerCounter is the scope of a connection; it counts the connection as
-// refused if its peer has too many already, which shows after the
-// handshake.
+func isQUIC(addr ma.Multiaddr) bool {
+	_, err := addr.ValueForProtocol(ma.P_QUIC_V1)
+	return err == nil
+}
+
+// peerCounter is the scope of a connection. After the handshake, when its
+// peer is known, it refuses the connection if there is no room for a
+// stranger, and counts it as refused then or if the peer has too many
+// already.
 type peerCounter struct {
 	network.ConnManagementScope
 	dir      network.Direction
 	endpoint ma.Multiaddr
 	gate     *gate
+
+	// mu guards what the room counts of the connection.
+	mu           sync.Mutex
+	proven, done bool
+	// quic is set while the connection counts as a QUIC handshake.
+	quic bool
 }
 
+// errStrangersFull refuses a stranger.
+var errStrangersFull = errors.New("the remaining connections are kept for the peers this node lists")
+
 // SetPeer assigns the connection to the peer id.
-func (p peerCounter) SetPeer(id peer.ID) error {
+func (p *peerCounter) SetPeer(id peer.ID) error {
+	if p.dir == network.DirInbound && !p.prove(id) {
+		p.gate.refuse(p.dir, id, p.endpoint, strangersFull)
+		return errStrangersFull
+	}
 	err := p.ConnManagementScope.SetPeer(id)
 	if err != nil {
 		p.gate.refuse(p.dir, id, p.endpoint, peerLimit)
 	}
 	return err
+}
+
+// prove takes the connection's place in the room.
+func (p *peerCounter) prove(id peer.ID) bool {
+	peers := p.gate.peers.Load()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.done || p.proven {
+		return true
+	}
+	p.endQUIC()
+	p.proven = p.gate.room.prove(p.endpoint, peers.keepsRoom && !peers.lists(id))
+	return p.proven
+}
+
+// Done releases the connection. It may be called more than once.
+func (p *peerCounter) Done() {
+	p.ConnManagementScope.Done()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.endQUIC()
+	if p.dir == network.DirInbound && !p.done {
+		p.gate.room.closed(p.endpoint, p.proven)
+	}
+	p.done = true
+}
+
+// endQUIC ends the QUIC handshake, if there is one. The caller holds p.mu.
+func (p *peerCounter) endQUIC() {
+	if p.quic {
+		p.gate.room.endQUIC()
+		p.quic = false
+	}
 }
 
 // limitRefusal says which limit made OpenConnection fail with err.

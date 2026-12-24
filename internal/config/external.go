@@ -129,6 +129,22 @@ func (v *validator) external(c *Config) {
 	}
 }
 
+// externalPublisher checks the entry at prefix, which has external: true,
+// against the mesh of c.
+func (v *validator) externalPublisher(prefix string, c *Config, id string, export bool) {
+	if c.Mesh.Membership != MembershipClosed {
+		v.addf(prefix+".external", "needs mesh.membership: closed: an open mesh lets anybody in, that peer's operator under another peer ID, too")
+	}
+	if export {
+		v.addf(prefix+".export", "must not be set with external: true: only publishers of the mesh are exported")
+	}
+	for i, addr := range c.Mesh.Bootstrap {
+		if peerOfAddr(addr) == canonicalOr(id) {
+			v.addf(prefix+".external", "contradicts mesh.bootstrap[%d], which names the same peer; a peer is either in the mesh or external", i)
+		}
+	}
+}
+
 // peerOfAddr returns the peer ID addr ends in, or "".
 func peerOfAddr(addr string) string {
 	m, err := ma.NewMultiaddr(addr)

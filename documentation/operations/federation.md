@@ -82,7 +82,8 @@ trust:
 ```
 
 - `mesh.bootstrap` makes your node dial the peer and keep the connection, redialling with a backoff of up to five minutes. It is enough
-  if one side lists the other, but list each other so either can restart.
+  if one side lists the other, but list each other so either can restart, and
+  so that strangers cannot keep a peer out by using up the connections of a node.
   The addresses you name here are never blocked. If the peer also has
   others, such as an IPv6 address, add those to `allowlist.cidrs`.
 - `trust.publishers` is what makes the friend's verdicts count. Its
@@ -222,7 +223,8 @@ labels as neutral as the [names](#choose-names).
 Listed are the peers in `mesh.bootstrap`, in `trust.publishers` and in the
 [roster files](configuration.md#roster). One of them is enough, and the
 weight does not matter: list a peer with `weight: 0` to let it in without
-counting its verdicts.
+counting its verdicts, or with `external: true` to
+[count them without letting it in](#exchange-with-other-operators).
 
 ```yaml
 mesh:
@@ -293,9 +295,23 @@ The hub's own reports follow the same rule: list its own peer ID with
 `export: true` to send them.
 
 **Import** decides whether the partners' verdicts come in. They count on the
-hub with the weight you gave them, and pass on to your fleet. A server of the
-fleet with a closed mesh also has to list those publishers, or it drops their
-verdicts. Import also passes the partners' verdicts to each other.
+hub with the weight you gave them, and pass on to your fleet. Import also passes
+the partners' verdicts to each other.
+
+A server of the fleet with a closed mesh drops the verdicts of publishers it
+does not list. To count the partners' verdicts there, list each of them with
+`external: true`, in the roster or in `trust.publishers`:
+
+```yaml
+peers:
+  - {peer_id: 12D3KooWPartner, name: partner, weight: 0.5, external: true}
+```
+
+**Do not leave `external: true` out.** Whoever a server lists without it may
+also connect to that server, and then gets the verdicts of every server, with or
+without consent. With it, the partner's verdicts count when the hub delivers
+them, and its connections are refused. The hub can read the same roster. Update
+every node before you use the key: an older `obied` rejects the file.
 
 What to know:
 
@@ -310,8 +326,8 @@ What to know:
   here, and withdrawing it does not reach the partners' older one.
 - **A partner that is offline misses what was sent**, as in any mesh.
 - **Close every way out.** The rule holds on this hub. A server that itself
-  connects to a partner, or another hub without these settings, sends
-  everything it relays.
+  connects to a partner or lists one without `external: true`, or another hub
+  without these settings, sends everything it relays.
 - What a partner got, they can [pass on and keep](privacy.md#what-other-nodes-keep).
 
 `sudo obiectl peers` shows external peers with `(external)`. Watch
@@ -422,7 +438,8 @@ Names are never sent to peers, but the file itself is on every server.
 A hub is a node that many servers connect to, such as the few with an address
 in the [roster](#manage-a-fleet-with-a-roster) of a fleet. With the defaults, a
 node serves a few dozen peers: it makes room at 128, refuses connections at 80
-on a server with 2 GiB of memory, and passes an event on to 12 peers at once.
+(in an open mesh those of strangers at 60, if it lists peers) on a server with
+2 GiB of memory, and passes an event on to 12 peers at once.
 Servers that know nobody but their hubs then miss events. On a **hub**, and
 only there, set the numbers for the servers you plan. For 1,000:
 

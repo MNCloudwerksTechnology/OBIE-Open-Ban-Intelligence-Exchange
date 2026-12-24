@@ -26,7 +26,10 @@ type Peer struct {
 	// Bootstrap and Publisher are set for peers listed in mesh.bootstrap
 	// and in trust.publishers.
 	Bootstrap, Publisher bool
-	Connected            bool
+	// External is set for a publisher that may not connect to this node: its
+	// verdicts come over other nodes.
+	External  bool
+	Connected bool
 	// Addrs are the addresses of the open connections or, while the peer
 	// is not connected, its mesh.bootstrap addresses.
 	Addrs []string

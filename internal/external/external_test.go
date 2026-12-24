@@ -404,4 +404,10 @@ func TestPolicyReadsEveryFormOfAPeerID(t *testing.T) {
 	if p := PolicyOf(&cfg); !p.exports(ids[alice]) || p.exports(ids[bob]) {
 		t.Errorf("policy = %+v", p)
 	}
+	// What another hub took in from somebody else does not go out here.
+	cfg.External.Export = config.ExportAll
+	cfg.Trust.Publishers[1].External = true
+	if p := PolicyOf(&cfg); !p.exports(ids[alice]) || p.exports(ids[bob]) {
+		t.Errorf("export all: policy = %+v", p)
+	}
 }

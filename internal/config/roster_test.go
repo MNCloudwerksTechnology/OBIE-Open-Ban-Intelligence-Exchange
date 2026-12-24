@@ -221,11 +221,11 @@ func FuzzRoster(f *testing.F) {
 	f.Add([]byte("peers: []\n..."), 9)
 	f.Add([]byte("..."), 1)
 	f.Fuzz(func(t *testing.T, data []byte, cut int) {
-		peers, ps := parseRoster(data, "/roster.yaml", map[string]string{})
+		peers, ps := parseRoster(new(Config), data, "/roster.yaml", map[string]string{})
 		if len(ps) > 0 || cut < 0 || cut >= len(data) {
 			return
 		}
-		part, ps := parseRoster(data[:cut], "/roster.yaml", map[string]string{})
+		part, ps := parseRoster(new(Config), data[:cut], "/roster.yaml", map[string]string{})
 		if len(ps) == 0 && !reflect.DeepEqual(part, peers) {
 			t.Fatalf("%q was accepted with %+v, the whole file with %+v", data[:cut], part, peers)
 		}

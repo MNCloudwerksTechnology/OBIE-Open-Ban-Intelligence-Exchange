@@ -97,3 +97,54 @@ func TestExportNeedsEveryEntry(t *testing.T) {
 		}
 	}
 }
+
+// TestExternalPublishers: a publisher marked external counts like any other;
+// what would let it in, or send its events out, is a mistake that names the
+// entry. If the file and a roster both list it, one mark is enough.
+func TestExternalPublishers(t *testing.T) {
+	const (
+		closed = "mesh: {membership: closed}\n"
+		own    = "trust: {publishers: [{peer_id: " + peerA + ", name: mine, weight: 0.9"
+		at     = "/ip4/192.0.2.1/tcp/4001"
+	)
+	roster := func(rest string) string { return "peers:\n" + peerEntry(peerA, rest) + "...\n" }
+	for _, tt := range []struct {
+		name, main, roster string
+		// path and msg name the problem; empty for a valid file.
+		path, msg string
+	}{
+		{"in the roster", closed, roster(", external: true"), "", ""},
+		{"in the file", closed + own + ", external: true}]}", "", "", ""},
+		{"in the file with an address in the roster", closed + own + ", external: true}]}", roster(", addresses: [" + at + "]"), "", ""},
+		{"in the roster listed in the file", closed + own + "}]}", roster(", external: true"), "", ""},
+		{"open mesh", own + ", external: true}]}", "", "trust.publishers[0].external", "membership: closed"},
+		{"open mesh roster", "", roster(", external: true"), "peers[0].external", "membership: closed"},
+		{"exported", closed + own + ", external: true, export: true}]}", "", "trust.publishers[0].export", "external: true"},
+		{"exported roster", closed, roster(", external: true, export: true"), "peers[0].export", "external: true"},
+		{"dialed", "mesh: {membership: closed, bootstrap: [" + at + "/p2p/" + peerA + "]}\n" + own + ", external: true}]}", "",
+			"trust.publishers[0].external", "mesh.bootstrap[0]"},
+		{"dialed roster", "mesh: {membership: closed, bootstrap: [" + at + "/p2p/" + peerA + "]}", roster(", external: true"),
+			"peers[0].external", "mesh.bootstrap[0]"},
+		{"with an address", closed, roster(", external: true, addresses: [" + at + "]"), "peers[0].addresses", "must be empty"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var rosters []string
+			if tt.roster != "" {
+				rosters = append(rosters, tt.roster)
+			}
+			path, _ := writeMain(t, tt.main, rosters...)
+			f, err := LoadFile(path)
+			if tt.path != "" {
+				wantProblem(t, err, tt.path, tt.msg)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := f.Effective()
+			if p := cfg.Trust.Publishers; len(p) != 1 || !p[0].External || len(cfg.Mesh.Bootstrap) != 0 {
+				t.Errorf("publishers = %+v, dialed = %v; want it external and never dialed", p, cfg.Mesh.Bootstrap)
+			}
+		})
+	}
+}

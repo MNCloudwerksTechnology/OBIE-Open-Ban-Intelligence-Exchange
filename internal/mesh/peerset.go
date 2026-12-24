@@ -36,6 +36,12 @@ type peerSet struct {
 	defaultWeight float64
 	closed        bool
 	excluded      map[peer.ID]bool
+	// external are the publishers that may not connect: their events come
+	// over other peers (config.Publisher.External).
+	external map[peer.ID]bool
+	// expects is set if a peer is listed that may connect. keepsRoom is set
+	// if connections are kept for it: strangers may connect as well.
+	expects, keepsRoom bool
 	// bootstrap are the peers to dial without this node, in the order of
 	// the configuration; dialed is the same by peer ID.
 	bootstrap []peer.AddrInfo
@@ -47,7 +53,8 @@ type peerSet struct {
 // newPeerSet parses p for the node with the peer ID self.
 func newPeerSet(p Peering, self string) (*peerSet, error) {
 	s := &peerSet{publishers: make(map[peer.ID]config.Publisher, len(p.Trust.Publishers)), defaultWeight: p.Trust.DefaultWeight,
-		dialed: make(map[peer.ID]peer.AddrInfo, len(p.Bootstrap)), excluded: make(map[peer.ID]bool, len(p.Excluded))}
+		dialed: make(map[peer.ID]peer.AddrInfo, len(p.Bootstrap)), excluded: make(map[peer.ID]bool, len(p.Excluded)),
+		external: map[peer.ID]bool{}}
 	switch p.Membership {
 	case config.MembershipOpen, "":
 	case config.MembershipClosed:
@@ -71,6 +78,9 @@ func newPeerSet(p Peering, self string) (*peerSet, error) {
 			continue
 		}
 		s.publishers[id] = pub
+		if pub.External {
+			s.external[id] = true
+		}
 	}
 	bootstrap, err := bootstrapPeers(p.Bootstrap)
 	if err != nil {
@@ -81,12 +91,14 @@ func newPeerSet(p Peering, self string) (*peerSet, error) {
 			s.self = pi.Addrs
 			continue
 		}
-		if s.excluded[pi.ID] {
+		if s.excluded[pi.ID] || s.external[pi.ID] {
 			continue
 		}
 		s.bootstrap = append(s.bootstrap, pi)
 		s.dialed[pi.ID] = pi
 	}
+	s.expects = len(s.dialed) > 0 || s.listsOther(self)
+	s.keepsRoom = s.expects && !s.closed
 	return s, nil
 }
 
@@ -122,10 +134,16 @@ func (s *peerSet) lists(id peer.ID) bool {
 	return dialed || publisher
 }
 
-// admits reports whether peer id may take part in the mesh: everybody in
-// an open mesh, the listed peers in a closed one, whatever their weight;
-// never an excluded one.
-func (s *peerSet) admits(id peer.ID) bool { return !s.excluded[id] && (!s.closed || s.lists(id)) }
+// admits reports whether peer id may connect: everybody in an open mesh, the
+// listed peers in a closed one, whatever their weight; never an excluded or
+// an external one.
+func (s *peerSet) admits(id peer.ID) bool { return s.admitsPublisher(id) && !s.external[id] }
+
+// admitsPublisher reports whether the events peer id signed are taken in,
+// whoever delivers them.
+func (s *peerSet) admitsPublisher(id peer.ID) bool {
+	return !s.excluded[id] && (!s.closed || s.lists(id))
+}
 
 // dialer keeps the node connected to one bootstrap peer.
 type dialer struct {
@@ -172,10 +190,11 @@ func (m *Mesh) SetPeers(p Peering) error {
 	return nil
 }
 
-// listsOther reports whether a publisher other than self is listed.
+// listsOther reports whether a publisher other than self is listed that may
+// connect.
 func (s *peerSet) listsOther(self string) bool {
 	for id := range s.publishers {
-		if id.String() != self {
+		if id.String() != self && !s.external[id] {
 			return true
 		}
 	}
@@ -204,7 +223,7 @@ func (m *Mesh) applyPeers(h host.Host, next *peerSet) {
 			m.startDialer(h, pi)
 		}
 	}
-	if next.closed || len(next.excluded) > 0 {
+	if next.closed || len(next.excluded)+len(next.external) > 0 {
 		for _, id := range h.Network().Peers() {
 			if !next.admits(id) {
 				m.log.Info("disconnecting a peer that is not listed", "peer_id", id.String())
@@ -212,6 +231,7 @@ func (m *Mesh) applyPeers(h host.Host, next *peerSet) {
 			}
 		}
 	}
+	m.wg.Go(func() { m.gate.makeRoom(h.Network()) })
 	m.configuredGauge().Set(float64(len(next.bootstrap)))
 }
 

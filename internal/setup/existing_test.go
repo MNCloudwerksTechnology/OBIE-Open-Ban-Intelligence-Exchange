@@ -29,14 +29,17 @@ func TestLossesOfNetworks(t *testing.T) {
 func TestPublishersSurvive(t *testing.T) {
 	const id = "12D3KooWEyoppNCUx8Yx66oV9fJnriXwCcXwDDUA2kj6vnc6iDEp"
 	cfg := config.Default()
+	cfg.Mesh.Membership = config.MembershipClosed
 	cfg.Mesh.Bootstrap = []string{"/ip4/203.0.113.1/tcp/4001/p2p/" + id}
+	// No entry can be both exported and external.
 	pub := config.Publisher{PeerID: id, Name: "friend: one", Weight: 0.5, Group: "acme #1", Export: true}
+	other := config.Publisher{PeerID: "12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf", Name: "partner", Weight: 0.5, External: true}
 	for i := range reflect.TypeFor[config.Publisher]().NumField() {
-		if reflect.ValueOf(pub).Field(i).IsZero() {
+		if reflect.ValueOf(pub).Field(i).IsZero() && reflect.ValueOf(other).Field(i).IsZero() {
 			t.Fatalf("set %s in this test", reflect.TypeFor[config.Publisher]().Field(i).Name)
 		}
 	}
-	cfg.Trust.Publishers = []config.Publisher{pub}
+	cfg.Trust.Publishers = []config.Publisher{pub, other}
 	data, err := Render(From(&config.File{Config: &cfg}), "/etc/obie/obie.yaml")
 	if err != nil {
 		t.Fatal(err)
