@@ -125,7 +125,10 @@ func WriteManPage(w io.Writer, toolName, version, date string) error {
 			if i > 0 {
 				b.WriteString(".br\n")
 			}
-			fmt.Fprintf(&b, ".B %s\n%s\n", roffText(t.name+" "+c.name), roffText(u))
+			fmt.Fprintf(&b, ".B %s\n", roffText(t.name+" "+c.name))
+			if u != "" {
+				fmt.Fprintf(&b, "%s\n", roffText(u))
+			}
 		}
 		b.WriteString(".PP\n")
 		writeRoffParagraphs(&b, c.description)

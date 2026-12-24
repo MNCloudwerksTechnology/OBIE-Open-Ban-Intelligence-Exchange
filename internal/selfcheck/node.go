@@ -105,6 +105,9 @@ func (r *run) checkNode() Check {
 		}
 		return c
 	case errors.Is(err, admin.ErrDaemonNotRunning):
+		if failures := r.startFailures(); len(failures) > 0 {
+			return newCheck(id, name, failures...)
+		}
 		started, known := r.startedIfConfigured()
 		switch {
 		case known && !started:
@@ -115,14 +118,6 @@ func (r *run) checkNode() Check {
 			return newCheck(id, name, warn(fmt.Sprintf("the node is not running, and whether it has run before cannot be told as user %s", r.me()),
 				r.asRoot()+"; to start the node: sudo systemctl enable --now obied"))
 		}
-		if r.cfg != nil {
-			var space *store.SpaceError
-			if err := store.CheckDir(filepath.Join(r.cfg.Node.StateDir, store.DirName)); errors.As(err, &space) {
-				what, next, _ := strings.Cut(space.Error(), "; ")
-				return newCheck(id, name, problem("the node is not running and cannot start: "+what,
-					next+"; the node then starts by itself, or start it: sudo systemctl start obied"))
-			}
-		}
 		return newCheck(id, name, problem(fmt.Sprintf("the node is not running: nothing answers on %s", r.socket),
 			"start it: sudo systemctl start obied; if it stops again, see why: sudo journalctl -u obied -n 20"))
 	case deniedByNode(err):
@@ -132,6 +127,9 @@ func (r *run) checkNode() Check {
 			"check that it runs: sudo systemctl status obied; sudo journalctl -u obied -n 20"))
 	}
 }
+
+// storeDir is the directory of the node's store.
+func (r *run) storeDir() string { return filepath.Join(r.cfg.Node.StateDir, store.DirName) }
 
 // startedIfConfigured is started; without a configuration file obied
 // never started, and with an unusable one it cannot be told.

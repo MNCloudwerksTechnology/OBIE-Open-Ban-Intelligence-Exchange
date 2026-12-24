@@ -321,6 +321,19 @@ func TestObiectlVerdictsAgainstInProcessDaemon(t *testing.T) {
 		t.Errorf("second page:\n%s", out)
 	}
 
+	// A wrong value is an error that names it, not an empty answer; a valid
+	// peer ID without verdicts is an empty answer.
+	for flag, value := range map[string]string{"--publisher": "nonsense", "--cursor": "zz"} {
+		out, errOut := ctl(ExitFailure, "indicators", flag, value)
+		if out != "" || !strings.Contains(errOut, strings.TrimPrefix(flag, "--")+`: "`+value+`" is not`) {
+			t.Errorf("indicators %s %s: stdout %q, stderr %q", flag, value, out, errOut)
+		}
+	}
+	out, _ = ctl(ExitOK, "indicators", "--publisher", "12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd")
+	if !strings.Contains(out, "No active verdicts") {
+		t.Errorf("indicators of a peer without verdicts = %q", out)
+	}
+
 	out, _ = ctl(ExitOK, "show", "85.10.0.7")
 	if !strings.Contains(out, "Active verdicts:  1\n") || !strings.Contains(out, "(this node)  ban") || strings.Contains(out, "secret-user") {
 		t.Errorf("show output:\n%s", out)

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
 	"github.com/MNCloudwerksTechnology/obie/internal/statedir"
@@ -136,7 +137,13 @@ func (r *run) checkAdmin() Check {
 			fmt.Sprintf("the group %s (admin.socket_group) does not exist, so only root and %s can use obiectl", group, r.env.ServiceUser),
 			fmt.Sprintf("create it: sudo groupadd --system %s (install.sh does), or set admin.socket_group to the group obied runs in", group)))
 	}
-	findings := []finding{r.socketFinding(socket, g.Gid, group), r.operatorFinding(g.Gid, group)}
+	socketFinding := r.socketFinding(socket, g.Gid, group)
+	if errors.Is(r.statusErr, admin.ErrDaemonNotRunning) && socketFinding.status == OK {
+		if f, wrong := r.socketGroupFinding(); wrong {
+			socketFinding = f
+		}
+	}
+	findings := []finding{socketFinding, r.operatorFinding(g.Gid, group)}
 	return newCheck(id, name, findings...)
 }
 

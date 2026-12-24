@@ -173,6 +173,12 @@ func runSetupWith(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 		return ExitFailure
 	}
 	existing := describeExisting(path)
+	// The unchanged example holds no answer of the operator's.
+	var old *config.File
+	var oldErr error
+	if existing != "" && existing != exampleUnchanged {
+		old, oldErr = config.LoadFile(path)
+	}
 
 	var answers setup.Answers
 	replace := *force
@@ -193,11 +199,19 @@ func runSetupWith(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 			usageProblem(program, fmt.Sprintf("--protect-published: %q is not an answer; give yes, no or auto", *protect)).write(stderr, program)
 			return ExitUsage
 		}
+		losses, _ := lossesOf(old, oldErr, answers, path) // answers that make no configuration fail in writeSetup
 		if existing != "" && !replace {
-			problem{id: "setup-file-exists", what: fmt.Sprintf("%s exists already (%s)", path, existing),
+			next := "to replace it, add --force; the old file is kept as a backup"
+			if len(losses) > 0 {
+				next += "; to keep these settings, run obied setup in a terminal, which suggests them, or edit the file"
+			}
+			problem{id: "setup-file-exists", what: fmt.Sprintf("%s exists already (%s)", path, existing), details: losses,
 				why:  "obied setup never replaces a configuration without your consent",
-				next: []string{"to replace it, add --force; the old file is kept as a backup"}}.write(stderr, program)
+				next: []string{next}}.write(stderr, program)
 			return ExitFailure
+		}
+		if len(losses) > 0 {
+			_, _ = fmt.Fprintf(stdout, "Replacing %s:\n  %s\n", path, strings.Join(losses, "\n  "))
 		}
 		if len(ports) > 0 {
 			_, _ = fmt.Fprintf(stdout, "Containers publish %s on this server. Their traffic is forwarded, so blocks reach it only with\n"+
@@ -205,7 +219,7 @@ func runSetupWith(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 				published.List(ports))
 		}
 	} else {
-		a := &assistant{in: bufio.NewReader(stdin), out: stdout, env: env}
+		a := &assistant{in: bufio.NewReader(stdin), out: stdout, env: env, old: old, oldErr: oldErr}
 		var ok bool
 		answers, ok, err = a.run(path, existing)
 		switch {
@@ -380,7 +394,11 @@ type assistant struct {
 	// questions there are.
 	ports     []published.Port
 	questions int
-	err       error // first error writing to out
+	// old is the configuration to be replaced, whose values are the
+	// suggestions; nil without one, or if it is unusable because of oldErr.
+	old    *config.File
+	oldErr error
+	err    error // first error writing to out
 }
 
 // printf writes to the operator, remembering the first error.
@@ -463,6 +481,9 @@ func (a *assistant) question(n int, title, explanation string) {
 // the operator decided not to write the file.
 func (a *assistant) run(path, existing string) (answers setup.Answers, ok bool, err error) {
 	answers = setup.Defaults()
+	if a.old != nil {
+		answers = setup.From(a.old)
+	}
 	a.questions = setupQuestions
 	steps := []func(*setup.Answers) error{a.askStateDir, a.askAuditLog, a.askPeers, a.askMode, a.askAllow}
 	if a.ports = a.env.published(); len(a.ports) > 0 {
@@ -471,21 +492,29 @@ func (a *assistant) run(path, existing string) (answers setup.Answers, ok bool, 
 	}
 	a.printf("OBIE setup\n\n"+
 		"This assistant writes the configuration of this node to %s.\n"+
-		"It asks %d questions. Each suggestion in [brackets] is a safe choice:\n"+
+		"It asks %d questions. Each suggestion in [brackets] is %s:\n"+
 		"press Enter to take it. Nothing is written until you confirm at the end.\n",
-		path, a.questions)
+		path, a.questions, map[bool]string{false: "a safe choice", true: "what the file sets now"}[a.old != nil])
 	if existing != "" {
 		a.printf("\n%s exists already (%s).\nYou will be asked before it is replaced; the old file is kept as a backup.\n", path, existing)
+	}
+	switch {
+	case a.oldErr != nil:
+		a.printf("It cannot be used as it is, so none of its settings are suggested or kept:\n  %s\n",
+			strings.ReplaceAll(a.oldErr.Error(), "\n", "\n  "))
+	case a.old != nil:
+		a.printf("Settings this assistant does not ask about are kept; comments are not.\n")
 	}
 	for _, step := range steps {
 		if err := step(&answers); err != nil {
 			return answers, false, err
 		}
 	}
-	if _, err := setup.Render(answers, path); err != nil {
+	losses, err := lossesOf(a.old, nil, answers, path)
+	if err != nil {
 		return answers, false, err
 	}
-	a.summary(answers)
+	a.summary(answers, losses)
 	if existing == "" {
 		ok, err = a.confirm("Write "+path+"?", true)
 	} else {
@@ -513,7 +542,11 @@ func (a *assistant) askAuditLog(answers *setup.Answers) error {
 The node's own log always goes to the system journal (journalctl -u obied).
 The audit log also records every decision, override and report, one JSON
 line each, for you or your SIEM. Type none to go without it.`)
-	answer, err := a.ask("Audit log", answers.AuditLog, func(s string) error {
+	def := answers.AuditLog
+	if def == "" {
+		def = "none"
+	}
+	answer, err := a.ask("Audit log", def, func(s string) error {
 		_, err := setup.ParseAuditLog(s)
 		return err
 	})
@@ -529,18 +562,43 @@ you its address, which ends in its peer ID, for example
 Without peers the node works on its own and acts only on what this server
 detects; you can add peers later. Enter one address per line and an empty
 line when you are done.`)
+	if len(answers.Peers) > 0 {
+		a.printf("The node has these peers now:\n  %s\n", strings.Join(peerLines(answers.Peers), "\n  "))
+		keep, err := a.confirm("Keep them?", true)
+		if err != nil {
+			return err
+		}
+		if !keep {
+			answers.Peers = nil
+		}
+	}
+	entered := map[string]bool{} // by peer ID
 	for {
 		answer, err := a.line("Peer address (empty: done): ")
 		if err != nil || answer == "" {
 			return err
 		}
 		p, err := setup.ParsePeerAddress(answer)
-		if err == nil && slices.ContainsFunc(answers.Peers, func(q setup.Peer) bool { return q.PeerID == p.PeerID }) {
+		if err == nil && entered[p.PeerID] {
 			err = fmt.Errorf("the peer %s is already listed", p.PeerID)
 		}
 		if err != nil {
 			a.printf("  %v\n", err)
 			continue
+		}
+		entered[p.PeerID] = true
+		known := slices.IndexFunc(answers.Peers, func(q setup.Peer) bool { return q.PeerID == p.PeerID })
+		if known >= 0 {
+			q := answers.Peers[known]
+			if q.Name != "" {
+				p.Name = q.Name
+			}
+			if !q.Untrusted {
+				p.Weight, p.Group = q.Weight, q.Group
+			}
+			if old := q.Addresses(); len(old) > 0 && !slices.Equal(old, []string{p.Address}) {
+				a.printf("  This node knows that peer already; the address replaces %s.\n", strings.Join(old, " "))
+			}
 		}
 		name, err := a.ask("  Name of this peer", p.Name, func(s string) error { _, err := setup.ParseName(s); return err })
 		if err != nil {
@@ -557,6 +615,10 @@ line when you are done.`)
 			return err
 		}
 		p.Weight, _ = setup.ParseWeight(weight)
+		if known >= 0 {
+			answers.Peers[known] = p
+			continue
+		}
 		if err := answers.AddPeer(p); err != nil {
 			return err
 		}
@@ -568,16 +630,21 @@ func (a *assistant) askMode(answers *setup.Answers) error {
 In observe mode the node decides and shows what it would block, but never
 touches the firewall. This is the default, and recommended: watch what it
 would do for a few days before you let it block (enforce mode).`)
-	observe, err := a.confirm("Start in observe mode?", true)
-	if err != nil || observe {
-		return err
+	enforcing := answers.Mode == config.ModeEnforce
+	observe, err := a.confirm("Start in observe mode?", !enforcing)
+	if err != nil || enforcing && !observe {
+		return err // it goes on enforcing, with the backend it has
+	}
+	if observe {
+		answers.Mode = config.ModeObserve
+		return nil
 	}
 	a.printf("  Enforce mode blocks through nftables from the first start. An address you\n" +
 		"  administer this server from that is not protected (next question) can lock\n" +
 		"  you out.\n")
 	enforce, err := a.confirm("  Start in enforce mode anyway?", false)
 	if enforce {
-		answers.Mode = config.ModeEnforce
+		answers.Mode, answers.Backend = config.ModeEnforce, config.BackendNFTables
 	}
 	return err
 }
@@ -587,14 +654,21 @@ func (a *assistant) askAllow(answers *setup.Answers) error {
 Private networks, this server's own addresses and the peer addresses you
 entered are always protected. Add the addresses or networks you administer
 this server from, so that OBIE can never lock you out.`
-	def := "none"
+	var suggested []string
+	for _, p := range answers.Allow {
+		suggested = append(suggested, p.String())
+	}
 	if addr, ok := a.env.session(); ok {
 		if answers.Protects(addr) {
 			explanation += "\nYour SSH session comes from " + addr.String() + ", which is protected already."
 		} else {
 			explanation += "\nYour SSH session comes from " + addr.String() + ", which is not protected yet."
-			def = netip.PrefixFrom(addr, addr.BitLen()).String()
+			suggested = append(suggested, netip.PrefixFrom(addr, addr.BitLen()).String())
 		}
+	}
+	def := "none"
+	if len(suggested) > 0 {
+		def = strings.Join(suggested, " ")
 	}
 	a.question(5, "Which addresses must never be blocked?", explanation)
 	var allow []netip.Prefix
@@ -603,10 +677,34 @@ this server from, so that OBIE can never lock you out.`
 		allow, err = parseAllowList(s)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	had := answers.Allow
+	answers.Allow = nil
 	for _, p := range allow {
 		answers.AddAllow(p)
 	}
-	return err
+	// An answer that only names the new network is easily meant as an
+	// addition.
+	var gone []string
+	for _, p := range had {
+		if !slices.ContainsFunc(allow, func(q netip.Prefix) bool { return q.Bits() <= p.Bits() && q.Contains(p.Addr()) }) {
+			gone = append(gone, p.String())
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	remove, err := a.confirm("  Your answer leaves out "+strings.Join(gone, " ")+", which the file protects now. Remove it?", false)
+	if err != nil || remove {
+		return err
+	}
+	answers.Allow = had
+	for _, p := range allow {
+		answers.AddAllow(p)
+	}
+	return nil
 }
 
 // askPublished proposes enforce.nftables.forward on a server whose
@@ -618,9 +716,52 @@ forwarded to them and passes by the ordinary blocks: an address that OBIE
 blocks would still reach your containers. Recommended: cover it too
 (enforce.nftables.forward). Your containers then get no answer from blocked
 addresses either.`)
+	forwarded := answers.Forward
 	var err error
-	answers.Forward, err = a.confirm("Protect the published ports too?", true)
+	answers.Forward, err = a.confirm("Protect the published ports too?", forwarded || !a.old.Sets("enforce.nftables.forward"))
+	if answers.Forward && !forwarded {
+		answers.Backend = config.BackendNFTables
+	}
 	return err
+}
+
+// lossesOf names what writing answers to path takes away from the
+// configuration old, which may be nil, or unusable because of oldErr.
+func lossesOf(old *config.File, oldErr error, answers setup.Answers, path string) ([]string, error) {
+	data, err := setup.Render(answers, path)
+	switch {
+	case err != nil:
+		return nil, err
+	case oldErr != nil:
+		return []string{"what it sets now cannot be listed, because it cannot be used: " + strings.Join(strings.Fields(oldErr.Error()), " ")}, nil
+	case old == nil:
+		return nil, nil
+	}
+	next, err := config.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	return setup.Losses(old.Config, next), nil
+}
+
+// peerLines describe peers, one line each.
+func peerLines(peers []setup.Peer) []string {
+	lines := make([]string, len(peers))
+	for i, p := range peers {
+		name, trust := p.Name, "trust "+strconv.FormatFloat(p.Weight, 'f', -1, 64)
+		if p.Group != "" {
+			trust += ", group " + p.Group
+		}
+		if p.Untrusted {
+			name, trust = p.PeerID, "not trusted"
+		}
+		addrs := strings.Join(p.Addresses(), " ")
+		if addrs == "" {
+			addrs = p.PeerID + ", without an address: it connects to this node"
+		}
+		lines[i] = fmt.Sprintf("%s (%s) %s", name, trust, addrs)
+	}
+	return lines
 }
 
 // parseAllowList parses addresses and networks separated by spaces or
@@ -640,19 +781,16 @@ func parseAllowList(s string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// summary shows the answers before they are written.
-func (a *assistant) summary(answers setup.Answers) {
+// summary shows the answers before they are written, with what they take away
+// from the configuration they replace.
+func (a *assistant) summary(answers setup.Answers, losses []string) {
 	audit := answers.AuditLog
 	if audit == "" {
 		audit = "none"
 	}
 	peers := "none: the node works on its own"
 	if len(answers.Peers) > 0 {
-		lines := make([]string, len(answers.Peers))
-		for i, p := range answers.Peers {
-			lines[i] = fmt.Sprintf("%s (trust %s) %s", p.Name, strconv.FormatFloat(p.Weight, 'f', -1, 64), p.Address)
-		}
-		peers = strings.Join(lines, "\n                   ")
+		peers = strings.Join(peerLines(answers.Peers), "\n                   ")
 	}
 	allow := "only the always protected addresses"
 	if len(answers.Allow) > 0 {
@@ -669,11 +807,25 @@ func (a *assistant) summary(answers setup.Answers) {
 		}
 		allow += "\n  Published ports: " + covered
 	}
+	mode := string(answers.Mode)
+	if answers.Mode == config.ModeEnforce && answers.Backend == config.BackendDryRun {
+		mode += " with the dryrun backend, which blocks nothing"
+	}
+	if len(answers.Kept) > 0 {
+		keys := make([]string, len(answers.Kept))
+		for i, k := range answers.Kept {
+			keys[i] = k.Key
+		}
+		allow += "\n  Kept as well:    " + strings.Join(keys, " ")
+	}
+	if len(losses) > 0 {
+		allow += "\n  Changes the present file:\n                   " + strings.Join(losses, "\n                   ")
+	}
 	a.printf("\nSummary\n"+
 		"  State directory: %s\n"+
 		"  Audit log:       %s\n"+
 		"  Peers:           %s\n"+
 		"  Mode:            %s\n"+
 		"  Never blocked:   %s\n\n",
-		answers.StateDir, audit, peers, answers.Mode, allow)
+		answers.StateDir, audit, peers, mode, allow)
 }

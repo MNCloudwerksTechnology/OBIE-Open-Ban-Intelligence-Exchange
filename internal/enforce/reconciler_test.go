@@ -590,6 +590,34 @@ func TestWithdraw(t *testing.T) {
 	f.rec.enfMu.Unlock()
 }
 
+// TestSettleReportsTheOutcome: a caller that needs the outcome gets it at once, whatever the
+// loop waits for, and does not wait for a pass that hangs.
+func TestSettleReportsTheOutcome(t *testing.T) {
+	f := newFixture(t, config.ModeEnforce, newFake(), Options{})
+	f.add("198.51.100.1", time.Hour, 1)
+	if err := f.rec.Settle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, f.enf, "198.51.100.1/32@1h0m0s")
+	f.gate.SetMode(config.ModeObserve)
+	f.enf.failTeardown = 1
+	if err := f.rec.Settle(context.Background()); err == nil {
+		t.Error("a failed withdrawal is not reported")
+	}
+	if err := f.rec.Settle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, f.enf, "")
+
+	f.rec.enfMu.Lock() // a pass hangs
+	defer f.rec.enfMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := f.rec.Settle(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("while a pass hangs: %v", err)
+	}
+}
+
 // TestDebounce: changes that arrive together are applied in one pass,
 // without waiting for the reconcile interval.
 func TestDebounce(t *testing.T) {

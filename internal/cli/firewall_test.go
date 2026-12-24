@@ -17,12 +17,12 @@ import (
 )
 
 // fakeTeardown replaces the nftables teardown for the test, counting calls
-// and returning err.
+// and returning err. There is a table to remove on the first call only.
 func fakeTeardown(t *testing.T, err error) *int {
 	t.Helper()
 	calls := 0
 	orig := teardownFirewall
-	teardownFirewall = func(context.Context) error { calls++; return err }
+	teardownFirewall = func(context.Context) (bool, error) { calls++; return err == nil && calls == 1, err }
 	t.Cleanup(func() { teardownFirewall = orig })
 	return &calls
 }
@@ -32,6 +32,12 @@ func TestTeardownFirewall(t *testing.T) {
 	code, stdout, stderr := runObied(t, "teardown-firewall")
 	if code != ExitOK || *calls != 1 || stdout != "" || !strings.Contains(stderr, "table inet obie removed") {
 		t.Errorf("code %d, calls %d, stdout %q, stderr %q", code, *calls, stdout, stderr)
+	}
+	// Nothing is left to remove: the message says so, and it is no failure.
+	code, stdout, stderr = runObied(t, "teardown-firewall")
+	if code != ExitOK || *calls != 2 || stdout != "" || !strings.Contains(stderr, "there is no table inet obie") ||
+		strings.Contains(stderr, "removed") {
+		t.Errorf("without a table: code %d, calls %d, stdout %q, stderr %q", code, *calls, stdout, stderr)
 	}
 }
 

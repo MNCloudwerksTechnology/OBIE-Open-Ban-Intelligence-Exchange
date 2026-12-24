@@ -73,7 +73,7 @@ func writeToolReference(b *strings.Builder, t *tool) {
 	for _, c := range t.commands {
 		fmt.Fprintf(b, "\n### %s %s\n\n%s.\n\n```text\n", t.name, c.name, mdText(upperFirst(c.summary)))
 		for _, u := range c.usage {
-			fmt.Fprintf(b, "%s %s %s\n", t.name, c.name, u)
+			fmt.Fprintf(b, "%s\n", strings.TrimSpace(t.name+" "+c.name+" "+u))
 		}
 		fmt.Fprintf(b, "```\n\n%s\n", mdText(strings.TrimSpace(c.description)))
 		if fs := t.flags(c.name); hasFlags(fs) {

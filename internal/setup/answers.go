@@ -55,6 +55,22 @@ type Answers struct {
 	// server passes on too, such as that to ports published by containers.
 	// It selects the nftables backend in observe mode as well.
 	Forward bool
+	// Backend is enforce.backend of the configuration that is replaced;
+	// empty selects nftables where a backend is written at all.
+	Backend config.Backend
+	// Kept are the settings of the configuration that is replaced which the
+	// assistant does not ask about, in the order of the reference.
+	Kept []Kept
+	// covered are the networks that files named by the replaced configuration
+	// protect: its allow-list files and the peers of its roster files.
+	covered []sovereignty.Entry
+}
+
+// Kept is a setting taken over from the configuration that is replaced.
+type Kept struct {
+	Key string
+	// YAML is its value, on one line.
+	YAML string
 }
 
 // Peer is a node this node connects to and whose verdicts it trusts.
@@ -64,6 +80,23 @@ type Peer struct {
 	PeerID  string
 	Name    string
 	Weight  float64
+	// Group is trust.publishers[].group of a peer of the configuration that
+	// is replaced; the assistant does not ask for one.
+	Group string
+	// More are further addresses of the peer. A peer of a configuration that
+	// is replaced may have several, or none: then Address is empty, and the
+	// node only trusts it.
+	More []string
+	// Untrusted is set for such a peer without an entry in trust.publishers.
+	Untrusted bool
+}
+
+// Addresses are all addresses of the peer.
+func (p Peer) Addresses() []string {
+	if p.Address == "" {
+		return nil
+	}
+	return append([]string{p.Address}, p.More...)
 }
 
 // Defaults returns the answers the assistant suggests: the default state
@@ -203,26 +236,67 @@ func (a *Answers) AddAllow(p netip.Prefix) {
 	}
 }
 
+// serviceDropIn and restoreDropIn are the drop-in files of the shipped units
+// that Notes writes; a name of their own leaves what `systemctl edit obied`
+// wrote alone. The boot step needs the state directory only.
+const (
+	serviceDropIn = "/etc/systemd/system/obied.service.d/obie-directories.conf"
+	restoreDropIn = "/etc/systemd/system/obied-restore.service.d/obie-directories.conf"
+)
+
 // Notes are what the operator must do besides writing the file for the
-// shipped systemd unit to work with these answers: it lets obied write
-// only to ServiceStateDir and ServiceLogsDir.
+// shipped systemd unit to work with these answers: it lets obied write only
+// to ServiceStateDir and ServiceLogsDir. The commands can be copied as they
+// are.
 func (a Answers) Notes() []string {
-	var notes []string
-	if a.StateDir != ServiceStateDir {
-		notes = append(notes, fmt.Sprintf(
-			"The shipped service lets obied write only to %s. For the state directory %s, create it and allow it:\n"+
-				"  sudo install -d -o obie -g obie -m 0700 %s\n"+
-				"  sudo systemctl edit obied    # add: [Service] ReadWritePaths=%s",
-			ServiceStateDir, a.StateDir, a.StateDir, a.StateDir))
+	var dirs, create, allow []string
+	add := func(what, dir, mode string) {
+		if dir == ServiceStateDir || dir == ServiceLogsDir || slices.Contains(dirs, dir) {
+			return
+		}
+		dirs = append(dirs, dir)
+		create = append(create, fmt.Sprintf("  sudo install -d -o obie -g obie -m %s %s    # %s", mode, config.QuotePath(dir), what))
+		if !within(dir, ServiceStateDir) && !within(dir, ServiceLogsDir) {
+			allow = append(allow, config.QuotePath("ReadWritePaths="+systemdQuote(dir)))
+		}
 	}
-	if dir := filepath.Dir(a.AuditLog); a.AuditLog != "" && dir != ServiceLogsDir {
-		notes = append(notes, fmt.Sprintf(
-			"The shipped service lets obied write logs only to %s. For the audit log %s, create its directory and allow it:\n"+
-				"  sudo install -d -o obie -g obie -m 0750 %s\n"+
-				"  sudo systemctl edit obied    # add: [Service] ReadWritePaths=%s",
-			ServiceLogsDir, a.AuditLog, dir, dir))
+	add("the state directory", a.StateDir, "0700")
+	if a.AuditLog != "" {
+		add("for the audit log", filepath.Dir(a.AuditLog), "0750")
 	}
-	return notes
+	if len(dirs) == 0 {
+		return nil
+	}
+	lines := append([]string{fmt.Sprintf("The shipped service runs as the user obie and may write only to %s and %s.\n"+
+		"Before you start the node, give it %s, which must hold nothing else:", ServiceStateDir, ServiceLogsDir, strings.Join(dirs, " and "))}, create...)
+	dropIn := func(file string, allow []string) {
+		lines = append(lines,
+			"  sudo install -d "+filepath.Dir(file),
+			"  printf '%s\\n' '[Service]' "+strings.Join(allow, " ")+" | sudo tee "+file)
+	}
+	if len(allow) > 0 {
+		dropIn(serviceDropIn, allow)
+		if !within(a.StateDir, ServiceStateDir) && !within(a.StateDir, ServiceLogsDir) {
+			dropIn(restoreDropIn, allow[:1]) // the state directory comes first
+		}
+		lines = append(lines, "  sudo systemctl daemon-reload")
+	}
+	return []string{strings.Join(lines, "\n")}
+}
+
+// within reports whether the clean absolute path dir is parent or below it.
+func within(dir, parent string) bool {
+	return dir == parent || strings.HasPrefix(dir, parent+"/")
+}
+
+// systemdQuote writes path as one word of a systemd setting such as
+// ReadWritePaths=, where % starts a specifier and blanks separate words.
+func systemdQuote(path string) string {
+	path = strings.ReplaceAll(path, "%", "%%")
+	if !strings.ContainsFunc(path, func(r rune) bool { return r <= ' ' || r == '"' || r == '\'' || r == '\\' }) {
+		return path
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(path) + `"`
 }
 
 // Protects reports whether a node configured with these answers never
@@ -235,12 +309,22 @@ func (a Answers) Protects(addr netip.Addr) bool {
 		entries = append(entries, sovereignty.Entry{Prefix: p, Source: sovereignty.SourceConfig})
 	}
 	for _, p := range a.Peers {
-		if m, err := ma.NewMultiaddr(p.Address); err == nil {
+		entries = append(entries, peerEntries(p.Addresses())...)
+	}
+	entries = append(entries, a.covered...)
+	_, ok := sovereignty.NewAllowlist(entries...).Match(netip.PrefixFrom(addr, addr.BitLen()))
+	return ok
+}
+
+// peerEntries are the literal IP addresses among the addresses of peers.
+func peerEntries(addrs []string) []sovereignty.Entry {
+	var entries []sovereignty.Entry
+	for _, addr := range addrs {
+		if m, err := ma.NewMultiaddr(addr); err == nil {
 			if ip, err := netip.ParseAddr(hostOf(m)); err == nil {
 				entries = append(entries, sovereignty.Entry{Prefix: netip.PrefixFrom(ip, ip.BitLen()), Source: sovereignty.SourceBootstrap})
 			}
 		}
 	}
-	_, ok := sovereignty.NewAllowlist(entries...).Match(netip.PrefixFrom(addr, addr.BitLen()))
-	return ok
+	return entries
 }

@@ -111,8 +111,10 @@ func TestActionWithRealFail2Ban(t *testing.T) {
 		}
 	})
 
-	if logged := s.env.logged(t); logged != "" {
-		t.Errorf("the action logged failures: %s", logged)
+	for line := range strings.Lines(s.env.logged(t)) {
+		if !strings.HasPrefix(line, "-t obie-fail2ban -p daemon.info -- reported ") {
+			t.Errorf("the action logged a failure: %s", line)
+		}
 	}
 }
 

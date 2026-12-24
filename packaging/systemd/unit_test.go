@@ -63,7 +63,8 @@ func TestUnitSandbox(t *testing.T) {
 		"ProtectKernelLogs":       "yes",
 		"RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6 AF_NETLINK",
 		"Restart":                 "on-failure",
-		"ExecReload":              "/bin/kill -HUP $MAINPID",
+		"ExecReload":              "/usr/local/bin/obiectl --timeout 60s reload",
+		"Type":                    "notify",
 		"ExecStart":               "/usr/local/bin/obied --config /etc/obie/obie.yaml",
 	} {
 		if got := settings[key]; !slices.Equal(got, []string{want}) {

@@ -42,6 +42,8 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Roster files.** `roster.files` lists peers with name, trust weight and
   addresses in files of their own; an incomplete or invalid file rejects the
   reload as a whole.
+- **`obiectl reload`** reloads the configuration and prints which settings
+  changed, which need a restart, or every problem of a rejected file.
 
 - **Groups.** A trust or roster entry takes an optional `group`. However many
   publishers of a group report an address, they count once towards the quorum,
@@ -100,6 +102,41 @@ All notable changes to OBIE are recorded in this file. The format follows
   every record is on a line of its own.
 - **`teardown_on_stop`** follows the setting the node was started with, also
   when the configuration file is invalid by the time it stops.
+- **`obiectl indicators` refuses a wrong publisher or cursor** and names it,
+  instead of answering "No active verdicts" with exit status 0; so does
+  `GET /v1/indicators`.
+- **`obied teardown-firewall` says when there was no table** instead of
+  claiming to have removed one; the exit status is 0 in both cases. The same
+  holds for `obiectl stop-blocking` without a running node.
+- **`sudo obied identity` works on an installed node.** It shows the peer
+  ID whoever owns the key, and still refuses a key others can read. No
+  message suggests giving the key to root any more, which kept the service
+  from starting.
+- **The setup assistant's hint for other directories can be copied.** For
+  a state directory or audit log outside `/var/lib/obie` and `/var/log/obie`
+  it prints commands that create them and write a valid drop-in; before, the
+  printed setting was one that systemd rejects.
+- **The self-check no longer calls a dead Fail2Ban OK.** It reports a
+  Fail2Ban that does not run, an enabled jail it does not run, and a report
+  that failed after the last one that arrived, whatever verdicts the node
+  holds. OBIE's action now logs reports that arrive too (tag
+  `obie-fail2ban`, priority `daemon.info`): install the new action and run
+  `sudo fail2ban-client reload`.
+- **The self-check names why a node does not start**: a port that another
+  process uses, a state directory of a newer version, or an
+  `admin.socket_group` the service may not use, each with the next step. The
+  `obied failed` log line points to the self-check only for causes it can
+  name.
+- **Running `obied setup` again keeps your configuration.** The values of a
+  valid configuration are the suggestions, its peers stay unless you remove
+  them, and settings the assistant does not ask about are kept. The summary
+  names what your answers take away; `--non-interactive` names every setting
+  that `--force` takes away.
+- **`systemctl start`, `restart` and `reload` tell the real result.** Start
+  and restart return when the node is ready and fail if it cannot start. A
+  reload returns when the new configuration applies, also in the firewall,
+  and fails if the node rejects it. After the update, restart the node once:
+  the old program does not know the reload call yet.
 - **Own addresses.** Every address of the server's interfaces is protected,
   also when `mesh.listen` names particular addresses. The documentation now
   says that an address added later is protected after a reload, and that of a
