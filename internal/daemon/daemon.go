@@ -223,7 +223,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		return err
 	}
 	var reconciler *enforce.Reconciler
-	// The blocking switch stands above node.mode (ADR 0038): it decides the
+	// The blocking switch stands above node.mode (ADR 0039): it decides the
 	// mode of the gate, from the start on.
 	control := blocking.New(blocking.Options{
 		Dir:        cfg.Node.StateDir,

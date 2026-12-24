@@ -140,4 +140,4 @@ without this feature ignores both files: after a downgrade, only
 `node.mode` counts.
 
 The reasons behind the design are in
-[ADR 0038](../adr/0038-emergency-stop-and-trial.md).
+[ADR 0039](../adr/0039-emergency-stop-and-trial.md).

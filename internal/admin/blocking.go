@@ -10,7 +10,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 )
 
-// Paths of the blocking switch (ADR 0038): the first reports it, the
+// Paths of the blocking switch (ADR 0039): the first reports it, the
 // others change it with a BlockingRequest and answer with the state after
 // the change.
 const (

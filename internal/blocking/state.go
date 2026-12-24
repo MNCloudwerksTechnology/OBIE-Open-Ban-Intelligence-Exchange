@@ -1,7 +1,7 @@
 // Package blocking is the switch above node.mode: the emergency stop,
 // which keeps every block out of the firewall until it is released, and
 // the trial, which blocks for a limited time unless the operator confirms
-// it (ADR 0038). Both are kept in the state directory, not in the
+// it (ADR 0039). Both are kept in the state directory, not in the
 // configuration, so they work with an invalid configuration and survive a
 // reload; the stop survives a restart too.
 package blocking

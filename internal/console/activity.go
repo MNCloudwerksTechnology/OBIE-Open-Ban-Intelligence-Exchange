@@ -265,7 +265,7 @@ func entryFacts(e *ActivityEntry) []string {
 }
 
 // blockingOrigins say what else than an operator changed the emergency stop
-// or the trial (ADR 0038).
+// or the trial (ADR 0039).
 var blockingOrigins = map[string]string{
 	"stop-file":  "By the stop file",
 	"time-limit": "By the time limit",
