@@ -49,14 +49,20 @@ action   = obie[obiectl=OBIECTL, revoke_on_unban=true, dbfile=DBFILE]
 // a failure (make fail2ban-versions).
 func TestActionWithRealFail2Ban(t *testing.T) {
 	s := startFail2Ban(t)
+	pwned := filepath.Join(s.dir, "pwned")
+	hostile := `"; touch ` + pwned + `; $(touch ` + pwned + ") `touch " + pwned + "` ' <ip> <name> %s \\"
 
 	t.Run("reports a ban", func(t *testing.T) {
-		s.attack(t, "obie-evidence", "203.0.113.7", 2, "")
+		// The attacker chooses parts of the line; the shell must not run them.
+		s.attack(t, "obie-evidence", "203.0.113.7", 2, hostile)
 		s.wantCall(t, "report", "--ip", "203.0.113.7", "--protocol", "obie-evidence", "--reason", "bruteforce",
 			"--events", "2", "--mitre", "T1110", "--ttl", "900s", "--evidence-from-stdin")
 		within(t, "obiectl reads the 2 matched lines", func() bool {
-			return strings.Count(s.env.stdin(t), "failed login from 203.0.113.7") == 2
+			return strings.Count(s.env.stdin(t), "failed login from 203.0.113.7 "+hostile) == 2
 		})
+		if _, err := os.Stat(pwned); err == nil {
+			t.Error("the shell ran a command of a log line")
+		}
 	})
 
 	// 10 lines of 14 kB are more than the 128 KiB Linux allows a single
