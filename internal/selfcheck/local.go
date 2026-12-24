@@ -87,7 +87,7 @@ func (r *run) namedFindings() []finding {
 	for _, h := range allow.Hosts() {
 		if h.Err != nil {
 			out = append(out, warn(fmt.Sprintf("allowlist.hosts: %s (%s) does not resolve: %v", h.Name, h.Host, h.Err),
-				"check the name: getent hosts "+h.Host+"; the node keeps protecting the last known addresses"))
+				"check the name: getent hosts "+h.Host+"; the node keeps protecting the last known addresses, if any"))
 		}
 	}
 	for _, s := range allow.Sets() {
@@ -96,7 +96,7 @@ func (r *run) namedFindings() []finding {
 			out = append(out, warn(fmt.Sprintf("allowlist.sets: cannot read %s as user %s", s.Path, r.me()), r.asRoot()))
 		case s.Err != nil:
 			out = append(out, warn(fmt.Sprintf("allowlist.sets: %s cannot be used: %s", s.Path, strings.Join(strings.Fields(s.Err.Error()), " ")),
-				"put a complete file in its place; the node keeps protecting the networks it last read from it"))
+				"put a complete file in its place; the node keeps protecting the networks it last read from it, if any"))
 		case s.Stale(r.env.Now()):
 			out = append(out, warn(fmt.Sprintf("allowlist.sets: %s (%s) was updated %s, longer ago than its max_age of %s, or its date is wrong",
 				s.Path, s.Name, s.UpdatedAt.Format(time.DateOnly), config.Duration(s.MaxAge)),

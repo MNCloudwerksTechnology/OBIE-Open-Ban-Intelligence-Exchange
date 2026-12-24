@@ -25,8 +25,10 @@ start and on a reload only. Three things a server depends on do not fit:
   reload and every `allowlist.refresh_interval` (default 5 minutes, at least
   30 seconds; every 30 seconds while one fails).
   - An address stays protected for an hour after the name last resolved to
-    it: large services rotate their answers.
-  - If the lookup fails, or answers without an address, the last known
+    it: large services rotate their answers. A restart begins the hour anew,
+    because the state file is not written for every lookup.
+  - If the lookup fails, or answers without an address (an unspecified or
+    loopback address is none), the last known
     addresses stay, for as long as that lasts. At most 256 per name.
 - **`allowlist.sets`** names files, one per provider, in the format below. The
   node reads them as often. A file that cannot be read, is cut off or has any

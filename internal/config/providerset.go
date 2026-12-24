@@ -74,6 +74,9 @@ func ReadProviderSet(path string) (*ProviderSet, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !info.Mode().IsRegular() { // reading a pipe or a device may never end
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
 	if info.Size() > maxSetFile {
 		return nil, fmt.Errorf("%s has %d bytes; a provider set may have %d", path, info.Size(), maxSetFile)
 	}

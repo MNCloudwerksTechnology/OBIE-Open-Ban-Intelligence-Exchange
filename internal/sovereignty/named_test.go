@@ -49,8 +49,7 @@ func newNamedFixture(t *testing.T) *namedFixture {
 
 // restart forgets everything but the state directory.
 func (f *namedFixture) restart() {
-	f.env.Named = NewNamed(f.dir, slog.New(slog.NewTextHandler(&f.logs, nil)))
-	f.env.Named.now = func() time.Time { return f.now }
+	f.env.Named = newNamed(f.dir, func() time.Time { return f.now }, slog.New(slog.NewTextHandler(&f.logs, nil)))
 }
 
 func (f *namedFixture) writeSet(updated string, cidrs ...string) {
@@ -120,8 +119,11 @@ func TestHostFollowsItsAddress(t *testing.T) {
 	}
 
 	// Name resolution fails: with an error, or without an address.
-	for _, err := range []error{errors.New("server misbehaving"), nil} {
-		f.addrs, f.err = nil, err
+	for _, answer := range []struct {
+		addrs []string
+		err   error
+	}{{err: errors.New("server misbehaving")}, {}, {addrs: []string{"0.0.0.0", "::", "127.0.0.1", "::ffff:0.0.0.0"}}} {
+		f.addrs, f.err = answer.addrs, answer.err
 		f.now = f.now.Add(100 * 24 * time.Hour)
 		a, changed = f.refresh(a)
 		f.want("without name resolution", a, "185.0.5.2 185.0.5.3")
@@ -136,12 +138,32 @@ func TestHostFollowsItsAddress(t *testing.T) {
 	a = f.build()
 	f.want("after a restart without name resolution", a, "185.0.5.2 185.0.5.3")
 
-	f.addrs = []string{"185.0.5.4"}
+	f.addrs, f.err = []string{"185.0.5.4"}, nil
 	a, _ = f.refresh(a)
-	f.want("when it resolves again", a, "185.0.5.4", "185.0.5.2")
+	f.want("when it resolves again", a, "185.0.5.4 185.0.5.2")
+	f.now = f.now.Add(HostGrace + time.Second)
+	a, _ = f.refresh(a)
+	f.want("an hour later", a, "185.0.5.4", "185.0.5.2")
 	if !strings.Contains(f.logs.String(), "resolves again") || f.env.Named.Pending(f.cfg.Allowlist) {
 		t.Errorf("recovery is not logged:\n%s", f.logs.String())
 	}
+}
+
+// TestRotatingHostAfterRestart: a name that answers with some of its
+// addresses at a time keeps them all across a restart, although the state
+// file is not written while they stay the same.
+func TestRotatingHostAfterRestart(t *testing.T) {
+	f := newNamedFixture(t)
+	a := f.build()
+	for range 6 { // three hours of alternating answers
+		for _, addr := range []string{"185.0.5.2", "185.0.5.1"} {
+			f.now, f.addrs = f.now.Add(15*time.Minute), []string{addr}
+			a, _ = f.refresh(a)
+		}
+	}
+	f.want("before the restart", a, "185.0.5.1 185.0.5.2")
+	f.restart()
+	f.want("after the restart", f.build(), "185.0.5.1 185.0.5.2")
 }
 
 func TestHostNeverResolved(t *testing.T) {
@@ -189,6 +211,11 @@ func TestSetKeepsItsLastContent(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"a directory": func() {
+			if err := errors.Join(os.Remove(f.set), os.Mkdir(f.set, 0o700)); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"cut off":      func() { f.write("name: Example CDN\nsource: a\nupdated: 2026-12-24\ncidrs:\n  - 185.1.0.0/25\n") },
 		"empty":        func() { f.write("") },
 		"without nets": func() { f.writeSet("2026-12-24") },
@@ -208,6 +235,7 @@ func TestSetKeepsItsLastContent(t *testing.T) {
 			}
 			f.restart()
 			f.want(name+", after a restart", f.build(), "185.1.0.9 185.1.0.200")
+			_ = os.RemoveAll(f.set) // the directory
 			f.writeSet("2026-12-24", "185.1.0.0/24")
 			a, _ = f.refresh(next)
 			if a.Sets()[0].Err != nil || !strings.Contains(f.logs.String(), "is current again") {

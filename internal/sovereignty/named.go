@@ -127,8 +127,10 @@ type namedState struct {
 // NewNamed returns a Named that starts with what an earlier one saved in
 // stateDir; with an empty stateDir it starts empty and saves nothing. A
 // damaged file is logged and ignored.
-func NewNamed(stateDir string, log *slog.Logger) *Named {
-	n := &Named{now: time.Now, log: log, hosts: map[string]*hostState{}, sets: map[string]*setState{}}
+func NewNamed(stateDir string, log *slog.Logger) *Named { return newNamed(stateDir, time.Now, log) }
+
+func newNamed(stateDir string, now func() time.Time, log *slog.Logger) *Named {
+	n := &Named{now: now, log: log, hosts: map[string]*hostState{}, sets: map[string]*setState{}}
 	if stateDir == "" {
 		return n
 	}
@@ -146,8 +148,15 @@ func NewNamed(stateDir string, log *slog.Logger) *Named {
 			"next", "nothing to do if every host name resolves and every provider set can be read; the node writes the file anew")
 		return n
 	}
+	started := n.now().UTC()
 	for host, h := range s.Hosts {
 		if h != nil && len(h.Seen) > 0 {
+			// The file says when an address was found, not when it was last
+			// seen again: its hour starts anew, or the first answer of a
+			// name that rotates its addresses would end all the others.
+			for addr := range h.Seen {
+				h.Seen[addr] = started
+			}
 			n.hosts[host] = h
 		}
 	}
@@ -224,7 +233,13 @@ func (n *Named) resolved(h config.AllowHost, a *lookupAnswer, now time.Time) *ho
 		s = &hostState{Seen: map[netip.Addr]time.Time{}}
 		n.hosts[h.Host] = s
 	}
-	if s.err = a.err; s.err == nil && len(a.addrs) == 0 {
+	// Some resolvers answer 0.0.0.0 or a loopback address for a name they
+	// block or do not know. That is no address of the host.
+	addrs := slices.DeleteFunc(slices.Clone(a.addrs), func(addr netip.Addr) bool {
+		addr = addr.Unmap()
+		return addr.IsUnspecified() || addr.IsLoopback()
+	})
+	if s.err = a.err; s.err == nil && len(addrs) == 0 {
 		s.err = errNoAddress
 	}
 	if s.err != nil {
@@ -247,7 +262,7 @@ func (n *Named) resolved(h config.AllowHost, a *lookupAnswer, now time.Time) *ho
 	}
 	before := s.addrs()
 	s.ResolvedAt = now
-	for _, addr := range a.addrs {
+	for _, addr := range addrs {
 		s.Seen[addr.Unmap().WithZone("")] = now
 	}
 	for addr, seen := range s.Seen {
@@ -256,9 +271,9 @@ func (n *Named) resolved(h config.AllowHost, a *lookupAnswer, now time.Time) *ho
 		}
 	}
 	if len(s.Seen) > maxHostAddrs {
-		addrs := s.addrs()
-		slices.SortStableFunc(addrs, func(a, b netip.Addr) int { return s.Seen[b].Compare(s.Seen[a]) })
-		for _, addr := range addrs[maxHostAddrs:] {
+		latest := s.addrs()
+		slices.SortStableFunc(latest, func(a, b netip.Addr) int { return s.Seen[b].Compare(s.Seen[a]) })
+		for _, addr := range latest[maxHostAddrs:] {
 			delete(s.Seen, addr)
 		}
 	}

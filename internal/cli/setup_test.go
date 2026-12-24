@@ -537,19 +537,24 @@ func TestSetupProposesMemoryLimits(t *testing.T) {
 	}
 }
 
-// TestCheckConfigNamedAllowlist: --check-config names an unusable provider
-// set and still accepts the configuration, so that systemd starts the node.
+// TestCheckConfigNamedAllowlist: --check-config names an unusable and a
+// stale provider set and still accepts the configuration, so that systemd starts the node.
 func TestCheckConfigNamedAllowlist(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "obie.yaml")
-	if err := os.WriteFile(path, []byte("allowlist: {sets: ["+filepath.Join(dir, "cdn.yaml")+"]}\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("allowlist: {sets: ["+filepath.Join(dir, "cdn.yaml")+", "+filepath.Join(dir, "old.yaml")+"]}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := "name: Payments\nsource: https://pay.example/ips\nupdated: 2020-01-01\ncidrs: [192.0.2.0/24]\n...\n"
+	if err := os.WriteFile(filepath.Join(dir, "old.yaml"), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
 	if code := RunDaemon([]string{"--config", path, "--check-config"}, &stdout, &stderr); code != ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "cdn.yaml cannot be used now") || !strings.Contains(stdout.String(), "valid") {
+	if !strings.Contains(stderr.String(), "cdn.yaml cannot be used now") ||
+		!strings.Contains(stderr.String(), "old.yaml (Payments) was updated 2020-01-01") || !strings.Contains(stdout.String(), "valid") {
 		t.Errorf("stdout: %s\nstderr: %s", stdout.String(), stderr.String())
 	}
 }

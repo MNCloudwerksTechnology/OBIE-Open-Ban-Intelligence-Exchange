@@ -176,7 +176,9 @@ but never the built-in, own or bootstrap addresses.
   choose what you never block. Add them to `allowlist.cidrs`.
 
 Whatever source allows an address, it is neither blocked nor reported to
-your peers, and that follows every reload and refresh. Fail2Ban keeps its
+your peers, and that follows every reload and refresh. A report the node
+made before stays with your peers until it expires or you
+[revoke it](../guides/unblock-an-address.md). Fail2Ban keeps its
 own bans, though: an address it must not ban on this host belongs in its
 `ignoreip`, too ([Fail2Ban guide](../guides/fail2ban.md)).
 
@@ -194,8 +196,9 @@ allowlist:
   TTL of the DNS record). Existing blocks of it are removed at the same time.
 - **An address stays protected for an hour** after the name last resolved to
   it, because names of large services answer with different addresses each
-  time.
-- **If the name does not resolve**, the last known addresses stay protected
+  time. A restart begins that hour anew.
+- **If the name does not resolve**, or only to `0.0.0.0` or a loopback
+  address, as some filtering resolvers answer, the last known addresses stay protected
   for as long as that lasts, also across a restart: the node keeps them in
   `allowlist.json` in `node.state_dir`. It warns in the log, in the console
   and in `obied self-check`, and tries again every 30 seconds. A name that
@@ -240,6 +243,7 @@ cidrs:
   [allow-list view](console.md#the-allow-list-view) lists all sets. Warnings are
   in the log, in the console, in `obied self-check` and in the metric
   [`obie_allowlist_sets`](monitoring.md).
+- **Large sets take memory:** about 6 MiB for one of 20,000 networks.
 - **Protect what you need, not more.** An attacker who sends traffic through
   a provider on the list is not blocked either.
 

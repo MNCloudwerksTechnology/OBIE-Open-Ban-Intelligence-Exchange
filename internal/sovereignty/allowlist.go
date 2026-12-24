@@ -174,10 +174,15 @@ func (a *Allowlist) Warnings() []Warning {
 // Overlapping returns every entry that overlaps p, the protected ones
 // first.
 func (a *Allowlist) Overlapping(p netip.Prefix) []Entry {
+	if a == nil {
+		return nil
+	}
 	var out []Entry
-	for _, e := range a.Entries() {
-		if e.Prefix.Overlaps(p) {
-			out = append(out, e)
+	for _, entries := range [][]Entry{a.protected, a.operator} { // not Entries, which copies thousands
+		for i := range entries {
+			if entries[i].Prefix.Overlaps(p) {
+				out = append(out, entries[i])
+			}
 		}
 	}
 	return out
