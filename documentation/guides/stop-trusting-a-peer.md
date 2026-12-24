@@ -38,13 +38,16 @@ sudo sed -i -e 's/^  bootstrap: \[\]$/  bootstrap:/' -e '/^  bootstrap:$/a\    -
 sudo systemctl reload obied
 ```
 
+The node still knows the other addresses of the peer, and may connect over
+QUIC (`udp`) instead of the address you added:
+
 ```sh
 sudo obiectl peers
 ```
 
 ```text
 PEER ID                                               NAME    TRUST  BOOTSTRAP  CONNECTED SINCE       LATENCY  ADDRESSES
-12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf  friend  0.8    yes        2026-10-14T09:14:03Z  1ms      /ip4/198.51.100.20/tcp/4001
+12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf  friend  0.8    yes        2026-10-14T09:14:03Z  1ms      /ip4/198.51.100.20/udp/4001/quic-v1
 ```
 
 ## Steps
