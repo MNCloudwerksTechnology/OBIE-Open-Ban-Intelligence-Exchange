@@ -16,6 +16,7 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
 	"github.com/MNCloudwerksTechnology/obie/internal/lifecycle"
@@ -131,6 +132,19 @@ func TestTeardownProblems(t *testing.T) {
 		"needs root", "sudo obied teardown-firewall")
 	checkProblem(t, teardownProblem(errors.New("netlink: boom")), "teardown-failed", "cannot remove the table inet obie: netlink: boom",
 		"", "sudo nft delete table inet obie")
+}
+
+func TestRestoreProblems(t *testing.T) {
+	checkProblem(t, restoreProblem(fmt.Errorf("store: %w", store.ErrInUse)), "restore-failed",
+		"the stored blocks were not restored: store: it is in use", "a running node", "sudo obiectl enforced")
+	checkProblem(t, restoreProblem(errors.New("store: boom")), "restore-failed", "the stored blocks were not restored: store: boom",
+		"can connect", "sudo systemctl start obied")
+	checkProblem(t, restoreProblem(fmt.Errorf("%w: boom", daemon.ErrUnknownAddresses)), "restore-failed",
+		"the stored blocks were not restored: not every protected address is known yet: boom", "must know them all", "start the node once")
+	checkProblem(t, restoreProblem(nft.ErrPermission), "restore-failed", "the stored blocks were not restored: ",
+		"", "sudo systemctl restart obied-restore")
+	checkProblem(t, restoreProblem(daemon.ErrNotOwner), "restore-failed",
+		"the stored blocks were not restored: the store belongs to another user", "", "sudo systemctl restart obied-restore")
 }
 
 func TestStartNext(t *testing.T) {

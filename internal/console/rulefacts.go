@@ -111,9 +111,9 @@ type RejectedLine struct {
 // AllowWarning is an address the allow-list should hold but could not
 // determine, so it is not protected until the next reload.
 type AllowWarning struct {
-	// Source is self for the interface addresses of an unspecified listen
-	// address, bootstrap for a bootstrap peer's DNS name; Subject is that
-	// listen or bootstrap address and Err what went wrong.
+	// Source is self for the interface addresses, bootstrap for a bootstrap
+	// peer's DNS name; Subject is that bootstrap address and Err what went
+	// wrong.
 	Source, Subject, Err string
 }
 

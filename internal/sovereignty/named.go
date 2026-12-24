@@ -20,7 +20,7 @@ import (
 
 // NamedFile is the file in node.state_dir that keeps the last known
 // addresses of allowlist.hosts and the last good content of allowlist.sets
-// (ADR 0042).
+// (ADR 0043).
 const NamedFile = "allowlist.json"
 
 // HostGrace is how long an address stays protected after its host name last
@@ -391,7 +391,7 @@ func Refresh(ctx context.Context, a *Allowlist, cfg config.Allowlist, env Env) (
 	next := NewAllowlist(append(entries, found.entries...)...)
 	next.files = a.Files()
 	next.warnings = append(slices.DeleteFunc(a.Warnings(), func(w Warning) bool { return isNamed(w.Source) }), found.warnings...)
-	next.hosts, next.sets = found.hosts, found.sets
+	next.hosts, next.sets, next.learned = found.hosts, found.sets, a.learned
 	return next, changedRanges(a, next)
 }
 
@@ -442,30 +442,4 @@ func (a *Allowlist) Sets() []SetStatus {
 // describe says where a set's list comes from and how old it is.
 func (s SetInfo) describe() string {
 	return fmt.Sprintf("source %s, as of %s", strings.TrimSpace(s.Source), s.UpdatedAt.UTC().Format(time.DateOnly))
-}
-
-// replaceFile writes data to path so that a power loss leaves the old or
-// the new content.
-func replaceFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // fails harmlessly after the rename
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if err = errors.Join(err, tmp.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return err
-	}
-	d, err := os.Open(dir) // #nosec G304 -- the state directory.
-	if err != nil {
-		return err
-	}
-	return errors.Join(d.Sync(), d.Close())
 }

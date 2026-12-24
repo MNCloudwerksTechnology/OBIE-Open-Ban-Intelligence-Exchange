@@ -156,7 +156,11 @@ signature check. Token buckets limit the events accepted per publisher
 (10/s, burst 50) and per connected peer (50/s, burst 250); events beyond
 them are dropped and not relayed. libp2p's resource manager bounds
 connections and streams, and the connection manager trims them back when
-there are more than 128. Events expire from the store with their TTL. The firewall holds
+there are more than 128. Events expire from the store with their TTL, and
+what the store keeps for publishers without a trust weight is bounded for
+all of them together, whatever they sign: verdicts, ended verdicts and
+withdrawals of verdicts it has not seen. They cannot take the room of a
+trusted publisher's withdrawals. The firewall holds
 at most `enforce.max_entries` (100,000) blocks, and when full, drops the
 lowest scores first; nftables sets are kernel hash sets with per-element
 timeouts. The admin API is a Unix socket, reachable only locally.
@@ -166,7 +170,9 @@ verdicts; when it is full, the verdict that expires first makes room,
 whoever published it (never this node's own). New keys bypass the
 per-publisher limit, so a patient attacker with many connections can fill
 the store and push out verdicts of trusted publishers that expire sooner,
-lifting the blocks they caused.
+lifting the blocks they caused. A trusted publisher has room of its own for
+its withdrawals, and what it leaves behind when it renews its verdicts is
+bounded only by its rate limit and their TTL.
 Keep the mesh port open only to your peers, or close the mesh, which keeps
 events of unlisted publishers out of the store. A flood of well-formed events
 from a trusted publisher can fill `enforce.max_entries` with its blocks;
@@ -179,8 +185,9 @@ monitoring system, a DNS resolver, the upstream gateway, a CDN or a peer.
 
 **v0.1 mitigation.** Always allowed and beyond even a force-block:
 loopback, private (RFC 1918), CGNAT, link-local, ULA, multicast,
-unspecified and documentation ranges, the node's own listen and interface
-addresses, and the IPs of its bootstrap peers and of roster peers with an address. The operator adds
+unspecified and documentation ranges, every address of the node's network
+interfaces and those it listens on, and the addresses named for its
+bootstrap peers and roster peers. The operator adds
 `allowlist.cidrs`, `allowlist.files`, host names whose addresses change
 (`allowlist.hosts`) and the networks of providers (`allowlist.sets`);
 `obiectl allow` exempts any address at once. A host name that stops resolving
@@ -194,9 +201,11 @@ obie` removes every block, since OBIE only ever touches its own table
 that is not in the built-in ranges or your allow-list can be blocked. A
 public address behind NAT is not detected as the node's own. A bootstrap
 peer given by DNS name is only protected under the addresses it resolved
-to at the last start or reload. Whoever controls the DNS of a name in
-`allowlist.hosts`, or writes a file in `allowlist.sets`, decides which
-addresses the node does not block. Shared addresses (NAT gateways, proxies,
+to at the last start or reload, and any peer only under the addresses you
+named: its others, such as an IPv6 address, belong into the allow-list. An
+address the server gets later is protected after a reload. Whoever controls
+the DNS of a name in `allowlist.hosts`, or writes a file in
+`allowlist.sets`, decides which addresses the node does not block. Shared addresses (NAT gateways, proxies,
 cloud egress) are blocked for everyone behind them. The node refuses to
 report any address on its allow-list, as currently known, but
 an address it does not know to be yours can still be reported to your

@@ -41,9 +41,10 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_admin_requests_total` | counter | `endpoint`, `code` | Admin API requests by endpoint pattern (e.g. `POST /v1/reports`; `unmatched` for none) and HTTP status. |
 | `obie_allowlist_hosts` | gauge | `state` (`ok`, `unresolved`) | Host names in `allowlist.hosts`; the last known addresses of an unresolved one stay protected. |
 | `obie_allowlist_sets` | gauge | `state` (`ok`, `stale`, `unreadable`) | [Provider sets](configuration.md#provider-sets) in `allowlist.sets`; the networks last read stay protected in every state. |
-| `obie_store_events_total` | counter | `result` | Events passed to the store, by outcome; `full` counts verdicts refused because the store was full and they would have expired first, `refused` events refused because the disk was full or read-only. |
-| `obie_store_verdict_records` | gauge | | Verdicts the store holds (active, [revoked](../glossary.md#revocation) or expired but not yet swept), bounded by `store.max_indicators`. |
+| `obie_store_events_total` | counter | `result` | Events passed to the store, by outcome; `full` counts verdicts refused because the store was full and they would have expired first, `refused` events refused because the disk was full or read-only, `revoke_full` [revocations](../glossary.md#revocation) of verdicts the node had not seen, not kept because it holds the most of them (`obie_store_early_revocations`). |
+| `obie_store_verdict_records` | gauge | | Verdicts the store holds (active, revoked or expired but not yet swept), bounded by `store.max_indicators`. |
 | `obie_store_evictions_total` | counter | | Stored verdicts evicted, the one expiring first each, to keep the store within `store.max_indicators`. |
+| `obie_store_early_revocations` | gauge | | Revocations the store keeps of verdicts it had not seen, in case these still arrive: at most a tenth of `store.max_indicators` (at least 1,000) of all untrusted publishers together, and of each trusted one. |
 | `obie_store_writable` | gauge | | 1 while the store takes new events, 0 while its disk is full or read-only. |
 | `obie_store_disk_free_bytes` / `obie_store_disk_reserve_bytes` | gauge | | Free space of the file system the store is on, and how much of it the store leaves free; below that it takes no new events. |
 | `obie_audit_failing` | gauge | | 1 while the last audit record could not be written, else 0. |

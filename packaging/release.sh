@@ -88,6 +88,7 @@ for platform in $platforms; do
 	install -m 0755 "$root/packaging/install.sh" "$stage/install.sh"
 	install -m 0644 "$root/documentation/examples/obie.yaml" "$stage/etc/obie.yaml"
 	install -m 0644 "$root/packaging/systemd/obied.service" "$stage/systemd/obied.service"
+	install -m 0644 "$root/packaging/systemd/obied-restore.service" "$stage/systemd/obied-restore.service"
 	install -m 0644 "$root/contrib/fail2ban/action.d/obie.conf" "$stage/fail2ban/action.d/obie.conf"
 	install -m 0644 "$root/LICENSE.md" "$stage/LICENSE.md"
 	install -m 0644 "$root/README.md" "$stage/README.md"

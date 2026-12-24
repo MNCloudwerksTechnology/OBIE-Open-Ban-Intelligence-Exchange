@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-09-28
 - **Work package:** [#1660](https://openproject.niew.dev/work_packages/1660)
-- **Extended by:** [ADR 0042](0042-hosts-and-provider-sets-in-the-allow-list.md)
+- **Extended by:** [ADR 0043](0043-hosts-and-provider-sets-in-the-allow-list.md)
   (host names and provider sets, refreshed without a reload)
 
 ## Context
@@ -33,10 +33,13 @@ any address — without restarting the node for every change.
     address (`0.0.0.0`, `::`) every interface address of that family. A
     public address that is not on an interface (a node behind NAT) is not
     known to the node: the operator lists it in `allowlist.cidrs`.
+    *Changed by [ADR 0042](0042-protected-addresses-strangers-and-boot.md):
+    every interface address, whatever `mesh.listen` names.*
   - *Bootstrap peers:* the IPs in their multiaddrs; `/dns*` names are
     resolved when the allow-list is built (at start and on every reload,
     5 s timeout). A name that does not resolve is logged and skipped, it
-    does not stop the node.
+    does not stop the node. A peer's other addresses are not protected
+    ([ADR 0042](0042-protected-addresses-strangers-and-boot.md) says why).
   - *Files:* `allowlist.files` (absolute paths), one IP or CIDR per line,
     blank lines and `#` comments allowed. A missing file or an invalid line
     (reported with file and line) makes the allow-list invalid: `obied`

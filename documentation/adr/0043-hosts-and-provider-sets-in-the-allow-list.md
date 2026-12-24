@@ -1,4 +1,4 @@
-# ADR 0042: Host names and provider sets in the allow-list
+# ADR 0043: Host names and provider sets in the allow-list
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
@@ -41,6 +41,9 @@ start and on a reload only. Three things a server depends on do not fit:
   What the configuration no longer names is dropped from it: removing an
   entry and reloading ends its protection. A damaged file is ignored with a
   warning.
+- **At boot** (ADR 0042) no name resolves yet, so `obied restore-firewall`
+  uses the last known state. If nothing is known of a host or a set, it
+  restores no block, as for any other protected address.
 - **Operator level.** Both rank with `allowlist.cidrs` and
   `allowlist.files` (precedence of ADR 0013): a force-block beats them, and
   nothing allow-listed is blocked or reported (ADR 0041).

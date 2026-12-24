@@ -1,7 +1,7 @@
 // Package memory relates the limits of a node to the memory of the server
 // it runs on: what limits keep the node within a share that leaves room for
 // the websites and databases beside it, and whether configured limits fit
-// (ADR 0043). Its figures were measured with a real node; see
+// (ADR 0044). Its figures were measured with a real node; see
 // documentation/operations/performance.md.
 package memory
 

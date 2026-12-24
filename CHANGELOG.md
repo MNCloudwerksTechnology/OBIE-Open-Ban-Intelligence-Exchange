@@ -47,7 +47,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   change within `allowlist.refresh_interval` (5 minutes) without a reload. If
   a name does not resolve, its last known addresses stay protected, also
   across a restart
-  ([ADR 0042](documentation/adr/0042-hosts-and-provider-sets-in-the-allow-list.md)).
+  ([ADR 0043](documentation/adr/0043-hosts-and-provider-sets-in-the-allow-list.md)).
 - **Provider sets.** `allowlist.sets` protects the networks of a CDN, a
   payment service or another provider from a file that names the provider,
   its source and its date. `obiectl explain` and the web console show them. A
@@ -106,6 +106,18 @@ All notable changes to OBIE are recorded in this file. The format follows
   every record is on a line of its own.
 - **`teardown_on_stop`** follows the setting the node was started with, also
   when the configuration file is invalid by the time it stops.
+- **Own addresses.** Every address of the server's interfaces is protected,
+  also when `mesh.listen` names particular addresses. The documentation now
+  says that an address added later is protected after a reload, and that of a
+  peer only the addresses in `mesh.bootstrap` or a roster file are
+  ([ADR 0042](documentation/adr/0042-protected-addresses-strangers-and-boot.md)).
+- **Event store.** What publishers without a trust weight can leave in it is
+  bounded for all of them together, also withdrawals of verdicts the node has
+  not seen (`obie_store_early_revocations`); trusted publishers have room of
+  their own.
+- **Reboot.** Stored blocks are in the firewall before the network starts:
+  the new unit `obied-restore.service` runs `obied restore-firewall`.
+  An upgrade with `install.sh` enables it on nodes where `obied` is enabled.
 
 ## [0.1.0] - 2026-10-01
 

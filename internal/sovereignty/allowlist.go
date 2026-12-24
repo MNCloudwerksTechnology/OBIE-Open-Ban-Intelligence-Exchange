@@ -105,6 +105,7 @@ type Allowlist struct {
 	warnings []Warning
 	hosts    []HostStatus
 	sets     []SetStatus
+	learned  Learned
 }
 
 // FileLoad is what the allow-list loaded from one of the allowlist.files.
@@ -120,10 +121,10 @@ type FileLoad struct {
 // determine, so it is not protected: until the next reload, or for a host
 // or a set until the node resolves or reads it.
 type Warning struct {
-	// Source is SourceSelf for the interface addresses of an unspecified
-	// listen address, SourceBootstrap for a bootstrap peer's DNS name,
-	// SourceHost and SourceSet for a host name or provider set with nothing
-	// known from earlier; Subject is that address, host or file.
+	// Source is SourceSelf for the interface addresses, SourceBootstrap for
+	// a bootstrap peer's DNS name, SourceHost and SourceSet for a host name
+	// or provider set with nothing known from earlier; Subject is that
+	// bootstrap address, host or file.
 	Source  Source
 	Subject string
 	Err     error

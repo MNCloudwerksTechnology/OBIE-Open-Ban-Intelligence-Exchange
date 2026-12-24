@@ -90,7 +90,7 @@ type Node struct {
 	// ShutdownTimeout bounds the graceful shutdown on SIGTERM/SIGINT.
 	ShutdownTimeout Duration `yaml:"shutdown_timeout"`
 	// MemoryLimit is the memory the node should stay within; 0 for no
-	// limit (ADR 0043).
+	// limit (ADR 0044).
 	MemoryLimit Size `yaml:"memory_limit"`
 }
 
@@ -159,6 +159,18 @@ type Trust struct {
 	Publishers    []Publisher `yaml:"publishers"`
 	DefaultWeight float64     `yaml:"default_weight"`
 	LocalWeight   float64     `yaml:"local_weight"`
+}
+
+// Trusted returns the peer IDs of the publishers whose verdicts count
+// because the operator listed them: those with a weight above 0.
+func (t Trust) Trusted() []string {
+	var out []string
+	for _, p := range t.Publishers {
+		if p.Weight > 0 {
+			out = append(out, p.PeerID)
+		}
+	}
+	return out
 }
 
 // Publisher is a remote node whose verdicts are trusted with Weight.

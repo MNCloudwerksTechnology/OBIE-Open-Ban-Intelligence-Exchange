@@ -98,8 +98,9 @@ func Render(a Answers, path string) ([]byte, error) {
 
 	w("\nallowlist:\n")
 	w("  # Networks that are never blocked, besides the private ranges, this server's\n")
-	w("  # own addresses and its peers, which are always protected. Keep the networks\n")
-	w("  # you administer this server from here, so that OBIE cannot lock you out.\n")
+	w("  # own addresses and the peer addresses above, which are always protected.\n")
+	w("  # Keep the networks you administer this server from here, so that OBIE cannot\n")
+	w("  # lock you out.\n")
 	if len(a.Allow) == 0 {
 		w("  cidrs: []\n")
 	} else {
