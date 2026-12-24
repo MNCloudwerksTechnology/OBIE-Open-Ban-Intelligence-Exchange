@@ -64,7 +64,7 @@ const (
 	blockingTrial   = "trial"
 )
 
-// BlockingFacts are the emergency stop and the trial (ADR 0039).
+// BlockingFacts are the emergency stop and the trial (ADR 0040).
 type BlockingFacts struct {
 	// State is blockingStopped, blockingTrial or another word while
 	// node.mode decides; ConfiguredMode is node.mode.

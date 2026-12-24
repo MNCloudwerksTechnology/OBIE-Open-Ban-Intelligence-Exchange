@@ -190,7 +190,7 @@ func ModeChangedWhileStopped(from, to string) Record {
 }
 
 // Blocking returns the record of a change of the blocking switch (ADR
-// 0039). until is when the stop or the trial ends, zero for never; stopped
+// 0040). until is when the stop or the trial ends, zero for never; stopped
 // is set if blocking is stopped after the change.
 func Blocking(action Action, origin Origin, note string, until time.Time, stopped bool) Record {
 	r := Record{Action: action, Origin: origin, Note: note, ExpiresAt: until}

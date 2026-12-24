@@ -2,7 +2,7 @@
 // machine: ports a container runtime such as Docker publishes with a
 // destination NAT rule. Their traffic passes the forward hook and never the
 // input hook, so the nftables backend drops blocked sources there only with
-// enforce.nftables.forward (ADR 0038). It reads the firewall as root and
+// enforce.nftables.forward (ADR 0039). It reads the firewall as root and
 // changes nothing; it never talks to the container runtime.
 package published
 

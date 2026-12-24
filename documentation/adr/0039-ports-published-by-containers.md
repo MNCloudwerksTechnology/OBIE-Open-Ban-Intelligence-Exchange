@@ -1,4 +1,4 @@
-# ADR 0038: Ports published by containers
+# ADR 0039: Ports published by containers
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

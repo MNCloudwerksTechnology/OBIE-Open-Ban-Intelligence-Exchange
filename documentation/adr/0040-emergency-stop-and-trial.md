@@ -1,4 +1,4 @@
-# ADR 0039: Emergency stop and blocking on trial
+# ADR 0040: Emergency stop and blocking on trial
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

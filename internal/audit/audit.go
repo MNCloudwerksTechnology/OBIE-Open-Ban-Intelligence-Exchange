@@ -64,7 +64,7 @@ const (
 	// ActionModeChanged: a reload switched node.mode.
 	ActionModeChanged Action = "mode-changed"
 	// ActionBlockingStopped: an emergency stop removed every block (ADR
-	// 0039).
+	// 0040).
 	ActionBlockingStopped Action = "blocking-stopped"
 	// ActionBlockingReleased: the emergency stop ended.
 	ActionBlockingReleased Action = "blocking-released"
