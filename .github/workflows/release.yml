@@ -71,7 +71,13 @@ jobs:
             echo "tags=$tags"
           } >> "$GITHUB_OUTPUT"
 
+      # As in ci.yml: the full-disk tests run, or fail.
+      - name: make allow-namespaces
+        run: make allow-namespaces
+
       - name: make ci
+        env:
+          OBIE_REQUIRE_TEST_RIGHTS: "1"
         run: make ci
 
       - name: make release

@@ -62,7 +62,9 @@ change the firewall need the way back before the change.
   version that the capability overview does not describe; the check
   names its versions in `UNRELEASED_VERSION`, which lets the script build
   them all the same. Each guide runs on its own server, one
-  after the other. CI runs the check in the packaging job, after the
+  after the other. Every run names its server, images and volume after
+  itself, so that several runs share a machine; a run removes what an
+  interrupted one left. CI runs the check in the packaging job, after the
   tutorial's. The console pages are read on the server with `curl`, as
   root, after signing in with the token of `obiectl console`.
 - **`make ci` checks the form without Docker:** the title, the sections

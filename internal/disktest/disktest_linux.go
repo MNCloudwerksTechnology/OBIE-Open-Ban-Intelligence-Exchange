@@ -10,13 +10,15 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
 )
 
 // OnOwnDisk runs the calling test in a process with a mount namespace of its
 // own and returns the mount point of a file system of size there, or false
 // in the process that only started it. A store that dies with SIGBUS fails
-// the test instead of ending the run. It skips where unprivileged user
-// namespaces are not allowed.
+// the test instead of ending the run. Where unprivileged user namespaces are
+// not allowed, it skips the test, or fails it in CI (testrights.Missing).
 func OnOwnDisk(t *testing.T, size string) (string, bool) {
 	t.Helper()
 	if os.Getenv(Env) == "" {
@@ -31,7 +33,7 @@ func OnOwnDisk(t *testing.T, size string) (string, bool) {
 		var exit *exec.ExitError
 		switch {
 		case err != nil && !errors.As(err, &exit), strings.Contains(string(out), "cannot mount"):
-			t.Skipf("no mount namespace here: %v %s", err, out)
+			testrights.Missing(t, "no mount namespace here: %v %s", err, out)
 		case err != nil:
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -39,7 +41,7 @@ func OnOwnDisk(t *testing.T, size string) (string, bool) {
 	}
 	dir := t.TempDir()
 	if err := unix.Mount("tmpfs", dir, "tmpfs", 0, "size="+size); err != nil {
-		t.Skipf("cannot mount: %v", err)
+		testrights.Missing(t, "cannot mount: %v", err)
 	}
 	t.Cleanup(func() { _ = unix.Unmount(dir, unix.MNT_DETACH) })
 	return dir, true

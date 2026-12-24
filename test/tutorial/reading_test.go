@@ -110,9 +110,19 @@ func TestMatches(t *testing.T) {
 		{"a\n…\nb", "a\nx\ny\nb"},
 		{"systemd 255 (…)", "systemd 255 (255.4-1ubuntu8.11)"},
 		{"x…", "x"},
+		{"Removed \"a\".\nRemoved \"b\".\nend", "Removed \"b\".\nRemoved \"a\".\nend"},
 	} {
 		if !matches(tt.want, tt.got) {
 			t.Errorf("matches(%q, %q) = false", tt.want, tt.got)
+		}
+	}
+	for _, tt := range []struct{ want, got string }{
+		{"a\nb", "b\na"},
+		{"Removed \"a\".\nRemoved \"b\".", "Removed \"b\"."},
+		{"Removed \"a\".\nx\nRemoved \"b\".", "Removed \"b\".\nx\nRemoved \"a\"."},
+	} {
+		if matches(tt.want, tt.got) {
+			t.Errorf("matches(%q, %q) = true", tt.want, tt.got)
 		}
 	}
 }

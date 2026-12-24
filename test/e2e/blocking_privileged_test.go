@@ -12,6 +12,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
+	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
 )
 
 // trialLength is the shortest trial; trialEnd is within which the blocks
@@ -27,7 +28,7 @@ const (
 // during it, since the kernel ends the blocks.
 func TestBlockingSwitchNFTables(t *testing.T) {
 	if !isolated {
-		t.Skip("cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
+		testrights.Missing(t, "cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
 	}
 	ns := newNetNS(t)
 	x := newTarget(t, ns, ipX)
