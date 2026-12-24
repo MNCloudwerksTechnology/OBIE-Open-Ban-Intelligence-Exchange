@@ -1,0 +1,44 @@
+{
+  "name": "06-withdraw",
+  "description": "A withdrawal ends its verdict and does not bring back the one that was replaced. A new verdict counts again.",
+  "level": "must",
+  "requirements": [
+    "SEM-3"
+  ],
+  "steps": [
+    {
+      "note": "a verdict",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:Sw6JybXA5hTAsFVuYqKwcnkEAsyioUbR55LoCE6oRIc3vqexXmm2XnTbEm3Oe0R-M7mUl3NHqy6du9_4XvIMAw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    },
+    {
+      "note": "its replacement",
+      "at": "2126-09-27T12:01:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:01:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:jWrBntifSXf4KnhhBOv_x6SVr9se-mCMVHF1f1cN-ERp9N8kTjXYrtO2on4G0_u8HG8lBQEhFHYjl20_bKr6Dg\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000002"
+      ]
+    },
+    {
+      "note": "the replacement is withdrawn: nothing is in effect",
+      "at": "2126-09-27T12:02:01Z",
+      "message": "{\"id\":\"0199a1b2-c3d4-7000-8000-000000000003\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:02:00Z\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:Qq8BVGTiLBl4Rtos7_ghHQmLXNa3lKMSEadRXsGqSnqzwXZBdDxpt1hE2gihOUA1Ul2w21kDaa7kWGwkU8N-Aw\"},\"reason\":\"false_positive\",\"revokes\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"spec\":\"obie/0.1\",\"type\":\"indicator.revoke\"}",
+      "accept": true,
+      "in_effect": []
+    },
+    {
+      "note": "a new verdict",
+      "at": "2126-09-27T12:03:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000004\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:03:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:jhXNf4KQTlVdiT2Ep4fixhh7-_qZj4zO048X2zj0rVfTuvyD7TlDt1A8d-bht3CPj4J3oz7PIsD4rxc2TT3DDA\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000004"
+      ]
+    }
+  ]
+}

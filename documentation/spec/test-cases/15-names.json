@@ -1,0 +1,38 @@
+{
+  "name": "15-names",
+  "description": "Names of services and reasons that a receiver does not know are accepted, and so is the value for no single service.",
+  "level": "must",
+  "requirements": [
+    "NAM-1"
+  ],
+  "steps": [
+    {
+      "note": "no single service",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"port_scan\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"any\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:GIerXHG-zbjya5_4bCz_q0lnVrbK6rCGx9BDrLt7SXGtcr-E9qsCNbDlRscFQ-bMSuhZ3HoIw26xAEMV4nhNCQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    },
+    {
+      "note": "names that no list has",
+      "at": "2126-09-27T12:00:02Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"made_up_reason\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"made-up_service\",\"publisher\":{\"peer_id\":\"12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91\",\"signature\":\"ed25519:maYcy_n0_o7YEeAK0KTOU1DQwWys7V9jSiwNd984LPuWKUqLAX3yMTaeGtfKhUEuGrVmNBfK7UzctPVNfpFaAQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001",
+        "0199a1b2-c3d4-7000-8000-000000000002"
+      ]
+    },
+    {
+      "note": "a withdrawal with an unknown reason",
+      "at": "2126-09-27T12:01:01Z",
+      "message": "{\"id\":\"0199a1b2-c3d4-7000-8000-000000000003\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:01:00Z\",\"publisher\":{\"peer_id\":\"12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91\",\"signature\":\"ed25519:9sGiHQjPDVl-xRGDzAawLxuqz2Aiajzyt7ryWRUg7vnfQTNLI2ogKL8Ca86qhL4lvalqyt7vk2V4sySEvGRsBA\"},\"reason\":\"made_up_reason\",\"revokes\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"spec\":\"obie/0.1\",\"type\":\"indicator.revoke\"}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    }
+  ]
+}

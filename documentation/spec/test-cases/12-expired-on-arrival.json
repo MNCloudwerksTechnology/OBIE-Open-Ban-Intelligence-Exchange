@@ -1,0 +1,43 @@
+{
+  "name": "12-expired-on-arrival",
+  "description": "An event that has expired when it arrives is dropped. If it expired up to 300 seconds ago, the forwarding peer is not blamed.",
+  "level": "must",
+  "requirements": [
+    "RCV-2",
+    "section 9"
+  ],
+  "steps": [
+    {
+      "note": "in the second it expires",
+      "at": "2126-09-27T12:10:00Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:7CFFnP7za5rgHVoiyc-uB-e_MgNMBSmytdzTMrpFeZKA8X_p-8HAHzj_KHDYHSorrgSQruFDjL8a3GoEu1RmCw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":600}}",
+      "accept": false,
+      "gossipsub": [
+        "ignore"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "expired 301 seconds ago",
+      "at": "2126-09-27T12:15:02Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:01Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:kYF2hG8vnLl87dhrF9PZcCySDjKvELB5Ork_qqLYZyNdqezjl5-M6kSJ8a8fIhWSGyVUpKkU-vZXlE7LnkqAAw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":600}}",
+      "accept": false,
+      "gossipsub": [
+        "ignore",
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a withdrawal lives 30 days",
+      "at": "2126-10-27T12:05:04Z",
+      "message": "{\"id\":\"0199a1b2-c3d4-7000-8000-000000000004\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:03Z\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:QN6teimV7lTs-vGKSYSP498smJq8HL9FiFe8w2qmGTp8v91TpUQhzQD3T_9m9Yc5wSJh61QV1fkZ5GrbDTqaDw\"},\"reason\":\"false_positive\",\"revokes\":\"0199a1b2-c3d4-7000-8000-000000000003\",\"spec\":\"obie/0.1\",\"type\":\"indicator.revoke\"}",
+      "accept": false,
+      "gossipsub": [
+        "ignore",
+        "reject"
+      ],
+      "in_effect": []
+    }
+  ]
+}

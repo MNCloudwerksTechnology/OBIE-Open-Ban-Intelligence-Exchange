@@ -32,8 +32,9 @@
 // documentation/spec/obie-0.1.md is the protocol specification and
 // documentation/spec/obie-0.1.schema.json its JSON Schema.
 //
-// documentation/spec/test-vectors publishes signing test vectors; `go
-// generate` regenerates them from this package's tests.
+// documentation/spec/test-vectors publishes signing test vectors and
+// documentation/spec/test-cases what a receiver does with sequences of
+// messages; `go generate` regenerates both from this package's tests.
 package obieproto
 
-//go:generate go test -run ^TestVectors$ -update
+//go:generate go test -run ^(TestVectors|TestCaseFiles)$ -update

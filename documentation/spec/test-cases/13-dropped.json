@@ -1,0 +1,264 @@
+{
+  "name": "13-dropped",
+  "description": "Events that break a rule are rejected. Each breaks one rule only; the signature is right unless the note says otherwise.",
+  "level": "must",
+  "requirements": [
+    "RCV-1",
+    "RCV-3",
+    "ENC-1",
+    "ENC-2",
+    "ENC-3",
+    "ENV-1",
+    "ENV-2",
+    "ENV-3",
+    "IND-2",
+    "IND-5",
+    "SIG-3",
+    "ID-2",
+    "TRN-2",
+    "VER-1",
+    "VER-2"
+  ],
+  "steps": [
+    {
+      "note": "another protocol version",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:1E5x-h_K9-xd4Z_YFAuCyg6Xh9gOEjrhQBLOWFHqCByEBEfGo6B1jl2VzSZMsZ_M0XLk0n7uybYGxmNQDxwiBw\"},\"spec\":\"obie/0.2\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "an unknown type",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:1qvSDvcClg4RQ1bjM-uvM8pgMB-1ej_tVSGXI2X4TGgSv2gE1hasYKCE0TFTGHChX8C4JeBb2gK-euUvaRQ1CA\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.observed\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "an unknown member",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000003\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"note\":\"x\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:AbFz8OGzbrh-kaovyIiAk1dpkUYxbPS2SiylSaCUgWX1YhyqtZ5Ug8N_DoZkfcoUD2fLkEr_5VUew7BznbIkCw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "an unknown nested member",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\",\"sensor\":\"x\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000004\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:z6VQaqGJmPrGSFr2Om_GyXty2j7iN_BLbDoiRhicTrMKtPwTmDatoMGab5Hmy-XybAbP2_I165-82eydFhexAQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a required member is missing",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000005\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:onxBKB0jHwb4YRqBUadc50HO4tc91LorNWgSmFPH8iqD-0cUGjKLSEqgku46rYp_TbxaN3xqhDsRZhnYCoK3Aw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a member of the other type",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000006\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:EicTSxztYD6ZjQwm4vS3cxOFzgnkxSy_bO28z13l7pFsOmcRtcLy2kf9c9hcvHkD2rqK-IHA9rwjK_fOiQmNDw\"},\"reason\":\"false_positive\",\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a number as a string",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000007\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:nS7zo9RM6ZzKk2DH0pDjSeLXN_wzmzr6KPhkhhOj_ZKrp25cJY1tBs2Vcai4C2EwwYYXgI7Od2sWq9-yWek2Bw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":\"3600\"}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a lifetime below 60 seconds",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000008\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:Md2NaXc9yGWC2l1L-8FRhB0svOjJ6ScyXqD5qG_KD45dz7dW-1vhnQTt-dRR0lAi6T6ja8zs3su_uXpiC6F-Bw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":59}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a lifetime above 30 days",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000009\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:t70J8hWLAb2Zi1fLvxNVYStJaCziJgjH-mkZ9Be_ylVzFvOWgWRvAOH8pFW0FxcoPMhxEADxqBWoQbkSiv3CDA\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":2592001}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a confidence above 1",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-00000000000a\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:C4Xk8TnPm0cPJP8Oh4ej4p_Vqc0c1JvP5C-TH48WF5WDqpRj-uNSdZv8-cPGLxBF2E7bJURjWj3vhe4V3ALMCw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":1.01,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a service name in capitals",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-00000000000b\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"SSH\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:zo38wpK935-8QrJm2T8JtJeQ6ZiaKGdbT2hp6ZX2KiSG0Cd1ZtbCQ_Ht-_Mgr3D0FIS2USgE7qfHIJKWEFyTCw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a reason with a hyphen",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"port-scan\"},\"id\":\"0199a1b2-c3d4-7000-8000-00000000000c\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:TABN6OcAPtLUv6mGcFG2_JqlE4QbtJloqASacGxmGgHRCGzdHlgB0nmEVoWysEtSpUZkDnlNEYvcHNBig_kADg\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "an address that is not canonical",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-00000000000d\",\"indicator\":{\"kind\":\"ipv6\",\"scope\":\"/128\",\"value\":\"2a01:04f8:c17:b8f::2\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:4aeTzrsxCxuuHldfFXf-RmHgnceE5MNmlXK4qNFe9uccqmoAF2qNcSlbU71AUT0oERhLrJ869lsVg6_6eXjCDw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a network with host bits set",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-00000000000e\",\"indicator\":{\"kind\":\"cidr\",\"scope\":\"/24\",\"value\":\"85.10.20.30/24\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:mCCwjdd71kDtl0ve7poU7yKPRs0itHg6LsZXPzwDvAOhJZzWbBUxbjzRCx-3D6ebRvzfw4XVowm9MGhlSATLAQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a private address",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-00000000000f\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"192.168.1.10\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:jedV-k9Ai2K6SmJd_GAAXX8d33oaJyRVMpdM9XB6-Hqe0pKdSa6fz1clOVntV_8FwN4n5PmOL6H2gmWlJ8jgCQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a time zone other than Z",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000010\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T14:00:00+02:00\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:rwJNbnqyqhgy_qvzh8QaXtNzp7o_IZgRdgP1w-yFSxM-6FjFNyHefjM_hgEdJWpvCV5i0pQX4sdla_vmQExlAw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "a withdrawal of itself",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"id\":\"0199a1b2-c3d4-7000-8000-000000000011\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:555JKFUh68QjNf7KSYHRzdjV9JyLO72O3dHZdKfnR0ytfYUBAhvB3PmW-oc8BJE7hs2Y9qWR0IiLwA9YsidqDA\"},\"reason\":\"false_positive\",\"revokes\":\"0199a1b2-c3d4-7000-8000-000000000011\",\"spec\":\"obie/0.1\",\"type\":\"indicator.revoke\"}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "changed after it was signed",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":48,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000012\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:rxFy5c-NYScsoaoDCXdBmW1NWlwjyFsPGJTNGphESKIRdmrtMwhA0KZYc2jvsvlw6UD_DS8jdAzPY60BOjYDAQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "signed by another key than the one it names",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000013\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91\",\"signature\":\"ed25519:Ch8DkCE7lEqLp6SyYO6Uddbv3fYxIEueLigmP4Rf5IjLrZ99SsvpH3D3yTWwRBvm0AMSl8IV0xOiY9uSpBUtBg\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "the same member twice",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000014\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:ar-XknqVR8XdUyqzBU8oCg9V62Fhqsd5bsYIhH2J5XRnnN7D_vyyl1kyP-sXsbtUzRmyQc5xa1TOnbMkH8TTAQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "longer than 4096 bytes, because of blanks",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     \"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000015\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:u_8AxAPZf-eoCfWu0s8PTs0PNe-3gmGfQbFyAfNQq69M6coXDdLFyo1IXIRcR0i11cGcHY-46ARnEG0PooIjDA\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "two events in one message",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000016\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:Ql7yUMp0PKWVQMgl5M9xiI2snFiITSsN4Sp1VxhPekUcam2Y1imHmFnIZApoud4AxLLkfwRFxJxiH5zoQRTEBw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000016\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:Ql7yUMp0PKWVQMgl5M9xiI2snFiITSsN4Sp1VxhPekUcam2Y1imHmFnIZApoud4AxLLkfwRFxJxiH5zoQRTEBw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "an event in a list",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "[{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000017\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:SD1kMg9_B9eEHzREKgFQypurZcDHZqedeN-5vjddIDklK31AdLnYu3HEVaOpf1z-BvT3eVn1HUcu2byS2P3oBQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}]",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "no JSON",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "not an event",
+      "accept": false,
+      "gossipsub": [
+        "reject"
+      ],
+      "in_effect": []
+    }
+  ]
+}

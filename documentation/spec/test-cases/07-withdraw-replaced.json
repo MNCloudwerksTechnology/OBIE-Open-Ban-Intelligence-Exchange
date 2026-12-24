@@ -1,0 +1,37 @@
+{
+  "name": "07-withdraw-replaced",
+  "description": "Withdrawing a verdict that was replaced leaves its replacement in effect.",
+  "level": "must",
+  "requirements": [
+    "SEM-3"
+  ],
+  "steps": [
+    {
+      "note": "a verdict",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:Sw6JybXA5hTAsFVuYqKwcnkEAsyioUbR55LoCE6oRIc3vqexXmm2XnTbEm3Oe0R-M7mUl3NHqy6du9_4XvIMAw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    },
+    {
+      "note": "its replacement",
+      "at": "2126-09-27T12:01:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:01:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:jWrBntifSXf4KnhhBOv_x6SVr9se-mCMVHF1f1cN-ERp9N8kTjXYrtO2on4G0_u8HG8lBQEhFHYjl20_bKr6Dg\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000002"
+      ]
+    },
+    {
+      "note": "the withdrawal of the first",
+      "at": "2126-09-27T12:02:01Z",
+      "message": "{\"id\":\"0199a1b2-c3d4-7000-8000-000000000003\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:02:00Z\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:uAO8DjcbVPnv3wQVWkAmeI9y50DfvRoQYXItfiSEmxqjbbO2AYa0xn4oycxwq8vojMnjkrJJP1M8YAKwhJSoAw\"},\"reason\":\"false_positive\",\"revokes\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"spec\":\"obie/0.1\",\"type\":\"indicator.revoke\"}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000002"
+      ]
+    }
+  ]
+}
