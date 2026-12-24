@@ -47,6 +47,9 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 	v.absPath("node.state_dir", c.Node.StateDir, false)
 	v.oneOf("node.mode", string(c.Node.Mode), string(ModeObserve), string(ModeEnforce))
 	v.positive("node.shutdown_timeout", c.Node.ShutdownTimeout)
+	if l := c.Node.MemoryLimit; l != 0 && l < MinMemoryLimit {
+		v.addf("node.memory_limit", "must be none or at least %s, got %s", MinMemoryLimit, l)
+	}
 
 	v.absPath("admin.socket", c.Admin.Socket, false)
 	v.nonEmpty("admin.socket_group", c.Admin.SocketGroup)
@@ -101,6 +104,21 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 	}
 	for i, file := range c.Allowlist.Files {
 		v.absPath(fmt.Sprintf("allowlist.files[%d]", i), file, false)
+	}
+	for i, h := range c.Allowlist.Hosts {
+		path := fmt.Sprintf("allowlist.hosts[%d]", i)
+		v.label(path+".name", h.Name)
+		v.hostName(path+".host", h.Host)
+	}
+	for i, file := range c.Allowlist.Sets {
+		path := fmt.Sprintf("allowlist.sets[%d]", i)
+		v.absPath(path, file, false)
+		if j := slices.Index(c.Allowlist.Sets, file); j < i {
+			v.addf(path, "duplicate provider set %s (already listed as allowlist.sets[%d])", file, j)
+		}
+	}
+	if r := c.Allowlist.RefreshInterval; r < MinRefreshInterval {
+		v.addf("allowlist.refresh_interval", "must be at least 30s, got %s", r)
 	}
 
 	v.oneOf("enforce.backend", string(c.Enforce.Backend), string(BackendDryRun), string(BackendNFTables))

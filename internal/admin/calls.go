@@ -8,7 +8,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 )
 
-// Access says who may make a call (ADR 0046).
+// Access says who may make a call (ADR 0048).
 type Access string
 
 // The classes of calls. Root, obied's own user and the members of
@@ -37,7 +37,7 @@ type Call struct {
 	Path   string
 	Access Access
 	// Stable calls keep working for other programs than obiectl; the rules
-	// are in ADR 0046. The published description lists only them.
+	// are in ADR 0048. The published description lists only them.
 	Stable bool
 	// Deprecated is the release that announced that the call goes away.
 	Deprecated string

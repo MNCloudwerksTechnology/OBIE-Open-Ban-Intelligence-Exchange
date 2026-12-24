@@ -28,7 +28,7 @@ func read(t *testing.T, path string) []byte {
 func TestDescriptionIsCurrent(t *testing.T) {
 	published, now := read(t, Path), Describe()
 	if err := Compatible(published, now); err != nil {
-		t.Errorf("%v\nPrograms rely on this. ADR 0046 says how a call or field is retired.", err)
+		t.Errorf("%v\nPrograms rely on this. ADR 0048 says how a call or field is retired.", err)
 	}
 	if !bytes.Equal(published, now) {
 		t.Errorf("%s differs from the code; regenerate it: go run ./packaging/gendocs -admin-api %s", Path, Path)

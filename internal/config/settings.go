@@ -47,6 +47,7 @@ var settings = []Setting{
 	{"node.state_dir", "Directory of the node's persistent state: its identity key, the event store and the format marker.", OnRestart, false},
 	{"node.mode", "observe decides and shows blocks without applying them; enforce also applies them to the firewall.", OnReload, false},
 	{"node.shutdown_timeout", "Longest a graceful shutdown may take before obied stops waiting for its parts.", OnRestart, false},
+	{"node.memory_limit", "Memory the node should stay within, such as 290MiB; none is no limit.", OnRestart, false},
 
 	{"admin.socket", "Unix socket of the local admin API that obiectl talks to.", OnRestart, false},
 	{"admin.socket_group", "Group whose members may use obiectl and this console, besides root and obied's own user.", OnRestart, false},
@@ -78,6 +79,9 @@ var settings = []Setting{
 
 	{"allowlist.cidrs", "Networks never blocked, besides the built-in ranges and the node's own and its peers' addresses.", OnReload, false},
 	{"allowlist.files", "Files of addresses and networks never blocked, one per line, read again on every reload.", OnReload, false},
+	{"allowlist.hosts", "Host names, each with a name you give it, whose current addresses are never blocked.", OnReload, false},
+	{"allowlist.sets", "Files with the networks of a provider, such as a CDN or a payment service, that are never blocked.", OnReload, false},
+	{"allowlist.refresh_interval", "How often the host names are resolved and the provider sets read again.", OnReload, false},
 
 	{"enforce.backend", "What applies the blocks in enforce mode: dryrun only logs them, nftables drops the traffic.", OnRestart, false},
 	{"enforce.max_entries", "Most addresses and networks blocked at once; beyond it the lowest scores are left out.", OnRestart, false},

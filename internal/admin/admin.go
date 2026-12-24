@@ -180,7 +180,7 @@ type Info struct {
 // owned by group if that group exists (see ListenUnix). Beyond the socket's
 // file mode, every request is checked against the connecting process's
 // credentials (SO_PEERCRED): only root, the user obied runs as and members
-// of group are served, and members of info.ReadOnlyGroup may read (ADR 0046);
+// of group are served, and members of info.ReadOnlyGroup may read (ADR 0048);
 // others get 403. Every request is counted in
 // obie_admin_requests_total.
 func New(path, group string, info Info, log *slog.Logger) *httpserver.Server {

@@ -5,7 +5,7 @@
 //	go run ./packaging/gendocs -out <dir> -version <version>
 //	go run ./packaging/gendocs -reference documentation/operations/cli.md
 //
-// and the description of the stable calls of the admin API (ADR 0046):
+// and the description of the stable calls of the admin API (ADR 0048):
 //
 //	go run ./packaging/gendocs -admin-api documentation/spec/admin-api-1.openapi.json
 //

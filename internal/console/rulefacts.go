@@ -23,10 +23,45 @@ type Override struct {
 // AllowEntry is an entry of the running allow-list.
 type AllowEntry struct {
 	Range netip.Prefix
-	// Source is builtin, self, bootstrap, config or file; Label describes
-	// the entry: the class of a built-in range, the listen or bootstrap
-	// address it comes from, or the file and line.
+	// Source is builtin, self, bootstrap, config, file, host or set; Label
+	// describes the entry: the class of a built-in range, the listen or
+	// bootstrap address it comes from, the file and line, the name and host
+	// name, or the name of the provider set.
 	Source, Label string
+	// Set and SetSource name the provider set and its source.
+	Set, SetSource string
+}
+
+// AllowHost is an entry of allowlist.hosts.
+type AllowHost struct {
+	Name, Host string
+	// Addrs counts the protected addresses; ResolvedAt is when the name
+	// last resolved, zero for never.
+	Addrs      int
+	ResolvedAt time.Time
+	// Err says why it does not resolve now; empty if it does.
+	Err string
+}
+
+// ProviderSet describes a provider set; the zero value is none.
+type ProviderSet struct {
+	Name, Source string
+	// UpdatedAt is when its list was current, Age ago; Stale is set if that
+	// is longer than MaxAge, or in the future.
+	UpdatedAt   time.Time
+	Age, MaxAge time.Duration
+	Stale       bool
+}
+
+// AllowSet is a file of allowlist.sets.
+type AllowSet struct {
+	Path string
+	// ProviderSet and Entries, the number of its networks, are what was
+	// last read from it; zero if it never could be.
+	ProviderSet
+	Entries int
+	// Err says why it cannot be used now; empty if it can.
+	Err string
 }
 
 // Allowlist is the running allow-list, and what its files hold now.
@@ -39,6 +74,9 @@ type Allowlist struct {
 	LoadedAt time.Time
 	// Files are the allowlist.files it loaded, in their order.
 	Files []AllowFile
+	// Hosts and Sets are the allowlist.hosts and allowlist.sets.
+	Hosts []AllowHost
+	Sets  []AllowSet
 	// Warnings are the addresses it should hold but could not determine.
 	Warnings []AllowWarning
 }

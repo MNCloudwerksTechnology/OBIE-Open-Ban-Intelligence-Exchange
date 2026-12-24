@@ -88,7 +88,10 @@ reloads as well and tells only the log and the status.
 
 Compare digests only between answers of the same version of OBIE; another
 version knows other settings. The digest does not see a file that changed but
-was not reloaded.
+was not reloaded. Nor does it see what the names in `allowlist.hosts` resolve
+to or what the files in `allowlist.sets` hold: the node looks at them again by
+itself, and never rejects a reload because of them. Their state is in the
+metrics `obie_allowlist_hosts` and `obie_allowlist_sets`.
 
 For an alert, use the [metrics](monitoring.md#metrics)
 `obie_config_last_reload_success` and
@@ -173,4 +176,4 @@ The signed events inside an answer follow the
   works for at least two more minor releases and at least six months.
 
 The rules in full are in
-[ADR 0046](../adr/0046-stable-admin-api-and-read-only-access.md).
+[ADR 0048](../adr/0048-stable-admin-api-and-read-only-access.md).

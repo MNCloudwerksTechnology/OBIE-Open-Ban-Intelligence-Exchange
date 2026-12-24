@@ -1,6 +1,6 @@
 // Package apidoc describes the stable calls of the admin API for machines,
 // as an OpenAPI document made from the types the API uses, and tells whether
-// a new description would break the users of an older one (ADR 0046).
+// a new description would break the users of an older one (ADR 0048).
 package apidoc
 
 import (

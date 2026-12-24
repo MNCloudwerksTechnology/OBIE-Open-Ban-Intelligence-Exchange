@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 )
 
 // ReferenceURL is the configuration reference, which describes every key.
@@ -61,6 +62,13 @@ func Render(a Answers, path string) ([]byte, error) {
 		w("  # To block, set enforce here and enforce.backend: nftables, then restart.\n")
 	}
 	w("  mode: %s\n", a.Mode)
+	limited := a.Limits != memory.Limits{}
+	if limited {
+		w("  # The memory the node stays within, so that the other programs of this\n")
+		w("  # server keep enough. store.max_indicators and enforce.max_entries below\n")
+		w("  # are chosen to match: change them together.\n")
+		w("  memory_limit: %s\n", a.Limits.MemoryLimit)
+	}
 	w("%s", a.keptLines("node.", "  "))
 
 	w("\nmesh:\n")
@@ -128,7 +136,7 @@ func Render(a Answers, path string) ([]byte, error) {
 	}
 	writeBackend := a.Mode == config.ModeEnforce || a.Forward || a.Backend == config.BackendNFTables
 	keptEnforce, keptNFTables := a.keptLines("enforce.", "  "), a.keptLines("enforce.nftables.", "    ")
-	if writeBackend || keptEnforce+keptNFTables != "" {
+	if writeBackend || limited || keptEnforce+keptNFTables != "" {
 		w("\nenforce:\n")
 	}
 	if writeBackend {
@@ -142,6 +150,10 @@ func Render(a Answers, path string) ([]byte, error) {
 			w("  # dryrun only logs what it would block; nftables blocks it.\n")
 		}
 		w("  backend: %s\n", backend)
+	}
+	if limited {
+		w("  # Most addresses and networks blocked at once; the lowest scores are left out.\n")
+		w("  max_entries: %d\n", a.Limits.MaxEntries)
 	}
 	w("%s", keptEnforce)
 	if a.Forward || keptNFTables != "" {
@@ -160,7 +172,17 @@ func Render(a Answers, path string) ([]byte, error) {
 	w("  # SIEM; empty: no audit log. The node's own log goes to the journal:\n")
 	w("  # journalctl -u obied\n")
 	w("  path: %s\n", quote(a.AuditLog))
-	for _, section := range []string{"admin", "store", "metrics", "console", "log"} {
+	w("%s", a.keptSection("admin"))
+	if limited {
+		w("\nstore:\n")
+		w("  # Most verdicts the node holds, about 3 KiB of memory each. When it is full,\n")
+		w("  # the verdict that expires first makes room.\n")
+		w("  max_indicators: %d\n", a.Limits.MaxIndicators)
+		w("%s", a.keptLines("store.", "  "))
+	} else {
+		w("%s", a.keptSection("store"))
+	}
+	for _, section := range []string{"metrics", "console", "log"} {
 		w("%s", a.keptSection(section))
 	}
 

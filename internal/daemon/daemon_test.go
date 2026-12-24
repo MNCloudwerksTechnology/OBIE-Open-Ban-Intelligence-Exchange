@@ -123,8 +123,14 @@ func newReloadFixture(t *testing.T) *reloadFixture {
 
 func (f *reloadFixture) put(t *testing.T, value, publisher string) {
 	t.Helper()
+	f.putAs(t, "01900000-0000-7000-8000-0000000000"+value[len(value)-2:], value, publisher)
+}
+
+// putAs stores a verdict with the given ID.
+func (f *reloadFixture) putAs(t *testing.T, id, value, publisher string) {
+	t.Helper()
 	ev := &obieproto.Event{
-		ID: "01900000-0000-7000-8000-0000000000" + value[len(value)-2:], Spec: obieproto.Spec, Type: obieproto.TypeVerdict,
+		ID: id, Spec: obieproto.Spec, Type: obieproto.TypeVerdict,
 		IssuedAt:  obieproto.NewTimestamp(time.Now().Add(-time.Minute)),
 		Indicator: obieproto.Indicator{Kind: obieproto.KindIPv4, Value: value, Scope: "/32"},
 		Protocol:  "ssh", Evidence: &obieproto.Evidence{Events: 5, Reason: "password_bruteforce"},

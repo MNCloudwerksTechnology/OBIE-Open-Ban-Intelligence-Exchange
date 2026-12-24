@@ -46,7 +46,7 @@ func saveLearned(stateDir string, allow *sovereignty.Allowlist, log *slog.Logger
 // RestoreFirewall applies the blocks the stopped node has stored, once,
 // and returns how many entries the firewall then holds. It decides like the
 // node does, with the operator's overrides and allow-list, but asks no
-// network: for the addresses of this host and of peers given by name it
+// network: for the addresses of this host and of peers and hosts given by name it
 // uses what the node recorded, and restores nothing if one is missing
 // (ADR 0042). It is meant to run before the network starts. Without a
 // stored block to restore, in observe mode and with a backend that does
@@ -157,6 +157,7 @@ func knownAllowlist(ctx context.Context, cfg *config.Config, testing Testing) (*
 		return nil, fmt.Errorf("%w: %w", ErrUnknownAddresses, err)
 	}
 	env := learned.Env()
+	env.Named = sovereignty.NewNamed(cfg.Node.StateDir, slog.New(slog.DiscardHandler))
 	env.OmitDocumentationRanges = testing.AllowDocumentationRanges
 	allow, err := sovereignty.Build(ctx, cfg, env, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -165,8 +166,13 @@ func knownAllowlist(ctx context.Context, cfg *config.Config, testing Testing) (*
 	var unknown []error
 	for _, w := range allow.Warnings() {
 		what := "the bootstrap peer " + w.Subject
-		if w.Source == sovereignty.SourceSelf {
+		switch w.Source {
+		case sovereignty.SourceSelf:
 			what = "this server's interface addresses"
+		case sovereignty.SourceHost:
+			what = "the allow-listed host " + w.Subject
+		case sovereignty.SourceSet:
+			what = "the provider set " + w.Subject
 		}
 		unknown = append(unknown, fmt.Errorf("%w: %s: %w", ErrUnknownAddresses, what, w.Err))
 	}

@@ -16,7 +16,7 @@ import (
 // next breaks programs written for the description published: a call, a
 // parameter, a field or an answer that is gone or has another type, or
 // something new that a request must have. Calls that published marks as
-// deprecated may go; new calls and new optional parts may come (ADR 0046).
+// deprecated may go; new calls and new optional parts may come (ADR 0048).
 func Compatible(published, next []byte) error {
 	var o, n object
 	if err := json.Unmarshal(published, &o); err != nil {

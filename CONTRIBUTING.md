@@ -142,7 +142,7 @@ source of truth.
   description is regenerated with
   `go run ./packaging/gendocs -admin-api documentation/spec/admin-api-1.openapi.json`.
   A stable call or field is only removed as
-  [ADR 0046](documentation/adr/0046-stable-admin-api-and-read-only-access.md)
+  [ADR 0048](documentation/adr/0048-stable-admin-api-and-read-only-access.md)
   says.
 - A message for people follows the rules in
   [Messages of obied and obiectl](documentation/operations/messages.md):

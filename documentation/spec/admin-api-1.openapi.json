@@ -754,6 +754,30 @@
         ],
         "type": "object"
       },
+      "ProviderSetResponse": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "updated_at",
+          "stale"
+        ],
+        "type": "object"
+      },
       "RejectedReload": {
         "properties": {
           "error": {
@@ -966,6 +990,9 @@
           },
           "override_note": {
             "type": "string"
+          },
+          "provider_set": {
+            "$ref": "#/components/schemas/ProviderSetResponse"
           },
           "rule": {
             "type": "string"

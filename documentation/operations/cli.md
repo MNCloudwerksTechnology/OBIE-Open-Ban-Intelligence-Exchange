@@ -144,6 +144,7 @@ assistant names the settings that --force takes away.
 | `--audit-log file` | audit log file (audit.path), or none (default: /var/log/obie/audit.jsonl) |
 | `--config file` | configuration file to write (default: /etc/obie/obie.yaml) |
 | `--force` | replace an existing configuration file; the old one is kept as a backup (default: off) |
+| `--memory-limit size` | the memory the node stays within: a size such as 290MiB, none, or auto, which sets a limit if the default ones do not fit this server (node.memory_limit, store.max_indicators, enforce.max_entries) |
 | `--mode string` | observe or enforce; observe, which blocks nothing, is recommended at first (default: observe) |
 | `--non-interactive` | ask nothing: take the answers from the flags below (default: off) |
 | `--peer address[,name=NAME][,weight=0..1]` | a peer to connect to and trust: address\[,name=NAME\]\[,weight=0..1\] (weight 0.8 unless given); repeat for more peers (default: no peers) |

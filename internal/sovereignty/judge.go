@@ -43,6 +43,8 @@ type Ruling struct {
 	Match string
 	// Label describes an allow-list entry.
 	Label string
+	// Set is the provider set of an allow-list entry that comes from one.
+	Set SetInfo
 	// Note is the override's note.
 	Note string
 	// ExpiresAt is when the override ends; zero for allow-list entries and
@@ -157,7 +159,8 @@ func (ov *Overrides) matchAllow(p netip.Prefix, now time.Time) (store.Override, 
 //  1. a force-allow override overlapping ind allows it;
 //  2. a built-in, own or bootstrap allow-list entry overlapping ind allows it;
 //  3. a force-block override on ind itself blocks it;
-//  4. an allowlist.cidrs or allowlist.files entry overlapping ind allows it.
+//  4. an entry of allowlist.cidrs, files, hosts or sets overlapping ind
+//     allows it.
 //
 // Otherwise the Ruling's Effect is EffectNone. Overrides that expired at now
 // are ignored. An indicator that is not an address or CIDR range is judged
@@ -191,6 +194,7 @@ func entryRuling(e Entry) Ruling {
 		Source: e.Source,
 		Match:  e.Prefix.String(),
 		Label:  e.Label,
+		Set:    e.Set,
 		Reason: "allow-listed: " + e.describe(),
 	}
 }

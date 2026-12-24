@@ -59,7 +59,9 @@ type reloader struct {
 	learned func(*sovereignty.Allowlist)
 	// loads records the outcome of every reload; nil records nothing.
 	loads *configLoads
-	log   *slog.Logger
+	// refreshEvery replaces allowlist.refresh_interval in tests.
+	refreshEvery time.Duration
+	log          *slog.Logger
 }
 
 // reload reopens the audit log, then reads the configuration with
@@ -110,6 +112,7 @@ func (r *reloader) apply(ctx context.Context) (admin.ReloadResponse, error) {
 		}
 		r.audit.Write(record(string(mode), string(next.Node.Mode)))
 	}
+	r.keepAllowlist(allow, next.Allowlist)
 	// The console never fails a reload: it logs why it cannot serve.
 	if r.console != nil {
 		r.console(next.Console)
@@ -132,7 +135,9 @@ func (r *reloader) apply(ctx context.Context) (admin.ReloadResponse, error) {
 }
 
 // configDigest identifies the running configuration: file with its roster
-// files, and the content of the allow-list files allow was built from.
+// files, and the content of the allow-list files allow was built from. What
+// allowlist.hosts and allowlist.sets hold is left out: it changes without a
+// reload.
 func configDigest(file *config.File, allow *sovereignty.Allowlist) string {
 	var lists []string
 	for _, f := range allow.Files() {

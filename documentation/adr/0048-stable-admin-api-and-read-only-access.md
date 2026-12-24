@@ -1,4 +1,4 @@
-# ADR 0046: The admin API is a stable interface with read-only access
+# ADR 0048: The admin API is a stable interface with read-only access
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
@@ -70,7 +70,11 @@ be trusted with everything.
   `obie_config_last_reload_timestamp_seconds` show the last reload.
 - **The digest** is a SHA-256 of the values of all settings that are in
   effect, the roster entries and the content of the allow-list files. How the
-  YAML is written does not count. It is for comparing with an earlier answer
+  YAML is written does not count. Of `allowlist.hosts` and `allowlist.sets`
+  ([ADR 0046](0046-hosts-and-provider-sets-in-the-allow-list.md)) only the
+  names and paths count: the node looks up their content by itself, so it
+  changes without a new configuration. For the same reason a bad provider set
+  is no problem of a reload. The digest is for comparing with an earlier answer
   of the same node, or with another node of the same version: a new version
   knows other settings, so its digest differs. It has no key and is no proof
   of origin.

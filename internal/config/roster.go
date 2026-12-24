@@ -17,10 +17,10 @@ const rosterFilesKey = "roster.files"
 // mistake of the program that writes it repeats on every entry.
 const maxRosterProblems = 20
 
-// rosterEnd is YAML's end-of-document marker. A roster file must end with
-// it: a file cut off after a complete entry is valid YAML, and would
-// otherwise remove every peer behind the cut (ADR 0038).
-const rosterEnd = "..."
+// documentEnd is YAML's end-of-document marker. A roster file and a provider
+// set must end with it: a file cut off after a complete entry is valid YAML,
+// and would otherwise remove every entry behind the cut (ADR 0038).
+const documentEnd = "..."
 
 // Roster names the files that list the node's peers (ADR 0038).
 type Roster struct {
@@ -194,9 +194,8 @@ func readRosters(paths []string) ([]rosterFile, error) {
 // parseRoster decodes and checks the roster file read from path, adding
 // its peers to listed.
 func parseRoster(data []byte, path string, listed map[string]string) ([]RosterPeer, problems) {
-	if !rosterComplete(data) {
-		return nil, problems{{Path: "(document)", Message: `the file does not end with a line "` + rosterEnd +
-			`", so it may be cut off; whoever writes the file must end it with that line`}}
+	if !documentComplete(data) {
+		return nil, incompleteDocument()
 	}
 	var doc rosterDoc
 	lines, ps, err := decode(data, &doc)
@@ -220,13 +219,20 @@ func parseRoster(data []byte, path string, listed map[string]string) ([]RosterPe
 	return doc.Peers, v.problems
 }
 
-// rosterComplete reports whether the last line of data that is neither
-// blank nor a comment is rosterEnd.
-func rosterComplete(data []byte) bool {
+// incompleteDocument is the mistake of a file that does not end with
+// documentEnd.
+func incompleteDocument() problems {
+	return problems{{Path: "(document)", Message: `the file does not end with a line "` + documentEnd +
+		`", so it may be cut off; whoever writes the file must end it with that line`}}
+}
+
+// documentComplete reports whether the last line of data that is neither
+// blank nor a comment is documentEnd.
+func documentComplete(data []byte) bool {
 	lines := strings.Split(string(data), "\n")
 	for _, line := range slices.Backward(lines) {
 		if line = strings.TrimRight(line, " \t\r"); line != "" && !strings.HasPrefix(line, "#") {
-			return line == rosterEnd
+			return line == documentEnd
 		}
 	}
 	return false

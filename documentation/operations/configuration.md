@@ -46,9 +46,10 @@ parsed and compared with the built-in default.
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `node.state_dir` | `/var/lib/obie` | restart | Directory of the persistent state: the identity key `node.key`, the event store `db/`, the protected addresses last seen (`addresses.json`, for the [boot step](install.md#the-boot-step)), the state of the [emergency stop](stop-blocking.md) and the format marker `FORMAT`. Created with mode 0700. Back it up (see [Operations](operations.md#back-up-the-node-key)). |
+| `node.state_dir` | `/var/lib/obie` | restart | Directory of the persistent state: the identity key `node.key`, the event store `db/`, the protected addresses last seen (`addresses.json`, for the [boot step](install.md#the-boot-step)), the last known addresses of the [allow-list](#host-names) (`allowlist.json`), the state of the [emergency stop](stop-blocking.md) and the format marker `FORMAT`. Created with mode 0700. Back it up (see [Operations](operations.md#back-up-the-node-key)). |
 | `node.mode` | `observe` | reload | `observe`: decide, log and show decisions, block nothing. `enforce`: also apply the blocks with `enforce.backend`. Switching back to `observe` removes every block. An [emergency stop or a trial](stop-blocking.md) takes precedence until it ends. |
 | `node.shutdown_timeout` | `10s` | restart | Longest time a graceful shutdown may take before `obied` stops waiting for its subsystems and exits non-zero. Must be greater than 0. |
+| `node.memory_limit` | `none` | restart | The memory the node stays within, e.g. `290MiB` or `1GiB`; at least `210MiB`. `none` sets no limit. The limit makes the node collect garbage sooner; what it has to hold is bounded by `store.max_indicators`, so set the two together: a limit that is too small for that many verdicts costs processor time and is exceeded. `obied setup` proposes fitting values on a [small server](setup.md#memory-on-a-small-server), and `obied self-check` warns when they do not fit. |
 
 ## admin
 
@@ -162,6 +163,9 @@ federation is described in [Federation](federation.md#choose-trust-weights-and-q
 |-----|---------|------------|---------|
 | `allowlist.cidrs` | `[]` | reload | Networks never blocked, in CIDR notation without host bits, e.g. `[192.0.2.0/24, 2001:db8::/32]`. Add your management networks, monitoring, DNS resolvers, upstream gateways and this node's public address if it is not on an interface (NAT). The node also refuses to report these networks to its peers. |
 | `allowlist.files` | `[]` | reload | Absolute paths of files with one address or CIDR range per line (blank lines and `#` comments allowed). Re-read on every reload; a missing file or invalid line stops `obied` from starting, and a reload with one is rejected. Like `allowlist.cidrs`, these entries are never reported to your peers. |
+| `allowlist.hosts` | `[]` | reload | Host names whose current addresses are never blocked, each `{name, host}`: `name` is a label for you, `host` the DNS name, e.g. `[{name: Office, host: office.example.org}]`. For addresses that change, such as an office line with dynamic DNS. See [host names](#host-names). |
+| `allowlist.sets` | `[]` | reload | Absolute paths of provider sets: files with the networks of one provider, such as a CDN or a payment service, their source and their date. See [provider sets](#provider-sets). |
+| `allowlist.refresh_interval` | `5m` | reload | How often the node resolves `allowlist.hosts` and reads `allowlist.sets` again, without a restart or reload. At least `30s`. |
 
 Always allowed, whatever the configuration: loopback, private (RFC 1918),
 CGNAT (100.64.0.0/10), link-local, ULA (fc00::/7), multicast, unspecified
@@ -178,6 +182,78 @@ but never the built-in, own or bootstrap addresses.
   a peer you named by its IPv4 address, or one it uses for other services.
   The node does not take them from the peer, because a peer could then
   choose what you never block. Add them to `allowlist.cidrs`.
+
+Whatever source allows an address, it is neither blocked nor reported to
+your peers, and that follows every reload and refresh. A report the node
+made before stays with your peers until it expires or you
+[revoke it](../guides/unblock-an-address.md). Fail2Ban keeps its
+own bans, though: an address it must not ban on this host belongs in its
+`ignoreip`, too ([Fail2Ban guide](../guides/fail2ban.md)).
+
+### Host names
+
+```yaml
+allowlist:
+  hosts:
+    - name: Office
+      host: office.example.org
+```
+
+- **A new address is protected within `allowlist.refresh_interval`**, five
+  minutes by default, plus the time your resolver keeps the old answer (the
+  TTL of the DNS record). Existing blocks of it are removed at the same time.
+- **An address stays protected for an hour** after the name last resolved to
+  it, because names of large services answer with different addresses each
+  time. A restart begins that hour anew.
+- **If the name does not resolve**, or only to `0.0.0.0` or a loopback
+  address, as some filtering resolvers answer, the last known addresses stay protected
+  for as long as that lasts, also across a restart: the node keeps them in
+  `allowlist.json` in `node.state_dir`. It warns in the log, in the console
+  and in `obied self-check`, and tries again every 30 seconds. A name that
+  has never resolved protects nothing yet.
+- Whoever controls the DNS name decides which addresses this node never
+  blocks. Use names you or a provider you trust control.
+
+### Provider sets
+
+```yaml
+# /etc/obie/sets/example-cdn.yaml
+name: Example CDN
+source: https://cdn.example.com/ips
+updated: 2026-12-24
+max_age: 30d
+cidrs:
+  - 192.0.2.0/24
+  - 2001:db8:100::/40
+...
+```
+
+| Key | Meaning |
+|-----|---------|
+| `name` | The provider, as explanations and the console show it. Required. |
+| `source` | Where the list was taken from, usually the page or URL where the provider publishes it. The node shows it and never fetches it. Required. |
+| `updated` | When the list was last taken from its source or compared with it: a date or an RFC 3339 time. Required. |
+| `max_age` | How long after `updated` the list counts as current. Default `30d`. |
+| `cidrs` | Addresses and networks without host bits, at least 1 and at most 20,000; none wider than `/8` (IPv4) or `/16` (IPv6). Required. |
+
+- **The node fetches no lists.** You, or a program you run, write the file:
+  write a new one next to it and rename it, so that the node never reads half
+  of one. The node reads it again every `allowlist.refresh_interval`.
+- **The file ends with a line `...`**, like a [roster file](#roster), so that
+  one cut off while it was copied is noticed.
+- **A set never ends protection by accident.** If the file is missing, cut
+  off or has a mistake, the networks last read from it stay protected, also
+  across a restart, and the node warns. If the list is older than `max_age`,
+  its networks stay protected, too, and the node warns. To end the
+  protection, remove the path from `allowlist.sets` and reload.
+- **Where you see it.** `obiectl explain` and the console name the set, its
+  source and its age for an address it protects; the
+  [allow-list view](console.md#the-allow-list-view) lists all sets. Warnings are
+  in the log, in the console, in `obied self-check` and in the metric
+  [`obie_allowlist_sets`](monitoring.md).
+- **Large sets take memory:** about 6 MiB for one of 20,000 networks.
+- **Protect what you need, not more.** An attacker who sends traffic through
+  a provider on the list is not blocked either.
 
 ## enforce
 

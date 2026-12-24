@@ -115,3 +115,28 @@ func TestCheckFileNamesEveryProblem(t *testing.T) {
 		t.Error("ProblemsOf(nil) is not empty")
 	}
 }
+
+// TestDigestSeesNamedAllowlist: adding a host or a provider set is another
+// configuration, and the digest does not need the file of the set.
+func TestDigestSeesNamedAllowlist(t *testing.T) {
+	digest := func(allowlist string) string {
+		path := filepath.Join(t.TempDir(), "obie.yaml")
+		if err := os.WriteFile(path, []byte("allowlist: "+allowlist+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := LoadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.Digest()
+	}
+	seen := map[string]string{}
+	for _, allowlist := range []string{"{}", "{hosts: [{name: Office, host: office.example.org}]}",
+		"{hosts: [{name: Office, host: vpn.example.org}]}", "{sets: [/etc/obie/cdn.yaml]}"} {
+		d := digest(allowlist)
+		if other, dup := seen[d]; dup {
+			t.Errorf("%s and %s have the same digest", allowlist, other)
+		}
+		seen[d] = allowlist
+	}
+}

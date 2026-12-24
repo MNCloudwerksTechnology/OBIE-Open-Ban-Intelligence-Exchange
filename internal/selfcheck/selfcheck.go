@@ -174,6 +174,9 @@ type Env struct {
 	// Forwards reports whether the table inet obie blocks forwarded
 	// traffic (nft.Forwards).
 	Forwards func(ctx context.Context) (bool, error)
+	// Memory returns the memory of the server; nil or an error leaves it
+	// out of the check.
+	Memory func() (config.Size, error)
 	// Session returns the address of the operator's SSH session.
 	Session func() (netip.Addr, bool)
 	// Allowlist is how the allow-list of the configuration learns about

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
@@ -14,6 +15,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
 	"github.com/MNCloudwerksTechnology/obie/internal/logging"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 )
 
 // teardownFirewall removes the nftables table inet obie and reports whether
@@ -138,6 +140,9 @@ func runRestoreFirewall(ctx context.Context, args []string, stdout, stderr io.Wr
 	}
 	// What goes well is one line, not one per block.
 	level, _ := logging.ParseLevel(cfg.Log.Level)
+	if heap := memory.Of(cfg).Heap(); heap > 0 {
+		debug.SetMemoryLimit(int64(heap))
+	}
 	n, err := restoreFirewall(ctx, cfg, logging.New(stderr, max(level, slog.LevelWarn)))
 	if errors.Is(err, daemon.ErrStopped) {
 		_, _ = fmt.Fprintf(stderr, "%s: nothing to restore: blocking is stopped until you release it: sudo obiectl release-blocking\n", program)

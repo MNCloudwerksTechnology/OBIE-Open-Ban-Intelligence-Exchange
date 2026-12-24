@@ -1,6 +1,6 @@
 {{define "content" -}}
 <h1>Allow-list</h1>
-<p class="lead">Every address and network this node never blocks, grouped by where the entry comes from, in the order they take precedence. The console only shows the allow-list: change it in the configuration file or the allow-list files, then reload obied. The page is read when it opens; reload it to read it again.</p>
+<p class="lead">Every address and network this node never blocks, grouped by where the entry comes from, in the order they take precedence. The console only shows the allow-list: change it in the configuration file or the allow-list files, then reload obied; it reads provider sets again by itself. The page is read when it opens; reload it to read it again.</p>
 <p class="updated">Read at <time datetime="{{.ReadAt.ISO}}">{{.ReadAt.Text}}</time>{{with .LoadedAt.Text}}; loaded with the running configuration at <time datetime="{{$.LoadedAt.ISO}}">{{.}}</time>{{end}}</p>
 {{- if .Err}}
 <p class="callout" data-level="warning">The allow-list could not be read: {{.Err}}</p>
@@ -34,6 +34,10 @@
       {{- end}}
       {{- with .Ruling.Label}}
       <dt>Entry</dt>
+      <dd>{{.}}</dd>
+      {{- end}}
+      {{- with .Ruling.Set}}
+      <dt>Provider set</dt>
       <dd>{{.}}</dd>
       {{- end}}
       {{- with .Ruling.Note}}
@@ -78,6 +82,9 @@
 <section class="section allow-group" aria-labelledby="group-{{.ID}}">
   <h2 id="group-{{.ID}}">{{if .File}}Allow-list file <code>{{.File.Path}}</code>{{else}}{{.Title}}{{end}}</h2>
   <p class="group-text">{{if .Protected}}<span class="protected-mark">Protected</span> {{end}}{{.Text}}{{if .Protected}} Not even an always-block override blocks them.{{end}}</p>
+  {{- range .Notes}}
+  <p class="callout"{{if .Warning}} data-level="warning"{{end}}>{{.Text}}</p>
+  {{- end}}
   {{- with .File}}
   <p class="callout"{{if eq .State "warning"}} data-level="warning"{{end}} data-file-state="{{.State}}">{{.Loaded}}. {{.Status}}</p>
   {{- if .Rejected}}
