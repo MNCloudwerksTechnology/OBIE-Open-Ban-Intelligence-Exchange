@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
+	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
 )
 
 // netnsEnv marks the re-executed test binary running in its own namespace.
@@ -67,11 +68,12 @@ func reexecIsolated() (code int, ok bool) {
 	return 0, false
 }
 
-// requireNetns skips tb outside a private network namespace.
+// requireNetns skips tb outside a private network namespace, or fails it in
+// CI.
 func requireNetns(tb testing.TB) {
 	tb.Helper()
 	if !isolated {
-		tb.Skip("cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
+		testrights.Missing(tb, "cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
 	}
 }
 
@@ -438,7 +440,7 @@ func TestReAddUpdatesTheTimeout(t *testing.T) {
 func TestBlocksTraffic(t *testing.T) {
 	b := newBackend(t, false)
 	if err := exec.Command("ip", "link", "set", "lo", "up").Run(); err != nil {
-		t.Skipf("cannot bring up lo: %v", err)
+		testrights.Missing(t, "cannot bring up lo: %v", err)
 	}
 	ctx := context.Background()
 	if err := b.Setup(ctx); err != nil {
@@ -502,7 +504,7 @@ func count(t *testing.T, b *Backend, prefix string) (enforce.Count, enforce.Read
 func TestCountsPerEntry(t *testing.T) {
 	b := newBackend(t, true)
 	if err := exec.Command("ip", "link", "set", "lo", "up").Run(); err != nil {
-		t.Skipf("cannot bring up lo: %v", err)
+		testrights.Missing(t, "cannot bring up lo: %v", err)
 	}
 	ctx := context.Background()
 	if err := b.Setup(ctx); err != nil {
@@ -721,7 +723,7 @@ func TestDormantTableIsReplaced(t *testing.T) {
 	}
 	// google/nftables always sends flags 0; set them with the nft tool.
 	if out, err := exec.Command("nft", "add table inet "+Table+" { flags dormant; }").CombinedOutput(); err != nil {
-		t.Skipf("nft: %v %s", err, out)
+		testrights.Missing(t, "nft: %v %s", err, out)
 	}
 	conn := &nftables.Conn{}
 	if _, err := b.List(ctx); !errors.Is(err, ErrDrift) {
