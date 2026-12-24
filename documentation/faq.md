@@ -148,8 +148,8 @@ everything when it fails.
 
 In observe mode a crash does not touch your firewall at all, because OBIE
 has not changed it. To remove every OBIE block whenever the service stops,
-set `enforce.nftables.teardown_on_stop: true`
-([nftables guide](guides/nftables.md)).
+set `enforce.nftables.teardown_on_stop: true` and restart
+the node ([nftables guide](guides/nftables.md)).
 
 ## How is this different from blocklists or CrowdSec?
 

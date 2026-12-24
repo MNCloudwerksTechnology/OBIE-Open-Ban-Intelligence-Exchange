@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -262,6 +263,15 @@ func TestReportEndpointPublishFailure(t *testing.T) {
 		!strings.Contains(f.logs.String(), "verdict request failed") || !strings.Contains(f.logs.String(), "reporting") ||
 		!strings.Contains(f.logs.String(), "mesh not started") {
 		t.Errorf("POST with failing mesh = %d %q; logs:\n%s", rec.Code, rec.Body.String(), f.logs.String())
+	}
+}
+
+func TestReportEndpointFullDisk(t *testing.T) {
+	f := newVerdictFixture(t)
+	f.pub.fail = fmt.Errorf("publish: %w", &store.SpaceError{Dir: "/var/lib/obie/db", ReadOnly: true})
+	rec := f.do(t, http.MethodPost, ReportsPath, sshBody)
+	if rec.Code != http.StatusInsufficientStorage || !strings.HasPrefix(rec.Body.String(), "the file system of /var/lib/obie/db is read-only; ") {
+		t.Errorf("POST with a read-only disk = %d %q", rec.Code, rec.Body.String())
 	}
 }
 

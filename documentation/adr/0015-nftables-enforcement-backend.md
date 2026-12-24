@@ -76,7 +76,9 @@ CAP_NET_ADMIN.
   only does so when `enforce.backend` is `nftables` and
   `enforce.nftables.teardown_on_stop` is true; the default `false` keeps
   the blocks across restarts until their timeout. Switching to `observe`
-  still tears the table down (ADR 0014).
+  still tears the table down (ADR 0014). *Changed by
+  [ADR 0037](0037-durable-writes-and-full-disks.md): the setting the node
+  was started with decides.*
 - **Tests.** Mapping and error paths are unit tests; kernel behaviour is
   covered by tests behind the `privileged` build tag, which re-execute
   themselves in a new network namespace (`unshare -rn`) and never touch

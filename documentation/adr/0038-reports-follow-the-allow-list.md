@@ -1,4 +1,4 @@
-# ADR 0037: Reports are refused by the allow-list the node decides by
+# ADR 0038: Reports are refused by the allow-list the node decides by
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

@@ -57,7 +57,13 @@ func (s *DB) Put(ev *obieproto.Event) (bool, error) {
 	}
 
 	s.writeMu.Lock()
+	if err := s.writable(); err != nil {
+		s.writeMu.Unlock()
+		s.counters.add(resultRefused)
+		return false, fmt.Errorf("put event %s: %w", ev.ID, err)
+	}
 	var out outcome
+	var syncErr error
 	err := s.update(func(txn *badger.Txn) error {
 		var err error
 		out, err = s.put(txn, ev, now)
@@ -68,6 +74,11 @@ func (s *DB) Put(ev *obieproto.Event) (bool, error) {
 		s.endedCounts.add(out.ended)
 		if out.evictedIndex != nil {
 			s.evictFrom = out.evictedIndex
+		}
+		// The operator, or Fail2Ban, is told that it took effect: a power
+		// loss must not undo that. Peers send their verdicts again.
+		if out.result == resultAccepted && ev.Publisher.PeerID == s.opts.Self {
+			syncErr = s.sync()
 		}
 	}
 	s.writeMu.Unlock()
@@ -84,6 +95,9 @@ func (s *DB) Put(ev *obieproto.Event) (bool, error) {
 	}
 	s.counters.evict(out.evicted)
 	s.notify(out.changes)
+	if syncErr != nil {
+		return true, fmt.Errorf("put event %s: %w", ev.ID, syncErr)
+	}
 	return out.result == resultAccepted, nil
 }
 

@@ -363,14 +363,26 @@ func (g *Gossip) Publish(ctx context.Context, ev *obieproto.Event) error {
 	if err != nil {
 		return fmt.Errorf("publish event %s: %w", ev.ID, err)
 	}
-	if _, err := g.store.Put(checked); err != nil {
+	stored, err := g.store.Put(checked)
+	if err != nil && !stored {
 		return fmt.Errorf("publish event %s: %w", ev.ID, err)
 	}
+	if err != nil {
+		// It took effect here and only syncing it failed. Peers must learn of
+		// it all the same: a withdrawal cannot be repeated.
+		return errors.Join(fmt.Errorf("publish event %s: %w", ev.ID, err), g.send(ctx, checked, data))
+	}
+	return g.send(ctx, checked, data)
+}
+
+// send sends ev, encoded as data and stored already, to the mesh, or holds it
+// until a peer is on the topic.
+func (g *Gossip) send(ctx context.Context, ev *obieproto.Event, data []byte) error {
 	g.trace.Write(ev.ID, g.self.String(), g.now(), eventtrace.Published)
 	g.pubMu.Lock()
 	defer g.pubMu.Unlock()
 	if alone := len(g.topic.ListPeers()) == 0; alone || len(g.held) > 0 {
-		g.hold(checked, data, alone)
+		g.hold(ev, data, alone)
 		return nil
 	}
 	if err := g.topic.Publish(ctx, data); err != nil {

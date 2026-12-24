@@ -152,7 +152,8 @@ type ActionOutcome struct {
 // operator's input or one of its rules, in the words of the admin API.
 type ActionError struct {
 	// Status is the admin API's answer: 400 for invalid input, 404 when
-	// there is nothing to act on, 422 when a rule refuses it.
+	// there is nothing to act on, 422 when a rule refuses it, 507 when the
+	// disk takes no writes.
 	Status  int
 	Message string
 }
