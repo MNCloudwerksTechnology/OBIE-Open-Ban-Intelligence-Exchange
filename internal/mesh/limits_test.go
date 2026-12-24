@@ -271,7 +271,7 @@ func TestKnownPeersAreNeverTrimmed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cm := trimCounter{ConnManager: basic}
+	cm := trimCounter{decayingConnManager: basic}
 	hub := startMesh(t, newIdentity(t), Options{
 		// At first the list lacks the last known peer and has a stranger.
 		Trust: config.Trust{Publishers: append(publishers[:known-1:known-1], publishers[known])},
@@ -339,6 +339,22 @@ func TestMeshProtection(t *testing.T) {
 		cm.Protect("a peer", "pubsub:topic")
 		if got := cm.IsProtected("a peer", ""); got != tc.want {
 			t.Errorf("relay_peers %d: a peer of the gossip mesh is protected: %v, want %v", tc.relayPeers, got, tc.want)
+		}
+	}
+}
+
+// TestDeliveriesCountWhenTrimming: GossipSub values the peers that deliver
+// events with decaying tags, if the connection manager offers them; the least
+// valued strangers are trimmed first.
+func TestDeliveriesCountWhenTrimming(t *testing.T) {
+	mn := mocknet.New()
+	t.Cleanup(func() { _ = mn.Close() })
+	for i, relayPeers := range []int{config.DefaultRelayPeers, 100} {
+		var cm connmgr.ConnManager
+		startMesh(t, newIdentity(t), Options{RelayPeers: relayPeers,
+			Testing: Testing{NewHost: mocknetHost(mn, fmt.Sprintf("/ip4/10.0.0.%d/tcp/4001", i+1), &cm)}})
+		if _, ok := connmgr.SupportsDecay(cm); !ok {
+			t.Errorf("relay_peers %d: the connection manager hides its decaying tags", relayPeers)
 		}
 	}
 }

@@ -220,9 +220,17 @@ func limitRefusal(err error) refusal {
 	}
 }
 
+// decayingConnManager is a connection manager with decaying tags. GossipSub
+// asks for them with a type assertion, and with them values the peers that
+// deliver events, so that others are trimmed first.
+type decayingConnManager interface {
+	connmgr.ConnManager
+	connmgr.Decayer
+}
+
 // trimCounter is a connection manager that counts the connections it trims.
 type trimCounter struct {
-	connmgr.ConnManager
+	decayingConnManager
 	// knownOnly ignores GossipSub's wish to protect the peers in its mesh.
 	// A hub takes every peer into it, so none would be left to trim, and
 	// strangers could fill the hub until it refuses the peers it knows.
@@ -232,7 +240,7 @@ type trimCounter struct {
 // Protect keeps the connection manager from trimming peer id.
 func (t trimCounter) Protect(id peer.ID, tag string) {
 	if !t.knownOnly || tag == knownTag {
-		t.ConnManager.Protect(id, tag)
+		t.decayingConnManager.Protect(id, tag)
 	}
 }
 
@@ -240,7 +248,7 @@ func (t trimCounter) Protect(id peer.ID, tag string) {
 // host's connections. It hands each one over as a trimmedConn: closing its
 // connections is the only thing the manager does with them.
 func (t trimCounter) Notifee() network.Notifiee {
-	return trimNotifiee{t.ConnManager.Notifee()}
+	return trimNotifiee{t.decayingConnManager.Notifee()}
 }
 
 type trimNotifiee struct{ network.Notifiee }

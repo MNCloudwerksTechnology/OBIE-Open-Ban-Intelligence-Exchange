@@ -47,8 +47,10 @@ drops the rest without a word.
 
 ## Consequences
 
-- Existing configurations keep their limits. Two things differ for them: the
-  servers in the roster are no longer trimmed, and the metrics count more.
+- Existing configurations keep their limits. Three things differ for them: the
+  servers in the roster are no longer trimmed, measuring the latency of a peer
+  that was just disconnected no longer connects to it again, and refused and
+  trimmed connections are counted and refusals logged.
 - A hub sends each event once to each server and gets most of them back
   from servers that heard of it from another hub first. Its traffic is
   proportional to servers times events
