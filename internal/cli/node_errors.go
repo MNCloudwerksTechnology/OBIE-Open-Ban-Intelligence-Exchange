@@ -163,7 +163,8 @@ func restoreProblem(err error) problem {
 	case errors.Is(err, daemon.ErrUnknownAddresses):
 		p.why = "the node records its own addresses and those of its peers' names when it starts; before it blocks " +
 			"anything at boot, it must know them all"
-		p.next = []string{"start the node once with this configuration: sudo systemctl start obied; the next boot then restores the blocks"}
+		p.next = []string{"start the node once with this configuration: sudo systemctl start obied; the next boot then restores the blocks",
+			"if the error names a host or a provider set of the allow-list, first make the name resolve or the file complete"}
 	}
 	return p
 }

@@ -438,7 +438,7 @@ func (r *run) checkSession() Check {
 // or network, in the configuration or with an override on the running
 // node.
 func (r *run) managementDeclared() bool {
-	if len(r.cfg.Allowlist.CIDRs)+len(r.cfg.Allowlist.Files) > 0 {
+	if len(r.cfg.Allowlist.CIDRs)+len(r.cfg.Allowlist.Files)+len(r.cfg.Allowlist.Hosts) > 0 {
 		return true
 	}
 	if !r.running() {

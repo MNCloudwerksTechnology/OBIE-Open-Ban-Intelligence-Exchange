@@ -42,6 +42,8 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_enforcer_skipped_total` | counter | `reason` (`allowlist`, `max_entries`) | Decided blocks newly left out of the backend. |
 | `obie_propagation_delay_seconds` | histogram | | Receipt time minus the creation time of accepted events: to the millisecond from the event's ID (a UUIDv7) when that lies within the second of its `issued_at`, which the protocol gives in whole seconds; else from `issued_at`. The clocks of both nodes count in. |
 | `obie_admin_requests_total` | counter | `endpoint`, `code` | Admin API requests by endpoint pattern (e.g. `POST /v1/reports`; `unmatched` for none) and HTTP status. |
+| `obie_allowlist_hosts` | gauge | `state` (`ok`, `unresolved`) | Host names in `allowlist.hosts`; the last known addresses of an unresolved one stay protected. |
+| `obie_allowlist_sets` | gauge | `state` (`ok`, `stale`, `unreadable`) | [Provider sets](configuration.md#provider-sets) in `allowlist.sets`; the networks last read stay protected in every state. |
 | `obie_store_events_total` | counter | `result` | Events passed to the store, by outcome; `full` counts verdicts refused because the store was full and they would have expired first, `refused` events refused because the disk was full or read-only, `revoke_full` [revocations](../glossary.md#revocation) of verdicts the node had not seen, not kept because it holds the most of them (`obie_store_early_revocations`). |
 | `obie_store_verdict_records` | gauge | | Verdicts the store holds (active, revoked or expired but not yet swept), bounded by `store.max_indicators`. |
 | `obie_store_evictions_total` | counter | | Stored verdicts evicted, the one expiring first each, to keep the store within `store.max_indicators`. |
@@ -71,6 +73,7 @@ rate(obie_enforcer_apply_total{result="error"}[5m]) > 0      # enforcement faili
 histogram_quantile(0.95, sum by (le) (rate(obie_propagation_delay_seconds_bucket[15m])))
 rate(obie_store_evictions_total[15m]) > 0                    # store full: a flood, or max_indicators too low
 obie_store_writable == 0                                     # disk full or read-only: no new verdicts
+obie_allowlist_sets{state!="ok"} > 0 or obie_allowlist_hosts{state="unresolved"} > 0  # look at the allow-list
 obie_store_disk_free_bytes < 2 * obie_store_disk_reserve_bytes  # soon
 increase(obie_audit_records_lost_total[15m]) > 0             # audit records are missing
 # copies received per event: gossip's duplicate factor
@@ -182,7 +185,9 @@ Records follow the Elastic Common Schema (nested objects):
 - `obie.score`, `obie.threshold` and `obie.publishers` (contributing
   publishers, a group once) are set for decisions; `obie.mode` is the mode in effect at the
   time; `obie.cause` says what triggered a decision change (`verdict`,
-  `revoke`, `expiry`, `evict`, `override`, `refresh`, `reload`).
+  `revoke`, `expiry`, `evict`, `override`, `refresh`, `reload`, `allowlist`
+  for a [host name or provider set](configuration.md#allowlist) that covers
+  other addresses than before).
 - `obie.contributors` names the verdicts that count in a block, on every
   `block-added`, `block-updated`, `block-removed` and `group-limited` record: each
   publisher's `peer_id`, the trust `weight` and `confidence` it counted

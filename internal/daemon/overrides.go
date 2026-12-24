@@ -99,6 +99,9 @@ func sovereigntyResponse(d *decision.Decision) *admin.SovereigntyResponse {
 		OverrideNote: r.Note,
 		Note:         r.Reason,
 	}
+	if s := r.Set; s.Name != "" {
+		resp.ProviderSet = &admin.ProviderSetResponse{Name: s.Name, Source: s.Source, UpdatedAt: s.UpdatedAt, Stale: s.Stale(d.EvaluatedAt)}
+	}
 	if !r.ExpiresAt.IsZero() {
 		end := r.ExpiresAt.UTC()
 		resp.ExpiresAt = &end

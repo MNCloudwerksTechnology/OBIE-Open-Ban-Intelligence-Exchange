@@ -12,8 +12,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/setup"
 )
@@ -43,6 +45,7 @@ func testSetupEnv(sessionAddr string) setupEnv {
 		userName:      func() string { return "alice" },
 		terminal:      func() bool { return true },
 		published:     func() []published.Port { return nil },
+		memory:        func() config.Size { return 16 << 30 },
 	}
 }
 
@@ -753,5 +756,137 @@ func TestSetupAsksOnlyOnATerminal(t *testing.T) {
 	}
 	if code, _, stderr := runSetupTest(t, env, "", "--config", path, "--non-interactive"); code != ExitOK {
 		t.Errorf("--non-interactive: exit code %d, stderr %q", code, stderr)
+	}
+}
+
+// TestSetupProposesMemoryLimits: on servers too small for the default
+// limits the assistant proposes some that keep the node within its share
+// of the memory, and leaves the others alone.
+func TestSetupProposesMemoryLimits(t *testing.T) {
+	const oneGB, twoGB = 967 * config.MiB, 1968 * config.MiB
+	tests := []struct {
+		name     string
+		total    config.Size
+		stdin    string
+		args     []string
+		limit    config.Size // 0: the defaults
+		verdicts int
+		out      []string
+	}{
+		{name: "1 GB", total: oneGB, stdin: strings.Repeat("\n", 7), limit: 290 * config.MiB, verdicts: 26_000,
+			out: []string{"It asks 6 questions.", "6/6  Should OBIE stay within 290MiB of memory?", "Limit the memory? [Y/n]: ",
+				"Memory limit:    290MiB (26000 verdicts, 26000 blocks)"}},
+		{name: "2 GB", total: twoGB, stdin: strings.Repeat("\n", 7), limit: 590 * config.MiB, verdicts: 124_000},
+		{name: "declined", total: oneGB, stdin: strings.Repeat("\n", 5) + "n\n\n", verdicts: 1_000_000},
+		{name: "large", total: 16 << 30, stdin: strings.Repeat("\n", 6), verdicts: 1_000_000, out: []string{"It asks 5 questions."}},
+		{name: "without questions", total: oneGB, args: []string{"--non-interactive"}, limit: 290 * config.MiB, verdicts: 26_000,
+			out: []string{"This server has 967MiB of memory", "within 290MiB: at most 26000 verdicts and 26000 blocks", "--memory-limit"}},
+		{name: "without questions, none", total: oneGB, args: []string{"--non-interactive", "--memory-limit", "none"}, verdicts: 1_000_000},
+		{name: "without questions, a size", total: 16 << 30, args: []string{"--non-interactive", "--memory-limit", "1GiB"}, limit: 1024 * config.MiB, verdicts: 266_000},
+		{name: "unknown memory", args: []string{"--non-interactive"}, verdicts: 1_000_000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := testSetupEnv("")
+			env.memory = func() config.Size { return tt.total }
+			path := configPathIn(t)
+			args := append([]string{"--config", path, "--state-dir", t.TempDir()}, tt.args...)
+			if tt.args == nil {
+				args = []string{"--config", path}
+			}
+			code, stdout, stderr := runSetupTest(t, env, tt.stdin, args...)
+			if code != ExitOK {
+				t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+			}
+			for _, want := range tt.out {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("no %q in:\n%s", want, stdout)
+				}
+			}
+			cfg, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Node.MemoryLimit != tt.limit || cfg.Store.MaxIndicators != tt.verdicts || cfg.Enforce.MaxEntries != min(tt.verdicts, 100_000) {
+				t.Errorf("limits = %s", memory.Of(cfg))
+			}
+			if limited := strings.Contains(readText(t, path), "memory_limit"); limited != (tt.limit != 0) {
+				t.Errorf("configuration:\n%s", readText(t, path))
+			}
+		})
+	}
+	for value, want := range map[string]string{"much": "is not an answer", "210MiB": "a node needs at least 226MiB"} {
+		code, _, stderr := runSetupTest(t, testSetupEnv(""), "", "--config", configPathIn(t), "--non-interactive", "--memory-limit", value)
+		if code != ExitUsage || !strings.Contains(stderr, "--memory-limit: ") || !strings.Contains(stderr, want) {
+			t.Errorf("%s: exit %d, %s", value, code, stderr)
+		}
+	}
+}
+
+// TestSetupMemoryLimitsOfAnExistingConfiguration: limits that fit are kept
+// without a question; others are replaced only if the operator agrees, and
+// never by higher ones. Everything else in the file stays.
+func TestSetupMemoryLimitsOfAnExistingConfiguration(t *testing.T) {
+	const rest = "allowlist: {hosts: [{name: Office, host: office.example.org}], refresh_interval: 1m}\n"
+	const tooMuch = "store: {max_indicators: 500000, ended_retention: 48h}\nenforce: {max_entries: 1000}\n" + rest
+	const fits = "node: {memory_limit: 280MiB}\nstore: {max_indicators: 20000, ended_retention: 48h}\nenforce: {max_entries: 1000}\n" + rest
+	for _, tt := range []struct {
+		name, old, stdin, out string
+		want                  memory.Limits
+	}{
+		{name: "replaced", old: tooMuch, stdin: strings.Repeat("\n", 6) + "y\n", out: "With the limits in the file, a flood",
+			want: memory.Limits{MemoryLimit: 290 * config.MiB, MaxIndicators: 26_000, MaxEntries: 1000}},
+		{name: "declined", old: tooMuch, stdin: strings.Repeat("\n", 5) + "n\ny\n", out: "It asks 6 questions.",
+			want: memory.Limits{MaxIndicators: 500_000, MaxEntries: 1000}},
+		{name: "fitting", old: fits, stdin: strings.Repeat("\n", 5) + "y\n", out: "It asks 5 questions.",
+			want: memory.Limits{MemoryLimit: 280 * config.MiB, MaxIndicators: 20_000, MaxEntries: 1000}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := testSetupEnv("")
+			env.memory = func() config.Size { return 967 * config.MiB }
+			path := configPathIn(t)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tt.old), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			code, stdout, stderr := runSetupTest(t, env, tt.stdin, "--config", path)
+			if code != ExitOK || !strings.Contains(stdout, tt.out) {
+				t.Fatalf("exit %d, want %q\n%s\n%s", code, tt.out, stdout, stderr)
+			}
+			cfg, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := memory.Of(cfg); got != tt.want {
+				t.Errorf("limits = %s, want %s", got, tt.want)
+			}
+			if cfg.Store.EndedRetention.Std() != 48*time.Hour || len(cfg.Allowlist.Hosts) != 1 || cfg.Allowlist.RefreshInterval.Std() != time.Minute {
+				t.Errorf("settings are lost:\n%s", readText(t, path))
+			}
+		})
+	}
+}
+
+// TestCheckConfigNamedAllowlist: --check-config names an unusable and a
+// stale provider set and still accepts the configuration, so that systemd starts the node.
+func TestCheckConfigNamedAllowlist(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "obie.yaml")
+	if err := os.WriteFile(path, []byte("allowlist: {sets: ["+filepath.Join(dir, "cdn.yaml")+", "+filepath.Join(dir, "old.yaml")+"]}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := "name: Payments\nsource: https://pay.example/ips\nupdated: 2020-01-01\ncidrs: [192.0.2.0/24]\n...\n"
+	if err := os.WriteFile(filepath.Join(dir, "old.yaml"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := RunDaemon([]string{"--config", path, "--check-config"}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "cdn.yaml cannot be used now") ||
+		!strings.Contains(stderr.String(), "old.yaml (Payments) was updated 2020-01-01") || !strings.Contains(stdout.String(), "valid") {
+		t.Errorf("stdout: %s\nstderr: %s", stdout.String(), stderr.String())
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/session"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
@@ -52,6 +53,7 @@ func HostEnv(configPath, serviceUser, version string) Env {
 		Forwarding:  published.Forwarding,
 		Published:   func(ctx context.Context) ([]published.Port, error) { return published.Ports(ctx, published.Env{}) },
 		Forwards:    nft.Forwards,
+		Memory:      memory.Total,
 		Session:     func() (netip.Addr, bool) { return session.ClientAddr(session.Env{}) },
 		Allowlist:   sovereignty.Env{},
 	}

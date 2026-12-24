@@ -84,9 +84,15 @@ SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @mount @obsolete @debug @cpu-emulation
 SystemCallErrorNumber=EPERM
 
-# Resource limits for a small VPS.
+# Resource limits for a small VPS. node.memory_limit and
+# store.max_indicators, which `obied setup` chooses for the server, bound
+# the memory obied uses. Should they not fit, the kernel ends obied, which
+# starts again, before a website or a database: OOMScoreAdjust makes it the
+# first choice when memory runs out, MemoryMax keeps the last fifth from it.
 LimitNOFILE=65536
 TasksMax=512
+OOMScoreAdjust=500
+MemoryMax=80%
 
 [Install]
 WantedBy=multi-user.target

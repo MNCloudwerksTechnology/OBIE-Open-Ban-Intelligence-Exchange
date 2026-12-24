@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/session"
 	"github.com/MNCloudwerksTechnology/obie/internal/setup"
@@ -32,8 +33,9 @@ const TutorialURL = "https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Int
 // group install.sh creates, in which obied runs.
 const setupGroup = "obie"
 
-// setupQuestions is the number of questions the assistant always asks; on
-// a server with published ports it asks one more.
+// setupQuestions is the number of questions the assistant always asks; it
+// asks one more on a server with little memory, and one more on a server
+// with published ports.
 const setupQuestions = 5
 
 // Answers of --protect-published.
@@ -41,6 +43,12 @@ const (
 	protectAuto = "auto"
 	protectYes  = "yes"
 	protectNo   = "no"
+)
+
+// Answers of --memory-limit besides a size.
+const (
+	memoryAuto = "auto"
+	memoryNone = "none"
 )
 
 // publishedTimeout bounds the look for published ports.
@@ -65,6 +73,8 @@ type setupEnv struct {
 	// published returns the ports containers publish on this host; none
 	// if that cannot be told, for example without root.
 	published func() []published.Port
+	// memory returns the memory of this server; 0 if that cannot be told.
+	memory func() config.Size
 }
 
 func hostSetupEnv() setupEnv {
@@ -77,7 +87,36 @@ func hostSetupEnv() setupEnv {
 		userName:      func() string { return lookupUserName(os.Geteuid()) },
 		terminal:      func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) },
 		published:     hostPublishedPorts,
+		memory:        hostMemory,
 	}
+}
+
+// hostMemory returns the memory of this server; 0 if it cannot be read.
+func hostMemory() config.Size {
+	total, err := memory.Total()
+	if err != nil {
+		return 0
+	}
+	return total
+}
+
+// proposedLimits returns the limits a server with total memory needs instead
+// of now, never with more verdicts or blocks; ok is false if now fits or the
+// memory is not known.
+func proposedLimits(total config.Size, now memory.Limits) (limits memory.Limits, ok bool) {
+	if total == 0 || now.Fits(total) {
+		return memory.Limits{}, false
+	}
+	limits = memory.Propose(total)
+	limits.MaxIndicators = min(limits.MaxIndicators, now.MaxIndicators)
+	limits.MaxEntries = min(limits.MaxEntries, now.MaxEntries)
+	return limits, true
+}
+
+// defaultLimits are the limits of a configuration that sets none.
+func defaultLimits() memory.Limits {
+	d := config.Default()
+	return memory.Of(&d)
 }
 
 // hostPublishedPorts returns the ports containers publish on this host.
@@ -112,7 +151,7 @@ func (r *repeatable) String() string     { return strings.Join(*r, " ") }
 func (r *repeatable) Set(s string) error { *r = append(*r, s); return nil }
 
 // answerFlags are the flags that answer the assistant's questions up front.
-var answerFlags = []string{"state-dir", "audit-log", "peer", "mode", "allow", "protect-published", "force"}
+var answerFlags = []string{"state-dir", "audit-log", "peer", "mode", "allow", "protect-published", "memory-limit", "force"}
 
 func runSetup(args []string, stdout, stderr io.Writer) int {
 	return runSetupWith(args, os.Stdin, stdout, stderr, hostSetupEnv())
@@ -135,6 +174,8 @@ func runSetupWith(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 	flags.Var(&allows, "allow", "an `address or network` never to block; repeat for more (default: none besides the protected addresses)")
 	protect := flags.String("protect-published", protectAuto, "block attackers on ports published by containers too "+
 		"(enforce.nftables.forward): `yes`, no, or auto, which is yes if this server has such ports now")
+	memoryLimit := flags.String("memory-limit", memoryAuto, "the memory the node stays within: a `size` such as 290MiB, none, or auto, "+
+		"which sets a limit if the default ones do not fit this server (node.memory_limit, store.max_indicators, enforce.max_entries)")
 	force := flags.Bool("force", false, "replace an existing configuration file; the old one is kept as a backup")
 	if code, done := parseNoArgs(flags, args, stdout, stderr); done {
 		return code
@@ -199,6 +240,12 @@ func runSetupWith(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 			usageProblem(program, fmt.Sprintf("--protect-published: %q is not an answer; give yes, no or auto", *protect)).write(stderr, program)
 			return ExitUsage
 		}
+		total := env.memory()
+		limited, err := limitsFromFlag(*memoryLimit, total, &answers)
+		if err != nil {
+			usageProblem(program, "--memory-limit: "+err.Error()).write(stderr, program)
+			return ExitUsage
+		}
 		losses, _ := lossesOf(old, oldErr, answers, path) // answers that make no configuration fail in writeSetup
 		if existing != "" && !replace {
 			next := "to replace it, add --force; the old file is kept as a backup"
@@ -217,6 +264,12 @@ func runSetupWith(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 			_, _ = fmt.Fprintf(stdout, "Containers publish %s on this server. Their traffic is forwarded, so blocks reach it only with\n"+
 				"enforce.nftables.forward, which this configuration switches on (to leave it off: --protect-published no).\n",
 				published.List(ports))
+		}
+		if limited {
+			l := answers.Limits
+			_, _ = fmt.Fprintf(stdout, "This server has %s of memory, too little for the default limits. This configuration keeps the node\n"+
+				"within %s: at most %d verdicts and %d blocks (to choose yourself: --memory-limit).\n",
+				total, l.MemoryLimit, l.MaxIndicators, l.MaxEntries)
 		}
 	} else {
 		a := &assistant{in: bufio.NewReader(stdin), out: stdout, env: env, old: old, oldErr: oldErr}
@@ -301,6 +354,27 @@ func answersFromFlags(stateDir, auditLog, mode string, peers, allows []string) (
 		a.AddAllow(p)
 	}
 	return a, nil
+}
+
+// limitsFromFlag sets the limits --memory-limit asks for on a server with
+// total memory; proposed is set if they are the assistant's own choice.
+func limitsFromFlag(value string, total config.Size, a *setup.Answers) (proposed bool, err error) {
+	switch value {
+	case memoryNone:
+		return false, nil
+	case memoryAuto:
+		a.Limits, proposed = proposedLimits(total, defaultLimits())
+		return proposed, nil
+	}
+	var limit config.Size
+	if err := limit.UnmarshalText([]byte(value)); err != nil {
+		return false, fmt.Errorf("%q is not an answer; give auto, none or a size such as 290MiB", value)
+	}
+	if limit < memory.Least {
+		return false, fmt.Errorf("a node needs at least %s", memory.Least)
+	}
+	a.Limits = memory.For(limit)
+	return false, nil
 }
 
 // describeExisting says what the file at path is: "" if there is none,
@@ -486,6 +560,14 @@ func (a *assistant) run(path, existing string) (answers setup.Answers, ok bool, 
 	}
 	a.questions = setupQuestions
 	steps := []func(*setup.Answers) error{a.askStateDir, a.askAuditLog, a.askPeers, a.askMode, a.askAllow}
+	now := defaultLimits()
+	if a.old != nil {
+		now = memory.Of(a.old.Config)
+	}
+	if limits, small := proposedLimits(a.env.memory(), now); small {
+		a.questions++
+		steps = append(steps, func(answers *setup.Answers) error { return a.askMemory(answers, now, limits) })
+	}
 	if a.ports = a.env.published(); len(a.ports) > 0 {
 		a.questions++
 		steps = append(steps, a.askPublished)
@@ -707,10 +789,29 @@ this server from, so that OBIE can never lock you out.`
 	return nil
 }
 
+// askMemory proposes limits on a server that is too small for now, the
+// default ones or those of the file that is replaced.
+func (a *assistant) askMemory(answers *setup.Answers, now, limits memory.Limits) error {
+	whose := "the default limits"
+	if now != defaultLimits() {
+		whose = "the limits in the file"
+	}
+	a.question(setupQuestions+1, "Should OBIE stay within "+limits.MemoryLimit.String()+" of memory?", `
+This server has `+a.env.memory().String()+` of memory. With `+whose+`, a flood of reports
+could make OBIE use up to `+now.Peak().String()+` and starve your other programs.
+Recommended: keep it within `+limits.MemoryLimit.String()+`. The node then holds at most
+`+strconv.Itoa(limits.MaxIndicators)+` verdicts and `+strconv.Itoa(limits.MaxEntries)+` blocks; the verdicts that expire first make room.`)
+	yes, err := a.confirm("Limit the memory?", true)
+	if yes {
+		answers.SetLimits(limits)
+	}
+	return err
+}
+
 // askPublished proposes enforce.nftables.forward on a server whose
 // containers publish ports.
 func (a *assistant) askPublished(answers *setup.Answers) error {
-	a.question(setupQuestions+1, "Should blocks cover the ports of your containers too?", `
+	a.question(a.questions, "Should blocks cover the ports of your containers too?", `
 Containers publish `+published.List(a.ports)+` on this server. This traffic is
 forwarded to them and passes by the ordinary blocks: an address that OBIE
 blocks would still reach your containers. Recommended: cover it too
@@ -806,6 +907,10 @@ func (a *assistant) summary(answers setup.Answers, losses []string) {
 			covered = "protected too"
 		}
 		allow += "\n  Published ports: " + covered
+	}
+	if answers.Limits != (memory.Limits{}) {
+		allow += fmt.Sprintf("\n  Memory limit:    %s (%d verdicts, %d blocks)", answers.Limits.MemoryLimit,
+			answers.Limits.MaxIndicators, answers.Limits.MaxEntries)
 	}
 	mode := string(answers.Mode)
 	if answers.Mode == config.ModeEnforce && answers.Backend == config.BackendDryRun {

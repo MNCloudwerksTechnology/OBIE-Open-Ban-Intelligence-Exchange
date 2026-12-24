@@ -18,6 +18,7 @@ import (
 	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 )
 
@@ -55,6 +56,10 @@ type Answers struct {
 	// server passes on too, such as that to ports published by containers.
 	// It selects the nftables backend in observe mode as well.
 	Forward bool
+	// Limits bound the node's memory: node.memory_limit,
+	// store.max_indicators and enforce.max_entries. The zero value leaves
+	// them to their defaults.
+	Limits memory.Limits
 	// Backend is enforce.backend of the configuration that is replaced;
 	// empty selects nftables where a backend is written at all.
 	Backend config.Backend
@@ -71,6 +76,15 @@ type Kept struct {
 	Key string
 	// YAML is its value, on one line.
 	YAML string
+}
+
+// limitKeys are the settings of Answers.Limits.
+var limitKeys = []string{"node.memory_limit", "store.max_indicators", "enforce.max_entries"}
+
+// SetLimits bounds the node's memory by l instead of by what was kept.
+func (a *Answers) SetLimits(l memory.Limits) {
+	a.Limits = l
+	a.Kept = slices.DeleteFunc(slices.Clone(a.Kept), func(k Kept) bool { return slices.Contains(limitKeys, k.Key) })
 }
 
 // Peer is a node this node connects to and whose verdicts it trusts.

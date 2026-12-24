@@ -6,11 +6,15 @@ import (
 	"io/fs"
 	"os"
 	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
+	"github.com/MNCloudwerksTechnology/obie/internal/memory"
+	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/statedir"
 )
 
@@ -28,7 +32,8 @@ func (r *run) checkConfig() Check {
 	case errors.As(err, &rosterErr):
 		return newCheck(id, name, problem(fmt.Sprintf("%s: %v", path, err), recheck))
 	case err == nil:
-		return newCheck(id, name, ok(fmt.Sprintf("%s is valid; the node runs in %s mode", path, r.cfg.Node.Mode)))
+		findings := []finding{ok(fmt.Sprintf("%s is valid; the node runs in %s mode", path, r.cfg.Node.Mode))}
+		return newCheck(id, name, append(append(findings, r.memoryFindings()...), r.namedFindings()...)...)
 	case errors.Is(err, fs.ErrNotExist) && r.cfg == nil:
 		return newCheck(id, name, problem(fmt.Sprintf("there is no configuration file at %s", path),
 			"create one: sudo obied setup"))
@@ -48,6 +53,58 @@ func (r *run) checkConfig() Check {
 	default:
 		return newCheck(id, name, problem(fmt.Sprintf("%s: %v", path, err), recheck))
 	}
+}
+
+// memoryFindings warn if the node may need more memory than this server can
+// spare, or than its own limit.
+func (r *run) memoryFindings() []finding {
+	if r.env.Memory == nil {
+		return nil
+	}
+	total, err := r.env.Memory()
+	limits := memory.Of(r.cfg)
+	if err != nil || limits.Fits(total) {
+		return nil
+	}
+	text := fmt.Sprintf("the limits do not fit this server: with store.max_indicators %d the node can use up to %s of its %s of memory",
+		limits.MaxIndicators, limits.Peak(), total)
+	if limits.MemoryLimit != 0 && limits.Peak() > limits.MemoryLimit {
+		text = fmt.Sprintf("node.memory_limit %s is too little for store.max_indicators %d, which needs up to %s",
+			limits.MemoryLimit, limits.MaxIndicators, limits.Peak())
+	}
+	next := fmt.Sprintf("in %s set %s, then restart: sudo systemctl restart obied (documentation/operations/setup.md#memory-on-a-small-server)",
+		r.env.ConfigPath, memory.Propose(total))
+	if total < memory.Least*100/memory.MaxPercent {
+		return []finding{warn(text, next+"; more memory would be better: a node needs at least "+memory.Least.String())}
+	}
+	return []finding{warn(text, next)}
+}
+
+// namedFindings warn about host names of the allow-list that do not resolve
+// and provider sets that are stale or cannot be used.
+func (r *run) namedFindings() []finding {
+	allow := sovereignty.CheckNamed(r.ctx, r.cfg.Allowlist, r.env.Allowlist)
+	var out []finding
+	for _, h := range allow.Hosts() {
+		if h.Err != nil {
+			out = append(out, warn(fmt.Sprintf("allowlist.hosts: %s (%s) does not resolve: %v", h.Name, h.Host, h.Err),
+				"check the name: getent hosts "+h.Host+"; the node keeps protecting the last known addresses, if any"))
+		}
+	}
+	for _, s := range allow.Sets() {
+		switch {
+		case errors.Is(s.Err, fs.ErrPermission) && r.env.Euid() != 0:
+			out = append(out, warn(fmt.Sprintf("allowlist.sets: cannot read %s as user %s", s.Path, r.me()), r.asRoot()))
+		case s.Err != nil:
+			out = append(out, warn(fmt.Sprintf("allowlist.sets: %s cannot be used: %s", s.Path, strings.Join(strings.Fields(s.Err.Error()), " ")),
+				"put a complete file in its place; the node keeps protecting the networks it last read from it, if any"))
+		case s.Stale(r.env.Now()):
+			out = append(out, warn(fmt.Sprintf("allowlist.sets: %s (%s) was updated %s, longer ago than its max_age of %s, or its date is wrong",
+				s.Path, s.Name, s.UpdatedAt.Format(time.DateOnly), config.Duration(s.MaxAge)),
+				"compare it with its source, "+s.Source+", and write today's date as updated"))
+		}
+	}
+	return out
 }
 
 // plural returns "1 problem" or "n problems".

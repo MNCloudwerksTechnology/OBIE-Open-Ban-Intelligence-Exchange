@@ -214,6 +214,68 @@ state and 22.0 MiB of audit log. How to read them:
   higher CPU shares there, and a node that stops keeping up with fewer
   verdicts; memory and disk do not depend on the processor.
 
+## On a server with 1 or 2 GB
+
+Do the limits that `obied setup` proposes on a
+[small server](setup.md#memory-on-a-small-server) leave enough memory for a
+website and its database? Measured on 2026-12-24 on two virtual machines
+with two processor cores each (of an AMD Ryzen 9 7950X3D) and no swap:
+
+- **1 GB:** Debian 13, 967 MiB usable, with WordPress on Apache and MariaDB.
+- **2 GB:** Ubuntu 24.04, 1,967 MiB usable, with WordPress on nginx and
+  MariaDB.
+
+Both ran `obied` of the coming release in enforce mode with nftables, an
+audit log and the limits the setup chose. Two trusted peers reported the same
+70,000 addresses, 140,000 verdicts in 10 minutes: more than five times what
+the 1 GB node may hold. `mesh.rate_limit` was raised to let them through, and
+`decision.threshold` lowered to 1.2 so that the two peers together block.
+Every second a script read the node's memory and fetched the WordPress front
+page.
+
+| | 1 GB | 2 GB |
+|---|---:|---:|
+| `node.memory_limit` | 290 MiB | 590 MiB |
+| `store.max_indicators` | 26,000 | 124,000 |
+| `enforce.max_entries` | 26,000 | 100,000 |
+| Verdicts held at the end | 26,000 (the limit) | 124,000 (the limit) |
+| Peak RSS | 282 MiB (29 % of the memory) | 609 MiB (31 %) |
+| of it the node's own data (anonymous memory) | 214 MiB | 502 MiB |
+| Peak of the service with its cached files | 370 MiB | 655 MiB |
+| Least memory still available on the server | 208 MiB | 972 MiB |
+| Processor, average over the flood | 64 % of one core | 119 % of one core |
+| State directory | 53 MiB | 73 MiB |
+| Audit log | 62 MiB | 58 MiB |
+| Processes ended for lack of memory | 0 | 0 |
+| Restarts of MariaDB or `obied` | 0 | 0 |
+| WordPress front page: median, 95 %, longest | 59, 115, 418 ms | 67, 135, 454 ms |
+
+Without verdicts, the node on the 1 GB server used 44 MiB of memory (RSS),
+under 1 % of a core and 1 MiB of disk; with 10,000 verdicts and 5,000 blocks,
+130 MiB, 14 MiB of state and 4 MiB of audit log.
+
+- **The share holds.** The node stayed below 40 % of the memory, cached
+  files included. The kernel takes back the pages of those files when another
+  program needs them.
+- **The final build**, which also [counts what is dropped](#counting-what-is-dropped),
+  was measured again on the 1 GB server with 107,000 verdicts in 8 minutes. It
+  peaked at 324 MiB (34 %) for a moment and at 285 MiB in the readings taken
+  every second, 373 MiB with cached files. No process was ended and every
+  WordPress request was answered.
+- **A full store forgets.** Once the 1 GB node held 26,000 verdicts, each new
+  one replaced the one that expires first. One peer sent faster than the
+  other, so in the end the node no longer held both verdicts on an address
+  at the same time, and it blocked nothing: up to about 12,000 blocks before,
+  none at the end. A flood from a trusted peer can do that on a server of any
+  size; a lower limit makes it sooner. Alert on
+  `obie_store_evictions_total`.
+- **Reports of peers without trust** cost about the same. On the 1 GB server,
+  96,000 verdicts of two peers with weight 0 in under 5 minutes took the node
+  to 313 MiB at the most (32 %), ended no process and left every WordPress
+  request answered (95 % within 77 ms).
+- **Without the limits**, an earlier build on the 1 GB server peaked at
+  374 MiB with 50,000 verdicts, and nothing would have stopped it there.
+
 ## Counting what is dropped
 
 Every element of the nftables sets has a counter

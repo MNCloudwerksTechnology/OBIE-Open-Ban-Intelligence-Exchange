@@ -94,7 +94,7 @@ func TestClientProblems(t *testing.T) {
 		{name: "allow-listed", program: "obiectl report", socket: stale,
 			err: api(http.StatusUnprocessableEntity, "refused: ipv4:85.20.0.1 overlaps the allow-listed network 85.20.0.0/16 (allowlist.cidrs); allow-listed addresses are never reported"),
 			id:  "address-protected", what: "nothing was reported: ipv4:85.20.0.1 overlaps the allow-listed network 85.20.0.0/16 (allowlist.cidrs)",
-			next: []string{"remove it from allowlist.cidrs, or from the file named above, and reload: sudo systemctl reload obied"}},
+			next: []string{"remove it from allowlist.cidrs, or from the file, host or set named above, and reload: sudo systemctl reload obied"}},
 		{name: "own address", program: "obiectl report", socket: stale,
 			err: api(http.StatusUnprocessableEntity, "refused: ipv4:85.21.0.1 overlaps this node's own address 85.21.0.1; a node never reports itself"),
 			id:  "address-protected", what: "nothing was reported: ipv4:85.21.0.1 overlaps this node's own address 85.21.0.1",

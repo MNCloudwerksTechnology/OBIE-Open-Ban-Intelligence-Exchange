@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-09-28
 - **Work package:** [#1660](https://openproject.niew.dev/work_packages/1660)
+- **Extended by:** [ADR 0046](0046-hosts-and-provider-sets-in-the-allow-list.md)
+  (host names and provider sets, refreshed without a reload)
 
 ## Context
 

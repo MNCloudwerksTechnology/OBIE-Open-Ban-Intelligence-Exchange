@@ -413,7 +413,7 @@ func (s *Service) checkAllowlist(ind obieproto.Indicator) error {
 				ErrRefused, ind.Key(), e.Prefix.Addr(), e.Label)
 		default:
 			from := "allowlist.cidrs"
-			if e.Source == sovereignty.SourceFile {
+			if e.Source != sovereignty.SourceConfig {
 				from = e.Label
 			}
 			return fmt.Errorf("%w: %s overlaps the allow-listed network %s (%s); allow-listed addresses are never reported",
