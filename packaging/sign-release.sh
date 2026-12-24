@@ -202,8 +202,9 @@ prepare() {
 	check_image arm64
 
 	# Last, but before "sign" finds SHA256SUMS in <dir>.
-	tar -xzf "$root/dist/release/obie-$version-linux-$(go env GOHOSTARCH).tar.gz" -C "$work"
-	"$here/interop-release.sh" "$(find "$work" -name obied -type f -perm -u+x)" || die "the cross-test failed; do not sign $TAG"
+	mkdir "$work/release"
+	tar -xzf "$root/dist/release/obie-$version-linux-$(go env GOHOSTARCH).tar.gz" -C "$work/release"
+	"$here/interop-release.sh" "$(find "$work/release" -name obied -type f -perm -u+x)" || die "the cross-test failed; do not sign $TAG"
 
 	cp "$work/draft/SHA256SUMS" "$work/release-key.pub" "$here/sign-release.sh" "$dir/"
 	echo "sign-release: the draft and the image $image@$digest are what $TAG builds."
