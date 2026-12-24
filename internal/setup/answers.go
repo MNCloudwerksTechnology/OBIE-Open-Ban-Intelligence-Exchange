@@ -233,9 +233,13 @@ func (a *Answers) AddAllow(p netip.Prefix) {
 	}
 }
 
-// serviceDropIn is the drop-in file of the shipped unit that Notes writes; a
-// name of its own leaves what `systemctl edit obied` wrote alone.
-const serviceDropIn = "/etc/systemd/system/obied.service.d/obie-directories.conf"
+// serviceDropIn and restoreDropIn are the drop-in files of the shipped units
+// that Notes writes; a name of their own leaves what `systemctl edit obied`
+// wrote alone. The boot step needs the state directory only.
+const (
+	serviceDropIn = "/etc/systemd/system/obied.service.d/obie-directories.conf"
+	restoreDropIn = "/etc/systemd/system/obied-restore.service.d/obie-directories.conf"
+)
 
 // Notes are what the operator must do besides writing the file for the
 // shipped systemd unit to work with these answers: it lets obied write only
@@ -262,11 +266,17 @@ func (a Answers) Notes() []string {
 	}
 	lines := append([]string{fmt.Sprintf("The shipped service runs as the user obie and may write only to %s and %s.\n"+
 		"Before you start the node, give it %s, which must hold nothing else:", ServiceStateDir, ServiceLogsDir, strings.Join(dirs, " and "))}, create...)
-	if len(allow) > 0 {
+	dropIn := func(file string, allow []string) {
 		lines = append(lines,
-			"  sudo install -d "+filepath.Dir(serviceDropIn),
-			"  printf '%s\\n' '[Service]' "+strings.Join(allow, " ")+" | sudo tee "+serviceDropIn,
-			"  sudo systemctl daemon-reload")
+			"  sudo install -d "+filepath.Dir(file),
+			"  printf '%s\\n' '[Service]' "+strings.Join(allow, " ")+" | sudo tee "+file)
+	}
+	if len(allow) > 0 {
+		dropIn(serviceDropIn, allow)
+		if !within(a.StateDir, ServiceStateDir) && !within(a.StateDir, ServiceLogsDir) {
+			dropIn(restoreDropIn, allow[:1]) // the state directory comes first
+		}
+		lines = append(lines, "  sudo systemctl daemon-reload")
 	}
 	return []string{strings.Join(lines, "\n")}
 }

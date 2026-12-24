@@ -117,7 +117,13 @@ func TestAddPeerAndAllow(t *testing.T) {
 
 func TestNotes(t *testing.T) {
 	const dropIn = "  sudo install -d /etc/systemd/system/obied.service.d\n"
-	const reload = " | sudo tee /etc/systemd/system/obied.service.d/obie-directories.conf\n  sudo systemctl daemon-reload"
+	const reload = " | sudo tee /etc/systemd/system/obied.service.d/obie-directories.conf\n"
+	// restore gives the boot step the state directory, and only that.
+	restore := func(dir string) string {
+		return "  sudo install -d /etc/systemd/system/obied-restore.service.d\n  printf '%s\\n' '[Service]' ReadWritePaths=" + dir +
+			" | sudo tee /etc/systemd/system/obied-restore.service.d/obie-directories.conf\n"
+	}
+	const load = "  sudo systemctl daemon-reload"
 	for _, tt := range []struct {
 		name, stateDir, auditLog string
 		want                     []string // the commands, in order; none: no note
@@ -126,14 +132,14 @@ func TestNotes(t *testing.T) {
 		{"no audit log", ServiceStateDir, "", nil},
 		{"both", "/srv/obie", "/srv/log/audit.jsonl", []string{
 			"-m 0700 /srv/obie ", "-m 0750 /srv/log ", dropIn +
-				"  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie ReadWritePaths=/srv/log" + reload}},
+				"  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie ReadWritePaths=/srv/log" + reload + restore("/srv/obie") + load}},
 		{"state directory", "/srv/obie", DefaultAuditLog, []string{
-			"-m 0700 /srv/obie ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie" + reload}},
+			"-m 0700 /srv/obie ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie" + reload + restore("/srv/obie") + load}},
 		{"log directory", ServiceStateDir, "/srv/log/audit.jsonl", []string{
-			"-m 0750 /srv/log ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/log" + reload}},
+			"-m 0750 /srv/log ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/log" + reload + load}},
 		// The state directory stays closed to the group.
 		{"one directory for both", "/srv/obie", "/srv/obie/audit.jsonl", []string{
-			"-m 0700 /srv/obie ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie" + reload}},
+			"-m 0700 /srv/obie ", dropIn + "  printf '%s\\n' '[Service]' ReadWritePaths=/srv/obie" + reload + restore("/srv/obie") + load}},
 		{"log in the state directory", ServiceStateDir, ServiceStateDir + "/audit.jsonl", nil},
 		{"below the service's own", ServiceStateDir + "/a", ServiceLogsDir + "/b/audit.jsonl", []string{
 			"-m 0700 /var/lib/obie/a ", "-m 0750 /var/log/obie/b "}},

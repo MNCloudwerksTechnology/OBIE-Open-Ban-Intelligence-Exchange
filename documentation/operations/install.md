@@ -141,7 +141,8 @@ enabled and disabled together with `obied`, runs as the same user in the same
 sandbox, without network sockets, and does nothing in
 [observe mode](../glossary.md#observe-mode). If a
 drop-in for `obied` changes the user, the path of the configuration or, with
-`ReadWritePaths=`, that of `node.state_dir`, give `obied-restore` one too.
+`ReadWritePaths=`, that of `node.state_dir`, give `obied-restore` one too. The commands `obied setup` prints for another
+state directory do that.
 
 ## Run the container image
 

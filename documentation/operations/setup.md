@@ -120,15 +120,16 @@ sudo obied setup --non-interactive \
 Without `--force`, an existing file is left alone and the assistant exits
 with status 1. The flags alone make the file, whatever the existing one
 holds: the assistant names every setting that replacing it takes away or
-changes, when it refuses and again before it replaces. The address of your SSH session is not added on its own in
-this mode: pass it with `--allow`, or the assistant ends with a lockout
-warning. A wrong answer exits with status 2 and names the flag.
+changes, when it refuses and again before it replaces. The address of your
+SSH session is not added on its own in this mode: pass it with `--allow`, or
+the assistant ends with a lockout warning. A wrong answer exits with status 2 and names the flag.
 
 The shipped service lets `obied` write only to `/var/lib/obie` and
 `/var/log/obie`. For other directories the assistant prints the commands
 that create them and allow them to the service, in a drop-in file of the
-unit (`/etc/systemd/system/obied.service.d/obie-directories.conf`). Copy
-them as they are before you start the node.
+unit (`/etc/systemd/system/obied.service.d/obie-directories.conf`), and for
+another state directory also to the [boot step](install.md#the-boot-step).
+Copy them as they are before you start the node.
 
 ## Check the node
 
