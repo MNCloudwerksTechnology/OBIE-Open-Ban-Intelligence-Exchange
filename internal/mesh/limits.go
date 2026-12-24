@@ -3,6 +3,7 @@ package mesh
 import (
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/connmgr"
@@ -112,7 +113,8 @@ func libraryLimits() *rcmgr.ScalingLimitConfig {
 // server with go-libp2p's own limits auto. It counts every connection it
 // refuses at g.
 func newResourceManager(c config.Connections, auto rcmgr.ConcreteLimitConfig, g *gate) (network.ResourceManager, error) {
-	rm, err := rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(resourceLimits(c, auto)), addressLimits(c.PerAddress)...)
+	limits := resourceLimits(c, auto)
+	rm, err := rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(limits), addressLimits(c.PerAddress)...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +123,8 @@ func newResourceManager(c config.Connections, auto rcmgr.ConcreteLimitConfig, g 
 		_ = rm.Close()
 		return nil, errors.New("go-libp2p's resource manager does not tell its connection limit")
 	}
+	set := limits.ToPartialLimitConfig()
+	g.room.inbound, g.room.handshakes = int(set.System.ConnsInbound), int(set.Transient.ConnsInbound)
 	return refusalCounter{limited, g}, nil
 }
 
@@ -180,28 +184,68 @@ func (r refusalCounter) OpenConnection(dir network.Direction, usefd bool, endpoi
 	scope, err := r.limitedResourceManager.OpenConnection(dir, usefd, endpoint)
 	if err != nil {
 		r.gate.refuse(dir, "", endpoint, limitRefusal(err))
+	}
+	if dir == network.DirInbound {
+		r.gate.room.opened(endpoint, err == nil)
+	}
+	if err != nil {
 		return nil, err
 	}
-	return peerCounter{scope, dir, endpoint, r.gate}, nil
+	return &peerCounter{ConnManagementScope: scope, dir: dir, endpoint: endpoint, gate: r.gate}, nil
 }
 
-// peerCounter is the scope of a connection; it counts the connection as
-// refused if its peer has too many already, which shows after the
-// handshake.
+// peerCounter is the scope of a connection. After the handshake, when its
+// peer is known, it refuses the connection if there is no room for a
+// stranger, and counts it as refused then or if the peer has too many
+// already.
 type peerCounter struct {
 	network.ConnManagementScope
 	dir      network.Direction
 	endpoint ma.Multiaddr
 	gate     *gate
+
+	// mu guards what the room counts of the connection.
+	mu           sync.Mutex
+	proven, done bool
 }
 
+// errStrangersFull refuses a stranger.
+var errStrangersFull = errors.New("the remaining connections are kept for the peers this node lists")
+
 // SetPeer assigns the connection to the peer id.
-func (p peerCounter) SetPeer(id peer.ID) error {
+func (p *peerCounter) SetPeer(id peer.ID) error {
+	if p.dir == network.DirInbound && !p.prove(id) {
+		p.gate.refuse(p.dir, id, p.endpoint, strangersFull)
+		return errStrangersFull
+	}
 	err := p.ConnManagementScope.SetPeer(id)
 	if err != nil {
 		p.gate.refuse(p.dir, id, p.endpoint, peerLimit)
 	}
 	return err
+}
+
+// prove takes the connection's place in the room.
+func (p *peerCounter) prove(id peer.ID) bool {
+	peers := p.gate.peers.Load()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.done || p.proven {
+		return true
+	}
+	p.proven = p.gate.room.prove(p.endpoint, peers.keepsRoom && !peers.lists(id))
+	return p.proven
+}
+
+// Done releases the connection. It may be called more than once.
+func (p *peerCounter) Done() {
+	p.ConnManagementScope.Done()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.dir == network.DirInbound && !p.done {
+		p.gate.room.closed(p.endpoint, p.proven)
+	}
+	p.done = true
 }
 
 // limitRefusal says which limit made OpenConnection fail with err.

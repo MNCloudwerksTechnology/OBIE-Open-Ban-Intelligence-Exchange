@@ -136,7 +136,7 @@ anyway.
 |------|-------|---------|
 | `GET /v1/status` | read | `obiectl status` |
 | `GET /v1/identity` | read | `obiectl identity` |
-| `GET /v1/peers` | read | `obiectl peers`; `external` is true for a peer of the [external group](federation.md#exchange-with-other-operators) |
+| `GET /v1/peers` | read | `obiectl peers`; `external` is true for a peer of the [external group](federation.md#exchange-with-other-operators); `refused` counts the connections refused within ten minutes before the node knew whose they were |
 | `GET /v1/outgoing` | read | This node's events that [wait to be sent](monitoring.md#events-waiting-to-be-sent), withdrawals first; `obiectl status` has their number |
 | `GET /v1/decisions` | read | `obiectl decisions` |
 | `GET /v1/decisions/{indicator}` | read | `obiectl explain` |

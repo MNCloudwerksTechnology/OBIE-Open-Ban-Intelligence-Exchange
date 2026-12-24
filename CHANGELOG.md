@@ -195,6 +195,14 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Fixed
 
+- **Strangers no longer lock out a listed peer.** In an open mesh, a node keeps a
+  quarter of its inbound connections for the peers it lists, lets such a peer
+  take the place of a stranger, and ends handshakes that hang while others wait.
+  Before, strangers could hold every connection of a small server. The limits
+  stay as they are, so such a node accepts a quarter fewer strangers. `obied
+  self-check` warns when a trusted peer may be among the refused connections, and
+  `GET /v1/peers` counts them
+  ([ADR 0058](documentation/adr/0058-room-for-listed-peers.md)).
 - **An extended block no longer lapses on kernels before Linux 6.12**, such as
   those of Ubuntu 24.04 and Debian 12. A block that was extended in its last
   five seconds still ended at the old time and came back with the next pass,

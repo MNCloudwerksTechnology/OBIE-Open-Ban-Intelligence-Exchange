@@ -39,6 +39,9 @@ type peerSet struct {
 	// external are the publishers that may not connect: their events come
 	// over other peers (config.Publisher.External).
 	external map[peer.ID]bool
+	// expects is set if a peer is listed that may connect. keepsRoom is set
+	// if connections are kept for it: strangers may connect as well.
+	expects, keepsRoom bool
 	// bootstrap are the peers to dial without this node, in the order of
 	// the configuration; dialed is the same by peer ID.
 	bootstrap []peer.AddrInfo
@@ -94,6 +97,8 @@ func newPeerSet(p Peering, self string) (*peerSet, error) {
 		s.bootstrap = append(s.bootstrap, pi)
 		s.dialed[pi.ID] = pi
 	}
+	s.expects = len(s.dialed) > 0 || s.listsOther(self)
+	s.keepsRoom = s.expects && !s.closed
 	return s, nil
 }
 
@@ -226,6 +231,7 @@ func (m *Mesh) applyPeers(h host.Host, next *peerSet) {
 			}
 		}
 	}
+	m.wg.Go(func() { m.gate.makeRoom(h.Network()) })
 	m.configuredGauge().Set(float64(len(next.bootstrap)))
 }
 

@@ -24,6 +24,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	"github.com/libp2p/go-libp2p/p2p/muxer/yamux"
 	basicconnmgr "github.com/libp2p/go-libp2p/p2p/net/connmgr"
 	"github.com/libp2p/go-libp2p/p2p/security/noise"
@@ -139,6 +140,9 @@ type Testing struct {
 	NewHost func(key crypto.PrivKey, cm connmgr.ConnManager) (host.Host, error)
 	// Gossip holds the hooks of the node's gossip.
 	Gossip gossip.Testing
+	// Memory, if set, replaces the memory of the server, from which
+	// go-libp2p derives its limits.
+	Memory int64
 }
 
 // Mesh is the libp2p host as a lifecycle subsystem. It implements
@@ -324,6 +328,14 @@ func (m *Mesh) Start(context.Context) error {
 	return nil
 }
 
+// libraryLimits returns go-libp2p's own limits for this server.
+func (m *Mesh) libraryLimits() rcmgr.ConcreteLimitConfig {
+	if memory := m.opts.Testing.Memory; memory > 0 {
+		return libraryLimits().Scale(memory/8, 512)
+	}
+	return libraryLimits().AutoScale()
+}
+
 // newHost creates the libp2p host listening on m.listen.
 func (m *Mesh) newHost() (host.Host, error) {
 	key, err := newHostKey(m.id)
@@ -343,7 +355,7 @@ func (m *Mesh) newHost() (host.Host, error) {
 		}
 		return h, nil
 	}
-	rm, err := newResourceManager(m.opts.Limits, libraryLimits().AutoScale(), m.gate)
+	rm, err := newResourceManager(m.opts.Limits, m.libraryLimits(), m.gate)
 	if err != nil {
 		_ = cm.Close()
 		return nil, fmt.Errorf("resource manager: %w", err)

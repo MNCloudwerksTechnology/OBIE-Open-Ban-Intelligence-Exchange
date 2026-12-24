@@ -881,6 +881,9 @@
               "$ref": "#/components/schemas/PeerResponse"
             },
             "type": "array"
+          },
+          "refused": {
+            "$ref": "#/components/schemas/RefusedResponse"
           }
         },
         "required": [
@@ -924,6 +927,26 @@
           "source",
           "updated_at",
           "stale"
+        ],
+        "type": "object"
+      },
+      "RefusedResponse": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "last_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "last_at",
+          "last_reason"
         ],
         "type": "object"
       },

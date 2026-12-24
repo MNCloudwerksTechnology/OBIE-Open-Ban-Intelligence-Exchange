@@ -214,6 +214,7 @@ func (r *run) checkPeers() Check {
 				"or see documentation/operations/federation.md")}, self...)...)
 	}
 	connected := map[string]bool{}
+	var refused *admin.RefusedResponse
 	if r.running() {
 		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
 		peers, err := r.node.Peers(ctx)
@@ -224,6 +225,7 @@ func (r *run) checkPeers() Check {
 		for _, p := range peers.Peers {
 			connected[p.PeerID] = true
 		}
+		refused = peers.Refused
 	}
 	var findings []finding
 	if len(bootstrap) == 0 {
@@ -235,10 +237,41 @@ func (r *run) checkPeers() Check {
 			findings = append(findings, r.peerFinding(p, connected[p.peerID]))
 		}
 	}
+	if f, ok := refusedFinding(refused, publishers, connected); ok {
+		// The first finding is the summary; a peer locked out outranks
+		// that others are connected.
+		findings = append([]finding{f}, findings...)
+	}
 	if r.denied() {
 		findings = append(findings, r.cannotAsk("which peers are connected"))
 	}
 	return newCheck(id, name, append(findings, self...)...)
+}
+
+// maxNamed is how many peers a finding names.
+const maxNamed = 3
+
+// refusedFinding warns if the node refuses connections while trusted peers
+// are not connected. Whose they are shows only after a handshake, which a
+// refused connection never gets.
+func refusedFinding(refused *admin.RefusedResponse, publishers []config.Publisher, connected map[string]bool) (finding, bool) {
+	var missing []string
+	for _, p := range publishers {
+		if !connected[p.PeerID] {
+			missing = append(missing, p.Name)
+		}
+	}
+	if refused == nil || refused.Count == 0 || len(missing) == 0 {
+		return finding{}, false
+	}
+	names := strings.Join(missing[:min(len(missing), maxNamed)], ", ")
+	if more := len(missing) - maxNamed; more > 0 {
+		names += fmt.Sprintf(" and %d more", more)
+	}
+	return warn(fmt.Sprintf("the node refused %s in the last 10 minutes before it knew whose they were (last reason: %s); "+
+		"trusted peers that are not connected may be among them: %s", plural(refused.Count, "connection"), refused.LastReason, names),
+		"add the addresses of these peers to mesh.bootstrap or the roster and reload, so that this node dials them; "+
+			"for the reason see documentation/operations/troubleshooting.md#no-peers"), true
 }
 
 // selfPeerID returns this node's peer ID: as the running node tells it, or

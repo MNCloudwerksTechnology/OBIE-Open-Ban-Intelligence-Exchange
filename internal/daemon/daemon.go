@@ -358,6 +358,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		Identity:  admin.NewIdentityResponse(id),
 		Status:    mgr.Status,
 		Peers:     func() []admin.PeerResponse { return append(peerResponses(m.Peers()), others.peerResponses()...) },
+		Refused:   func() *admin.RefusedResponse { return refusedResponse(m.Refused(), others.refused()) },
 		Explain: func(ind obieproto.Indicator) (admin.DecisionResponse, error) {
 			d, err := engine.Explain(ind)
 			if err != nil {
@@ -477,6 +478,25 @@ func multiaddrStrings(addrs []ma.Multiaddr) []string {
 	out := make([]string, len(addrs))
 	for i, a := range addrs {
 		out[i] = a.String()
+	}
+	return out
+}
+
+// refusedResponse adds up what the mesh and the external group refused; nil
+// if neither refused anything.
+func refusedResponse(groups ...mesh.Refused) *admin.RefusedResponse {
+	var out *admin.RefusedResponse
+	for _, r := range groups {
+		if r.Count == 0 {
+			continue
+		}
+		if out == nil {
+			out = &admin.RefusedResponse{}
+		}
+		out.Count += r.Count
+		if r.LastAt.After(out.LastAt) {
+			out.LastAt, out.LastReason = r.LastAt.UTC(), r.LastReason
+		}
 	}
 	return out
 }

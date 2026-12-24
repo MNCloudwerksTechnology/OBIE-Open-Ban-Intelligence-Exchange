@@ -90,6 +90,13 @@ func (g *externalGroup) peerResponses() []admin.PeerResponse {
 	return out
 }
 
+func (g *externalGroup) refused() mesh.Refused {
+	if g == nil {
+		return mesh.Refused{}
+	}
+	return g.mesh.Refused()
+}
+
 func (g *externalGroup) knownPeers() []mesh.KnownPeer {
 	if g == nil {
 		return nil

@@ -81,6 +81,20 @@ func NewIdentityResponse(id identity.Identity) IdentityResponse {
 // PeersResponse is the JSON body of GET /v1/peers.
 type PeersResponse struct {
 	Peers []PeerResponse `json:"peers"`
+	// Refused sums up connections the node refused lately; omitted if there
+	// were none.
+	Refused *RefusedResponse `json:"refused,omitempty"`
+}
+
+// RefusedResponse sums up the connections of other nodes that this one
+// refused within the last ten minutes before it knew whose they were. A
+// trusted peer may be among them.
+type RefusedResponse struct {
+	Count  int       `json:"count"`
+	LastAt time.Time `json:"last_at"`
+	// LastReason is the reason of the last one, as in
+	// obie_peers_refused_total.
+	LastReason string `json:"last_reason"`
 }
 
 // PeerResponse describes one connected mesh peer.
@@ -144,6 +158,9 @@ type Info struct {
 	Status func() []lifecycle.Status
 	// Peers lists the connected mesh peers; no peers when nil.
 	Peers func() []PeerResponse
+	// Refused sums up the connections refused lately; nil, or a nil result,
+	// for none.
+	Refused func() *RefusedResponse
 	// Explain explains the decision on a normalized indicator; the
 	// explanation endpoint answers 503 when nil.
 	Explain func(obieproto.Indicator) (DecisionResponse, error)
@@ -249,6 +266,9 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 		resp := PeersResponse{Peers: []PeerResponse{}}
 		if info.Peers != nil {
 			resp.Peers = append(resp.Peers, info.Peers()...)
+		}
+		if info.Refused != nil {
+			resp.Refused = info.Refused()
 		}
 		writeJSON(w, resp, log)
 	})

@@ -11,6 +11,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
+	manet "github.com/multiformats/go-multiaddr/net"
 )
 
 // refusal is why the gate refused a connection: the reason label of
@@ -31,12 +32,17 @@ const (
 	addressRate refusal = "address_rate"
 	// peerLimit: the peer has too many connections already.
 	peerLimit refusal = "peer_limit"
+	// strangersFull: the rest of the connections is kept for the peers the
+	// configuration lists.
+	strangersFull refusal = "kept_for_listed"
+	// handshakeSlow: the handshake hung while others waited.
+	handshakeSlow refusal = "handshake_slow"
 	// otherLimit is any other limit of go-libp2p.
 	otherLimit refusal = "other_limit"
 )
 
 // refusals lists every reason, to initialize the metric.
-var refusals = [...]refusal{notListed, connectionLimit, addressLimit, addressRate, peerLimit, otherLimit}
+var refusals = [...]refusal{notListed, connectionLimit, addressLimit, addressRate, peerLimit, strangersFull, handshakeSlow, otherLimit}
 
 // refusalLogInterval is the shortest time between two logged refusals:
 // strangers must not fill the log.
@@ -52,6 +58,8 @@ type gate struct {
 	self  peer.ID
 	peers *atomic.Pointer[peerSet]
 	log   *slog.Logger
+	// room keeps connections for the listed peers.
+	room room
 
 	// logMu guards when a refusal was last logged and how many were not
 	// since.
@@ -91,6 +99,9 @@ func (g *gate) refuse(dir network.Direction, id peer.ID, addr ma.Multiaddr, why 
 		label = directionOutbound
 	}
 	peersRefused.WithLabelValues(label, string(why)).Inc()
+	if dir == network.DirInbound && id == "" {
+		g.room.unidentified(why)
+	}
 
 	now := time.Now()
 	g.logMu.Lock()
@@ -125,8 +136,20 @@ func (g *gate) InterceptPeerDial(id peer.ID) bool {
 func (g *gate) InterceptAddrDial(peer.ID, ma.Multiaddr) bool { return true }
 
 // InterceptAccept allows every inbound connection to start its handshake,
-// which proves the peer ID.
-func (g *gate) InterceptAccept(network.ConnMultiaddrs) bool { return true }
+// which proves the peer ID. It ends handshakes that hang if there is no room
+// for another one. A QUIC connection comes here after its handshake, for
+// which QUIC itself allows five seconds.
+func (g *gate) InterceptAccept(c network.ConnMultiaddrs) bool {
+	conn, ok := c.(manet.Conn)
+	if !ok || !g.peers.Load().expects {
+		return true
+	}
+	for _, slow := range g.room.accepted(conn) {
+		g.refuse(network.DirInbound, "", slow.conn.RemoteMultiaddr(), handshakeSlow)
+		_ = slow.conn.Close()
+	}
+	return true
+}
 
 // InterceptSecured closes a connection right after the handshake, before
 // any stream, if the peer is not admitted.
@@ -151,7 +174,9 @@ func (g *gate) notifiee() network.Notifiee {
 	return &network.NotifyBundle{ConnectedF: func(n network.Network, c network.Conn) {
 		// Close waits for the notifications.
 		if g.connection(c.RemotePeer()) != admitted {
-			go func() { _ = c.Close() }() // Close waits for the notifications.
+			go func() { _ = c.Close() }()
+		} else if g.room.excess() > 0 {
+			go g.makeRoom(n)
 		}
 	}}
 }

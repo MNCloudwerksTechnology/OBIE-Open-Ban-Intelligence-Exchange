@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -270,6 +271,37 @@ func TestCheckPeersTrustedOnly(t *testing.T) {
 	assertCheck(t, h.run(t, "peers"), OK, "1 peer trusted, none in mesh.bootstrap")
 	h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
 	assertCheck(t, h.run(t, "peers"), Warning, "none of the 1 trusted peer is connected", "add their addresses to mesh.bootstrap")
+	h.node.peers = []admin.PeerResponse{{PeerID: friendID}}
+	assertCheck(t, h.run(t, "peers"), OK, "1 of 1 trusted peer connected")
+}
+
+// TestCheckPeersRefused: while the node refuses connections, a trusted peer
+// that is not connected may be locked out, and the check says so although
+// other peers are connected.
+func TestCheckPeersRefused(t *testing.T) {
+	h := newTestHost(t, "trust:\n  publishers:\n    - {peer_id: "+friendID+", name: friend, weight: 1}\n    - {peer_id: "+partnerID+", name: partner, weight: 1}\n")
+	h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
+	h.node.peers = []admin.PeerResponse{{PeerID: friendID}}
+	assertCheck(t, h.run(t, "peers"), OK, "1 of 2 trusted peers connected")
+	h.node.refused = &admin.RefusedResponse{Count: 12, LastReason: "connection_limit"}
+	c := h.run(t, "peers")
+	assertCheck(t, c, Warning, "refused 12 connections in the last 10 minutes before it knew whose they were (last reason: connection_limit)",
+		"add the addresses of these peers to mesh.bootstrap")
+	if !strings.HasSuffix(c.Summary, "may be among them: partner") || !slices.Contains(c.Details, "1 of 2 trusted peers connected") {
+		t.Errorf("check = %+v", c)
+	}
+	h.node.peers = []admin.PeerResponse{{PeerID: friendID}, {PeerID: partnerID}}
+	assertCheck(t, h.run(t, "peers"), OK, "2 of 2 trusted peers connected")
+}
+
+// TestCheckPeersExternal: publishers that may not connect are not missed, but
+// somebody has to deliver their verdicts.
+func TestCheckPeersExternal(t *testing.T) {
+	const closed = "mesh: {membership: closed}\ntrust:\n  publishers:\n    - {peer_id: " + partnerID + ", name: partner, weight: 1, external: true}\n"
+	h := newTestHost(t, closed)
+	h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
+	assertCheck(t, h.run(t, "peers"), Warning, "1 publisher listed with external: true, and no peer that delivers", "list the hub")
+	h.writeConfig(t, closed+"    - {peer_id: "+friendID+", name: hub, weight: 1}\n")
 	h.node.peers = []admin.PeerResponse{{PeerID: friendID}}
 	assertCheck(t, h.run(t, "peers"), OK, "1 of 1 trusted peer connected")
 }
