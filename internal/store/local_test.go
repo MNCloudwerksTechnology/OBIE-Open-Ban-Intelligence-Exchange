@@ -137,3 +137,32 @@ func TestCrossings(t *testing.T) {
 		t.Errorf("a dropped crossing: %v", err)
 	}
 }
+
+// TestCrossingMaxAge: a limit set later also ends what waits to pass, which
+// holds an address.
+func TestCrossingMaxAge(t *testing.T) {
+	clk, ctx, dir := newClock(), context.Background(), t.TempDir()
+	s := New(dir, discardLogger(), Options{Now: clk.Now})
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	old := verdict(pubA, ipv4("85.0.0.1"), clk.Now().Add(-25*time.Hour), 48*time.Hour)
+	young := verdict(pubA, ipv4("85.0.0.2"), clk.Now().Add(-23*time.Hour), 48*time.Hour)
+	for _, ev := range []*obieproto.Event{old, young} {
+		if err := s.SaveCrossing(WayOut, ev, true, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s = New(dir, discardLogger(), Options{Now: clk.Now, MaxAge: 24 * time.Hour})
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Stop(ctx) }()
+	list, err := s.WaitingCrossings(WayOut)
+	if err != nil || len(list) != 1 || list[0].ID != young.ID {
+		t.Errorf("waiting = %+v, %v; want only %s", list, err, young.ID)
+	}
+}
