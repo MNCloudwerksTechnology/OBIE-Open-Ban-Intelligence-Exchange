@@ -8,6 +8,17 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Added
 
+- **Exchange with other operators, by consent.** A hub can keep the nodes of
+  other operators in a group of their own (`external.listen`,
+  `external.peers`). Between it and your fleet nothing passes until you allow
+  it: `external.export: opted_in` sends the verdicts of the publishers marked
+  `export: true`, `external.import` takes theirs in. A withdrawal follows every
+  verdict that went out, also after the consent ended
+  ([guide](documentation/operations/federation.md#exchange-with-other-operators),
+  [ADR 0056](documentation/adr/0056-external-peers-and-consent.md)).
+- **Keep reports to yourself.** With `mesh.publish: false` a node's own reports
+  block on it alone, and no peer learns of them
+  ([guide](documentation/operations/federation.md#keep-reports-to-yourself)).
 - **Nothing you withdraw gets lost in a burst.** The node sends its own
   events no faster than peers accept them, 8 a second by default
   (`mesh.send_limit`), withdrawals before reports. What waits is on disk and

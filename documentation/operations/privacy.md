@@ -18,6 +18,8 @@ entry stays without [`node.retention`](#limit-how-long).
 | **Ended verdicts**, withdrawn or expired | the same | Trace a past block back to its cause | 30 days after they would have expired (`store.ended_retention`) | Nobody |
 | **IDs of events seen**, without an address | the same | Ignore repeated events | Until the event expires, at most 30 days | Nobody |
 | **Events waiting to be sent** | the same | Send them after a restart | Until sent or expired, at most 30 days | Every node of the mesh |
+| **Reports kept here**, with [`mesh.publish: false`](federation.md#keep-reports-to-yourself): the IDs of this node's verdicts that no peer has | the same | Never send them, and withdraw the earlier one that peers still have | Until the verdict expires, at most 30 days | Nobody |
+| **What passed to and from [external peers](federation.md#exchange-with-other-operators)**: IDs of events and their publishers; the event itself, with its address, while it waits | the same | Send the withdrawal to everyone who got the verdict | Until the verdict expires, at most 30 days | The event: the external peers, or the mesh if it came from them |
 | **Blocks and their counts**: address or range, begin, end, dropped packets, who reported it first (this node, another, the operator) | the same | `obiectl enforced` and `obiectl summary` | While blocked, then 30 days (`store.ended_retention`) | Nobody. The totals per day name no address and stay |
 | **[Overrides](../glossary.md#override)**: address or range, your note, times | the same; `db/OVERRIDES` while the disk is full | Your exceptions | Until they end or you remove them, then 7 days if they expired | Nobody |
 | **Audit log**, if switched on: every decision, override, report and withdrawal with its address, and the operator's user name | `/var/log/obie/audit.jsonl` and the files it was rotated to | Explain afterwards who decided what | Until you rotate it | Your log collector, if you set one up |
@@ -37,7 +39,10 @@ Fail2Ban keeps its own database and log.
 
 Every node of the mesh gets your node's verdicts, also a node you never heard
 of if the mesh is open. A [closed mesh](federation.md#run-a-closed-mesh) limits
-them to the listed nodes.
+them to the listed nodes, and [`mesh.publish:
+false`](federation.md#keep-reports-to-yourself) to your own. A hub that
+[exchanges with other operators](federation.md#exchange-with-other-operators)
+sends them the verdicts of the publishers that agreed.
 
 ## Limit how long
 

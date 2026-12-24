@@ -151,13 +151,13 @@ func (m *Mesh) SetPeers(p Peering) error {
 		return err
 	}
 	if next.closed && len(next.dialed) == 0 && !next.listsOther(m.id.PeerID()) {
-		what, nextStep := "the mesh is closed and no peer is listed: every connection is refused",
-			"list the peers in a roster file (roster.files) or in trust.publishers and reload, or set mesh.membership: open"
 		if m.opts.External {
-			what, nextStep = "no external peer is listed: every connection to external.listen is refused",
-				"list the peers in external.peers and reload, or empty external.listen and restart"
+			m.log.Warn("no external peer is listed: every connection to external.listen is refused",
+				"next", "list the peers in external.peers and reload, or empty external.listen and restart")
+		} else {
+			m.log.Warn("the mesh is closed and no peer is listed: every connection is refused",
+				"next", "list the peers in a roster file (roster.files) or in trust.publishers and reload, or set mesh.membership: open")
 		}
-		m.log.Warn(what, "next", nextStep)
 	}
 	for _, addr := range next.self {
 		m.log.Info("ignoring bootstrap peer: it is this node", "address", addr.String())

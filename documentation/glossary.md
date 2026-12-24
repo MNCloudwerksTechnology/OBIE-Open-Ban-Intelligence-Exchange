@@ -45,6 +45,13 @@ A fingerprint of the log lines behind a verdict, made on your server; it
 cannot be turned back into the lines. Only the fingerprint and the number
 of events are shared, the log lines themselves never leave your server.
 
+## External peer
+
+A [node](#node) of another operator that your node keeps apart from its
+[mesh](#mesh): it gets only [verdicts](#verdict) of the
+[publishers](#publisher) that agreed, and has an address of its own to
+connect to ([guide](operations/federation.md#exchange-with-other-operators)).
+
 ## Fail2Ban
 
 A widely used program that watches log files and bans an address after

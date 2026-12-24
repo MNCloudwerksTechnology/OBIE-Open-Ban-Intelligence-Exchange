@@ -117,6 +117,7 @@ internal/           all non-public code (one package per concern listed above)
   blocking/         emergency stop and trial above node.mode, kept in the state directory (ADR 0040)
   enforce/          mode gate, reconciler and enforcement backends (dryrun)
   eventtrace/       per-event trace (mesh.trace_path): write, read, join into hop counts and paths
+  external/         passes events between the mesh and the external peers, by consent, with a ledger for withdrawals (ADR 0056)
   gossip/           GossipSub topic: validation, dedupe, rate limits, Publish, metrics, tracer, peer scores
   httpserver/       HTTP server as a lifecycle subsystem
   identity/         persistent Ed25519 node key (<state_dir>/node.key); peer ID, signing
@@ -292,6 +293,17 @@ Only the packages that exist today are listed in detail; the remaining
   peers ignore for good what comes too fast. Outcomes are counted in
   `obie_events_received_total` and reported through the `gossip.Metrics`
   interface (ADR 0009).
+- **External peers.** With `external.listen` the node has a second `mesh.Mesh`
+  (`external`): its own libp2p host and topic, always closed. The two share the
+  store and nothing else; a peer in `external.peers` is excluded from the first
+  whatever else lists it. Only `internal/external` moves events between them,
+  after `gossip` stored them: it asks the policy (`external.export` and the
+  publisher's `export`, `external.import`), records the crossing in the store
+  *before* it sends, and passes a revocation if and only if its verdict was
+  recorded. Never connect the hosts, publish on the external one
+  (`gossip.Options.OnlyPass`) or relay between them in another way. With
+  `mesh.publish: false` the node's verdicts go to `store.PutLocal` and never
+  into the outgoing queue (ADR 0056).
 - **Retention and erasure.** A new store of addresses must obey
   `node.retention` and be covered by `obiectl erase`: `daemon.eraser` withdraws
   the node's own verdicts, then erases `store`, the firewall, `tally` and

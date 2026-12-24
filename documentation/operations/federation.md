@@ -252,6 +252,91 @@ Before you close a mesh:
 The log names a refused peer (`connection refused`), at most once every ten
 seconds.
 
+## Exchange with other operators
+
+A hub of your fleet can exchange verdicts with other operators without
+putting them into your mesh. They form a second group, the
+[external peers](../glossary.md#external-peer), and connect to an address of
+their own. **Between the two groups nothing passes until you allow it**: no
+verdict, and no announcement that there is one.
+
+```yaml
+mesh:
+  membership: closed              # required
+  listen: [/ip4/0.0.0.0/tcp/4001] # your fleet
+external:
+  listen: [/ip4/0.0.0.0/tcp/4002] # the other operators
+  peers:
+    - peer_id: 12D3KooWPartner
+      name: partner
+      weight: 0.5
+      addresses: [/dns4/hub.partner.example/tcp/4001] # leave out if they dial you
+  export: opted_in # or none (default), or all
+  import: true     # default: false
+```
+
+Changing `external.listen` needs a restart; everything else is applied by a
+reload. The partner needs nothing special: for them, your hub is an ordinary
+peer whose address ends in `/tcp/4002`. To count your verdicts, they list the
+peer IDs of the **publishers**, not only that of the hub.
+
+**Export** decides whose verdicts leave. With `opted_in`, list each publisher
+that agreed, in `trust.publishers` or in the [roster](#manage-a-fleet-with-a-roster)
+(if it is in both, both must say so):
+
+```yaml
+publishers:
+  - {peer_id: 12D3KooWServer, name: web-1, weight: 1, export: true}
+```
+
+The hub's own reports follow the same rule: list its own peer ID with
+`export: true` to send them.
+
+**Import** decides whether the partners' verdicts come in. They count on the
+hub with the weight you gave them, and pass on to your fleet. A server of the
+fleet with a closed mesh also has to list those publishers, or it drops their
+verdicts. Import also passes the partners' verdicts to each other.
+
+What to know:
+
+- **It starts now.** Verdicts that the hub had before the export or the consent
+  was switched on are not sent. The next report of the same address is.
+- **Withdrawals always follow.** Whoever got a verdict gets its withdrawal, also
+  after the consent or the export ended. Verdicts that have not left yet are
+  held back at once.
+- **Withdraw before the consent ends**, if the verdicts shall go as well. Ending
+  it only stops new ones; those the partners have count until they expire. If
+  the server reports the same address again after that, the new verdict stays
+  here, and withdrawing it does not reach the partners' older one.
+- **A partner that is offline misses what was sent**, as in any mesh.
+- **Close every way out.** The rule holds on this hub. A server that itself
+  connects to a partner, or another hub without these settings, sends
+  everything it relays.
+- What a partner got, they can [pass on and keep](privacy.md#what-other-nodes-keep).
+
+`sudo obiectl peers` shows external peers with `(external)`. Watch
+`obie_external_peers_connected` and
+`obie_external_events_total` ([metrics](monitoring.md#metrics)).
+
+## Keep reports to yourself
+
+A node can use the verdicts of others and publish none:
+
+```yaml
+mesh:
+  publish: false
+```
+
+Restart it (`sudo systemctl restart obied`). Its own reports, for example from
+Fail2Ban, still count and block on this node, but no peer learns of them, not
+even that one exists. `obiectl report` says `It counts on this node only`.
+Verdicts of other nodes are still received, relayed and acted on.
+
+What the node published before stays with the peers until it expires. Withdraw
+it with `sudo obiectl revoke --all`; withdrawals of what peers have are sent
+also while publishing is off. Reports kept back are not sent when you switch
+publishing on again; the next report of the address is.
+
 ## Manage a fleet with a roster
 
 If a program knows your servers, let it write their list to a file of its
