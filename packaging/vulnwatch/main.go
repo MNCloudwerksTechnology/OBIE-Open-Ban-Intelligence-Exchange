@@ -115,6 +115,10 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 
+	// The scanners are programs of others; they need no token.
+	if err := os.Unsetenv("TOKEN"); err != nil {
+		return err
+	}
 	supported, err := supportedLines(*policy)
 	if err != nil {
 		return err
