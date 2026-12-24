@@ -122,7 +122,7 @@ func runTeardownFirewall(args []string, stdout, stderr io.Writer) int {
 
 // runRestoreFirewall puts the blocks the stopped node has stored into the
 // table inet obie, as the unit obied-restore.service does before the network
-// starts (ADR 0041). SIGTERM, delivered as ctx, ends it.
+// starts (ADR 0042). SIGTERM, delivered as ctx, ends it.
 func runRestoreFirewall(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	const program = "obied restore-firewall"
 	fs := newFlagSet(program)

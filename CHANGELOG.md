@@ -50,6 +50,28 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Fixed
 
+- **Fail2Ban bans with very long log lines are reported.** The Fail2Ban
+  action no longer reads the matched log lines, so a ban is reported
+  whatever the attacker sends. Before, 128 KiB of matched lines kept the
+  action from starting. The verdicts of Fail2Ban bans therefore no longer
+  carry an evidence hash; `obie[evidence=true]` brings it back for jails
+  with short log lines ([guide](documentation/guides/fail2ban.md)). To get
+  the fix, install the new action and run `sudo fail2ban-client reload`.
+- **A restart of Fail2Ban no longer withdraws verdicts.** With
+  `revoke_on_unban=true`, stopping Fail2Ban revoked the verdict of every
+  ban, although the bans continue after the restart. The action now keeps
+  the verdicts of bans that Fail2Ban restores, and revokes them when the
+  restored ban ends, which it did not do before. Load the new action with
+  a reload as above: a restart would still run the old one first. If
+  Fail2Ban's `dbfile` is not the default, set it in the jail:
+  `obie[dbfile=…]`.
+- **A node no longer reports itself or its bootstrap peers.** Reports from
+  the command line, the web console and the Fail2Ban action are checked
+  against the allow-list the node decides by: its own and its bootstrap
+  peers' addresses, `allowlist.cidrs` and now also `allowlist.files`
+  ([ADR 0041](documentation/adr/0041-reports-follow-the-allow-list.md)).
+- **A reload also changes what may be reported.** An address added to the
+  allow-list was still reported until the next restart.
 - **Power loss.** Overrides, this node's own reports and its withdrawals are
   on disk before they are confirmed
   ([ADR 0037](documentation/adr/0037-durable-writes-and-full-disks.md)).
@@ -67,7 +89,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   also when `mesh.listen` names particular addresses. The documentation now
   says that an address added later is protected after a reload, and that of a
   peer only the addresses in `mesh.bootstrap` or a roster file are
-  ([ADR 0041](documentation/adr/0041-protected-addresses-strangers-and-boot.md)).
+  ([ADR 0042](documentation/adr/0042-protected-addresses-strangers-and-boot.md)).
 - **Event store.** What publishers without a trust weight can leave in it is
   bounded for all of them together, also withdrawals of verdicts the node has
   not seen (`obie_store_early_revocations`); trusted publishers have room of

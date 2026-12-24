@@ -87,7 +87,8 @@ func (m *publishingMesh) Held(id string) bool {
 
 // actionsFixture is a node's store, running engine, verdict service and
 // audit trail behind consoleActions and the admin API alike;
-// allowlist.cidrs is 85.20.0.0/16.
+// allowlist.cidrs is 85.20.0.0/16, the node's own address 85.21.0.1
+// and its bootstrap peer's 85.21.0.2.
 type actionsFixture struct {
 	st      *store.DB
 	engine  *decision.Engine
@@ -106,7 +107,10 @@ func newActionsFixture(t *testing.T) *actionsFixture {
 	}
 	cfg := config.Default()
 	cfg.Allowlist.CIDRs = []string{"85.20.0.0/16"}
-	allow, err := sovereignty.Build(context.Background(), &cfg, noHost, log)
+	cfg.Mesh.Bootstrap = []string{"/ip4/85.21.0.2/tcp/4001/p2p/" + self}
+	env := noHost
+	env.InterfaceAddrs = func() ([]netip.Addr, error) { return []netip.Addr{netip.MustParseAddr("85.21.0.1")}, nil }
+	allow, err := sovereignty.Build(context.Background(), &cfg, env, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +127,7 @@ func newActionsFixture(t *testing.T) *actionsFixture {
 	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
 	mesh := &publishingMesh{st: st, held: map[string]bool{}}
 	svc := verdicts.New(verdicts.Options{Store: st, Publisher: mesh, Signer: key, DefaultTTL: cfg.Decision.DefaultTTL.Std(),
-		MaxTTL: cfg.Decision.MaxTTL.Std(), Allowlist: []netip.Prefix{netip.MustParsePrefix("85.20.0.0/16")}}, log)
+		MaxTTL: cfg.Decision.MaxTTL.Std(), Allowlist: engine.Allowlist}, log)
 	trail := audit.New("", audit.Options{Mode: func() string { return "observe" }}, log)
 	overrides := storeOverrides{store: st, now: time.Now, audit: trail}
 	audited := auditedVerdicts{VerdictService: svc, audit: trail}
@@ -329,6 +333,12 @@ func TestConsoleActionsObeyTheAdminAPI(t *testing.T) {
 		{"allow-listed report", console.ActionRequest{Kind: console.ActionReport, Address: "85.20.1.1",
 			Report: console.ReportDetails{Protocol: "ssh", Reason: "password_bruteforce", Events: 1}},
 			admin.ReportsPath, `{"ip":"85.20.1.1","protocol":"ssh","reason":"password_bruteforce","events":1}`},
+		{"report on the node itself", console.ActionRequest{Kind: console.ActionReport, Address: "85.21.0.1",
+			Report: console.ReportDetails{Protocol: "ssh", Reason: "password_bruteforce", Events: 1}},
+			admin.ReportsPath, `{"ip":"85.21.0.1","protocol":"ssh","reason":"password_bruteforce","events":1}`},
+		{"report on a bootstrap peer", console.ActionRequest{Kind: console.ActionReport, Address: "85.21.0.2",
+			Report: console.ReportDetails{Protocol: "ssh", Reason: "password_bruteforce", Events: 1}},
+			admin.ReportsPath, `{"ip":"85.21.0.2","protocol":"ssh","reason":"password_bruteforce","events":1}`},
 		{"non-public report", console.ActionRequest{Kind: console.ActionReport, Address: "10.1.2.3",
 			Report: console.ReportDetails{Protocol: "ssh", Reason: "password_bruteforce", Events: 1}},
 			admin.ReportsPath, `{"ip":"10.1.2.3","protocol":"ssh","reason":"password_bruteforce","events":1}`},

@@ -10,7 +10,7 @@ import (
 )
 
 // Keys cost nothing, so whatever the store keeps for a publisher it does
-// not know must be bounded for all of them together (ADR 0041). Verdicts
+// not know must be bounded for all of them together (ADR 0042). Verdicts
 // are, by Options.MaxIndicators, and ended ones by Options.MaxEnded. This
 // file bounds the rest: early revocations — those of verdicts the store has
 // not seen — and the markers that make replays duplicates. The events of

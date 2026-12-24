@@ -52,7 +52,7 @@ state when a newer version is rolled back.
   group, so `admin.socket_group` must be the unit's `Group=`; obied skips
   the chown when the socket already has the group. `make check-unit` runs `systemd-analyze verify` (any warning
   fails) and requires an exposure of at most 3.0.
-  *Extended by [ADR 0041](0041-protected-addresses-strangers-and-boot.md):
+  *Extended by [ADR 0042](0042-protected-addresses-strangers-and-boot.md):
   a second unit, `obied-restore.service`, restores the blocks at boot.*
 - **install.sh** installs an extracted tarball: user and group `obie`,
   binaries into `$PREFIX/bin` (default `/usr/local`), the configuration only

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
+	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
@@ -130,15 +131,15 @@ func newFixture(t *testing.T, allowlist ...string) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Stop(context.Background()) })
-	prefixes := make([]netip.Prefix, len(allowlist))
+	entries := make([]sovereignty.Entry, len(allowlist))
 	for i, a := range allowlist {
-		prefixes[i] = netip.MustParsePrefix(a)
+		entries[i] = sovereignty.Entry{Prefix: netip.MustParsePrefix(a), Source: sovereignty.SourceConfig}
 	}
 	pub := &publisher{db: db, now: c.Now}
 	svc := New(Options{
 		Store: db, Publisher: pub, Signer: key,
 		DefaultTTL: 7 * day, MaxTTL: 30 * day,
-		Allowlist: prefixes, Now: c.Now,
+		Allowlist: func() *sovereignty.Allowlist { return sovereignty.NewAllowlist(entries...) }, Now: c.Now,
 	}, log)
 	return &fixture{svc: svc, db: db, dbDir: dbDir, pub: pub, clock: c, key: key, logs: &logs}
 }
@@ -390,6 +391,63 @@ func TestReportRefused(t *testing.T) {
 	if f.pub.count() != 0 {
 		t.Errorf("published %d events for refused reports", f.pub.count())
 	}
+}
+
+// TestReportFollowsAllowlist: every entry of the allow-list in effect is
+// refused with what it is, whatever its origin.
+func TestReportFollowsAllowlist(t *testing.T) {
+	entry := func(prefix string, src sovereignty.Source, label string) sovereignty.Entry {
+		return sovereignty.Entry{Prefix: netip.MustParsePrefix(prefix), Source: src, Label: label}
+	}
+	f := newFixture(t)
+	f.svc.opts.Allowlist = nil
+	f.report(t, sshReport(attacker, 1))
+	list := sovereignty.NewAllowlist(append(sovereignty.Builtin(),
+		entry("85.21.0.1/32", sovereignty.SourceSelf, "interface address, /ip4/0.0.0.0/tcp/4001"),
+		entry("2a01:4f8::1/128", sovereignty.SourceSelf, "interface address, /ip6/::/tcp/4001"),
+		entry("85.21.0.2/32", sovereignty.SourceBootstrap, "/ip4/85.21.0.2/tcp/4001"),
+		entry("85.20.0.0/16", sovereignty.SourceConfig, ""),
+		entry("85.22.0.7/32", sovereignty.SourceFile, "/etc/obie/allow.txt:3"))...)
+	f.svc.opts.Allowlist = func() *sovereignty.Allowlist { return list }
+
+	cidr := func(value string) obieproto.Indicator {
+		return obieproto.Indicator{Kind: obieproto.KindCIDR, Value: value}
+	}
+	cases := []struct {
+		ind  obieproto.Indicator
+		want string
+	}{
+		{ipv4("85.21.0.1"), "ipv4:85.21.0.1 overlaps this node's own address 85.21.0.1; "},
+		{obieproto.Indicator{Kind: obieproto.KindIPv6, Value: "2a01:4f8::1"}, "ipv6:2a01:4f8::1 overlaps this node's own address 2a01:4f8::1; "},
+		{cidr("85.21.0.0/24"), "cidr:85.21.0.0/24 overlaps this node's own address 85.21.0.1; "},
+		{ipv4("85.21.0.2"), "overlaps the bootstrap peer address 85.21.0.2 (/ip4/85.21.0.2/tcp/4001); "},
+		{ipv4("85.20.1.1"), "overlaps the allow-listed network 85.20.0.0/16 (allowlist.cidrs); "},
+		{ipv4("85.22.0.7"), "overlaps the allow-listed network 85.22.0.7/32 (/etc/obie/allow.txt:3); "},
+	}
+	// The protocol refuses every built-in range, so the service need not.
+	for _, e := range sovereignty.Builtin() {
+		addr := e.Prefix.Addr()
+		kind := obieproto.KindIPv6
+		if addr = addr.Unmap(); addr.Is4() {
+			kind = obieproto.KindIPv4
+		}
+		cases = append(cases, struct {
+			ind  obieproto.Indicator
+			want string
+		}{obieproto.Indicator{Kind: kind, Value: addr.String()}, "is not a public address"})
+	}
+	published := f.pub.count()
+	for _, tc := range cases {
+		r := sshReport("", 1)
+		r.Indicator = tc.ind
+		if _, err := f.svc.Report(context.Background(), r); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Report(%s) = %v, want it refused with %q", tc.ind.Value, err, tc.want)
+		}
+	}
+	if f.pub.count() != published {
+		t.Errorf("published %d events for refused reports", f.pub.count()-published)
+	}
+	f.report(t, sshReport("85.21.0.3", 1))
 }
 
 func TestReportInvalid(t *testing.T) {

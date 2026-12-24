@@ -1,4 +1,4 @@
-# ADR 0041: Whom a node protects, what strangers may store, and blocks at boot
+# ADR 0042: Whom a node protects, what strangers may store, and blocks at boot
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

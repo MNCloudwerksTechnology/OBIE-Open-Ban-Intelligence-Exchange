@@ -44,7 +44,7 @@ type outcome struct {
 	// ended are the verdicts kept once they ended (ADR 0023).
 	ended []keptEnded
 	// early is the publisher of an early revocation that is now kept, and
-	// seen the number of seen markers written (ADR 0041).
+	// seen the number of seen markers written (ADR 0042).
 	early string
 	seen  int
 }
@@ -276,7 +276,7 @@ func newer(a, b *obieproto.Event) bool {
 // putRevoke applies a revocation. Only the verdict's own publisher may revoke
 // it, and only for the verdict's indicator. A revocation of a verdict the
 // store has not seen is remembered, so the verdict is stored as revoked if it
-// arrives later, as long as there is room (ADR 0041).
+// arrives later, as long as there is room (ADR 0042).
 func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (outcome, error) {
 	target, err := getEvent(txn, ev.Revokes)
 	if errors.Is(err, ErrNotFound) {

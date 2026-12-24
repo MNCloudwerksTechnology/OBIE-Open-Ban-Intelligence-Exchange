@@ -14,7 +14,7 @@ import (
 )
 
 // LearnedFile is the file in node.state_dir that keeps what the node last
-// learned about its host and its peers' names (ADR 0041).
+// learned about its host and its peers' names (ADR 0042).
 const LearnedFile = "addresses.json"
 
 // errNotLearned is why an address is unknown to the Env of a Learned.
@@ -23,7 +23,7 @@ var errNotLearned = errors.New("the node has not recorded it yet")
 // Learned is what building the allow-list found out that is not in the
 // configuration: the host's interface addresses and those the bootstrap
 // peers' names resolved to. The node keeps it, so that the blocks can be
-// restored at boot, before there is a network to ask (ADR 0041).
+// restored at boot, before there is a network to ask (ADR 0042).
 type Learned struct {
 	// Interfaces are the interface addresses; nil if they are unknown.
 	Interfaces []netip.Addr `json:"interfaces"`

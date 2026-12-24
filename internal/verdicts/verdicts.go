@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
@@ -43,7 +44,7 @@ var (
 	// the field.
 	ErrInvalid = errors.New("invalid request")
 	// ErrRefused reports an indicator this node must not publish: it is
-	// allow-listed or not a public address.
+	// protected, allow-listed or not a public address.
 	ErrRefused = errors.New("refused")
 	// ErrNotFound reports that this node holds no active verdict to revoke.
 	ErrNotFound = errors.New("not found")
@@ -67,8 +68,10 @@ type Options struct {
 	// DefaultTTL is the lifetime of a verdict whose report sets none
 	// (decision.default_ttl); MaxTTL caps longer ones (decision.max_ttl).
 	DefaultTTL, MaxTTL time.Duration
-	// Allowlist holds the networks that are never reported (allowlist.cidrs).
-	Allowlist []netip.Prefix
+	// Allowlist returns the allow-list in effect, the one the node decides
+	// by: nothing on it is reported. It is asked for every report, so a
+	// reload applies at once. Nil allow-lists nothing.
+	Allowlist func() *sovereignty.Allowlist
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 	// AllowDocumentationRanges issues verdicts on documentation addresses
@@ -383,8 +386,14 @@ func hashEvidence(lines []string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// checkAllowlist refuses an indicator that overlaps an allow-listed network.
+// checkAllowlist refuses an indicator that overlaps an address of this node
+// or of a bootstrap peer, or a network the operator allow-listed. The
+// built-in ranges are left to validate, which names the special-purpose
+// range.
 func (s *Service) checkAllowlist(ind obieproto.Indicator) error {
+	if s.opts.Allowlist == nil {
+		return nil
+	}
 	text := ind.Value
 	if ind.Kind != obieproto.KindCIDR {
 		text += ind.Scope
@@ -393,10 +402,22 @@ func (s *Service) checkAllowlist(ind obieproto.Indicator) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	for _, allowed := range s.opts.Allowlist {
-		if prefix.Overlaps(allowed) {
-			return fmt.Errorf("%w: %s overlaps the allow-listed network %s (allowlist.cidrs); allow-listed addresses are never reported",
-				ErrRefused, ind.Key(), allowed)
+	for _, e := range s.opts.Allowlist().Overlapping(prefix) {
+		switch e.Source {
+		case sovereignty.SourceBuiltin:
+			continue
+		case sovereignty.SourceSelf:
+			return fmt.Errorf("%w: %s overlaps this node's own address %s; a node never reports itself", ErrRefused, ind.Key(), e.Prefix.Addr())
+		case sovereignty.SourceBootstrap:
+			return fmt.Errorf("%w: %s overlaps the bootstrap peer address %s (%s); a node never reports its bootstrap peers",
+				ErrRefused, ind.Key(), e.Prefix.Addr(), e.Label)
+		default:
+			from := "allowlist.cidrs"
+			if e.Source == sovereignty.SourceFile {
+				from = e.Label
+			}
+			return fmt.Errorf("%w: %s overlaps the allow-listed network %s (%s); allow-listed addresses are never reported",
+				ErrRefused, ind.Key(), e.Prefix, from)
 		}
 	}
 	return nil

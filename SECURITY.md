@@ -201,10 +201,10 @@ peer given by DNS name is only protected under the addresses it resolved
 to at the last start or reload, and any peer only under the addresses you
 named: its others, such as an IPv6 address, belong into the allow-list. An
 address the server gets later is protected after a reload. Shared addresses (NAT gateways, proxies,
-cloud egress) are blocked for everyone behind them. `obiectl report` and
-the Fail2Ban action refuse only addresses in `allowlist.cidrs` as loaded
-at start, so an address in `allowlist.files` or added with a reload can
-still be reported to your peers, and blocked on theirs.
+cloud egress) are blocked for everyone behind them. The node refuses to
+report any address on its allow-list, as of the last start or reload, but
+an address it does not know to be yours can still be reported to your
+peers, and blocked on theirs.
 
 ### Local web console
 
@@ -274,7 +274,7 @@ reported addresses, about the operator's own infrastructure, or log
 content.
 
 **v0.1 mitigation.** Log lines given as evidence (Fail2Ban's matched
-lines) are hashed on the node and dropped; only the SHA-256 and the number
+lines, if the action's `evidence` is on) are hashed on the node and dropped; only the SHA-256 and the number
 of events are published, never the lines, user names or host names. A
 verdict carries the indicator, protocol, reason, event count, confidence,
 TTL, optional MITRE technique IDs and the publisher's peer ID, and is only

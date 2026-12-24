@@ -691,7 +691,9 @@ Turns a detection on this server into a verdict signed with the node's key
 and sends it to the peers. With local autoblock (on by default) it counts
 on this node at once. Log lines given as evidence are hashed on this
 server: only the hash and the number of events leave it. Protected and
-allow-listed addresses are never reported.
+allow-listed addresses are never reported: not this node's own addresses,
+its bootstrap peers' or internal ones, nor those on your allow-list as of
+the last start or reload.
 
 Reporting the same address again within a minute adds the events to the
 next refresh of the verdict; later reports refresh it.

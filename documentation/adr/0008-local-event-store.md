@@ -45,7 +45,7 @@ stay bounded on a small VPS (≤ 1 vCPU, 512 MB RAM, 100k active indicators).
     has not been seen yet, so a verdict that arrives after its revocation
     (gossip reordering) is stored as revoked if publisher and indicator match.
     Kept until the revocation expires. *Capped by
-    [ADR 0041](0041-protected-addresses-strangers-and-boot.md), which also
+    [ADR 0042](0042-protected-addresses-strangers-and-boot.md), which also
     keeps only the ID (`s/`) of an untrusted publisher's revocations and
     replaced verdicts.*
   - `o/<indicator>` → operator override (force-allow / force-block, optional
