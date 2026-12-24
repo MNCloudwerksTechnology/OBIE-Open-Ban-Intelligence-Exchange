@@ -111,11 +111,45 @@ type Mesh struct {
 	Membership Membership `yaml:"membership"`
 	// RateLimit bounds the events the node accepts from the mesh.
 	RateLimit RateLimit `yaml:"rate_limit"`
+	// Connections bounds the peers the node is connected to (ADR 0048).
+	Connections Connections `yaml:"connections"`
+	// RelayPeers is the most peers the node passes every event on to at
+	// once. Peers beyond it learn of an event from the periodic gossip, and
+	// some never do; a hub sets it to the peers it serves (ADR 0048).
+	RelayPeers int `yaml:"relay_peers"`
 	// TracePath is the file the node appends a line to for every copy of
 	// an event it receives and every event it publishes; empty for none
 	// (ADR 0032).
 	TracePath string `yaml:"trace_path"`
 }
+
+// Connections bounds the connections of the mesh (ADR 0048).
+type Connections struct {
+	// Low and High are the marks of the connection manager: at High
+	// connected peers the node disconnects peers that the configuration does
+	// not name, until Low of those are left.
+	Low  int `yaml:"low"`
+	High int `yaml:"high"`
+	// MaxInbound is the most connections peers may have opened to the node;
+	// further ones are refused. 0 derives it from the memory of the server,
+	// but never below a High that was raised above its default.
+	MaxInbound int `yaml:"max_inbound"`
+	// PerAddress is the most connections from one IPv4 address or one IPv6
+	// /56 network.
+	PerAddress int `yaml:"per_address"`
+}
+
+// Defaults and bounds of mesh.connections and mesh.relay_peers. The
+// defaults are the limits of OBIE 0.1.0.
+const (
+	DefaultConnectionsLow        = 32
+	DefaultConnectionsHigh       = 128
+	DefaultConnectionsPerAddress = 8
+	DefaultRelayPeers            = 12
+	// MaxConnections bounds every number of connections, to catch a slip of
+	// the pen: one process does not serve more.
+	MaxConnections = 100_000
+)
 
 // RateLimit configures the token buckets that bound the events accepted
 // from the mesh. Events beyond a limit are dropped without penalizing the
@@ -289,6 +323,8 @@ func Default() Config {
 				// A peer relays the events of many publishers.
 				Peer: TokenBucket{EventsPerSecond: 50, Burst: 250},
 			},
+			Connections: Connections{Low: DefaultConnectionsLow, High: DefaultConnectionsHigh, PerAddress: DefaultConnectionsPerAddress},
+			RelayPeers:  DefaultRelayPeers,
 		},
 		Store:     Store{MaxIndicators: 1_000_000, EndedRetention: Duration(30 * day)},
 		Roster:    Roster{Files: []string{}},

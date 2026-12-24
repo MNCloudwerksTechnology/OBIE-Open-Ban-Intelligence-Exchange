@@ -363,6 +363,11 @@ go test ./internal/decision -run '^$' -bench BenchmarkVerdicts -benchtime 30x
 go test ./internal/store -run '^$' -bench BenchmarkEnded100k -benchtime 30x
 ```
 
+## Capacity of a hub
+
+`make capacity` (`TestCapacity` in `test/capacity`, build tag `capacity`)
+measures how many servers a [hub](federation.md#size-a-hub) carries.
+
 ## Fail2Ban versions
 
 `make fail2ban-versions`

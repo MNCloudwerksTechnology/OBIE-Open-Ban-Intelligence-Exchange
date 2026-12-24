@@ -332,6 +332,66 @@ every node that gets the file. Use a neutral label such as `node-0017`, and
 keep the mapping to customers, host names or projects in your inventory.
 Names are never sent to peers, but the file itself is on every server.
 
+## Size a hub
+
+A hub is a node that many servers connect to, such as the few with an address
+in the [roster](#manage-a-fleet-with-a-roster) of a fleet. With the defaults, a
+node serves a few dozen peers: it makes room at 128, refuses connections at 80
+on a server with 2 GiB of memory, and passes an event on to 12 peers at once.
+Servers that know nobody but their hubs then miss events. On a **hub**, and
+only there, set the numbers for the servers you plan. For 1,000:
+
+```yaml
+mesh:
+  membership: closed
+  connections:
+    low: 1200
+    high: 1500
+    max_inbound: 2000
+  relay_peers: 2000
+roster:
+  files: [/etc/obie/roster.yaml]
+```
+
+For another size, keep the proportions: `high` half as much again as the
+servers you expect, so that rebuilt servers and stale connections fit,
+`max_inbound` and `relay_peers` twice as many. The settings need a restart of
+the hub (`sudo systemctl restart obied`). The servers keep the defaults.
+
+**What a hub needs** was [measured](performance.md#capacity-of-a-hub) with 100,
+500 and 1,000 servers.
+
+**Run two hubs**, with every server connected to both and the hubs to each
+other. If one stops, the other delivers. A server that is connected to no hub
+receives nothing, and gets nothing later.
+
+**Every event goes to every server.** A hub sends one copy of each event to
+each server, so its traffic grows with the number of servers times the events
+they report. A server also drops what a hub forwards above
+`mesh.rate_limit.peer` (50 events per second, 250 at once). If your fleet
+reports more, raise that limit on every node.
+
+**The hub must see the servers' real addresses.** It allows 8 connections
+from one address and penalizes peers that share one. Behind a proxy, a load
+balancer or a network address translation that hides them, all servers look
+like one, and the hub refuses all but a few (`connection refused` in the log,
+`obie_peers_refused_total` with `address_limit` or `address_rate`).
+
+- Let the servers reach the hub's port 4001 directly, or forward it without
+  replacing the source address. In a container, use the host's network. Check
+  with `sudo obiectl peers`: the column ADDRESSES must show different ones.
+- If that is not possible, or many servers share one address on their own
+  side, set `mesh.connections.per_address` to the most servers behind one
+  address. In a mesh that is not closed, this also lets one attacker open as
+  many connections.
+- Over **IPv6**, a /56 network counts as one address, and a /48 as eight.
+  Servers rented from one provider may be neighbors in such a network. Count
+  yours and raise the limit, or give the hubs' IPv4 addresses in the roster.
+
+Watch on the hub: `obie_peers_connected`, `obie_peers_refused_total`,
+`obie_peers_trimmed_total`, and `obie_gossip_unsent_total`, which grows when
+the hub cannot send as fast as events arrive.
+
 ## Leave a federation
 
 To **stop trusting** a peer, remove it from `trust.publishers` (or set its

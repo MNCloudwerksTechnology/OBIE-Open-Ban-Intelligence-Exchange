@@ -57,6 +57,11 @@ var settings = []Setting{
 	{"mesh.rate_limit.publisher.burst", "Events one publisher may send at once.", OnRestart, false},
 	{"mesh.rate_limit.peer.events_per_second", "Events accepted per second, on average, forwarded by one connected peer.", OnRestart, false},
 	{"mesh.rate_limit.peer.burst", "Events one connected peer may forward at once.", OnRestart, false},
+	{"mesh.connections.low", "Peers the configuration does not name that stay connected when the node makes room; named ones always stay.", OnRestart, false},
+	{"mesh.connections.high", "Connected peers at which the node makes room by disconnecting peers the configuration does not name.", OnRestart, false},
+	{"mesh.connections.max_inbound", "Most connections other nodes may open to this one; 0 derives it from the server's memory.", OnRestart, false},
+	{"mesh.connections.per_address", "Most connections from one IPv4 address or one IPv6 /56 network.", OnRestart, false},
+	{"mesh.relay_peers", "Most peers every event is passed on to at once; a hub needs as many as it has servers.", OnRestart, false},
 	{"mesh.trace_path", "File that gets a JSON line per copy of an event received or published, for simulations; empty is off.", OnRestart, false},
 
 	{"store.max_indicators", "Most verdicts the store holds; beyond it the verdict that expires first makes room.", OnRestart, false},

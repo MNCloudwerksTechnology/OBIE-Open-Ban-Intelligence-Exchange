@@ -22,10 +22,21 @@ const (
 	admitted refusal = ""
 	// notListed: the mesh is closed and the peer is not one of its members.
 	notListed refusal = "not_listed"
+	// connectionLimit: mesh.connections.max_inbound, or for a dial the
+	// limit of outbound connections, is reached.
+	connectionLimit refusal = "connection_limit"
+	// addressLimit: mesh.connections.per_address is reached.
+	addressLimit refusal = "address_limit"
+	// addressRate: the address opens connections too fast.
+	addressRate refusal = "address_rate"
+	// peerLimit: the peer has too many connections already.
+	peerLimit refusal = "peer_limit"
+	// otherLimit is any other limit of go-libp2p.
+	otherLimit refusal = "other_limit"
 )
 
 // refusals lists every reason, to initialize the metric.
-var refusals = [...]refusal{notListed}
+var refusals = [...]refusal{notListed, connectionLimit, addressLimit, addressRate, peerLimit, otherLimit}
 
 // refusalLogInterval is the shortest time between two logged refusals:
 // strangers must not fill the log.
@@ -34,8 +45,9 @@ const refusalLogInterval = 10 * time.Second
 // gate is the one place that decides who takes part in the mesh (ADR
 // 0038): go-libp2p asks it about every connection, as its connection
 // gater, and the gossip validator about the publisher of every event. A
-// further rule for connections, such as a limit per network, belongs into
-// connection, with its own refusal.
+// further rule about who may connect belongs into connection, with its own
+// refusal. The limits on how many may are those of the resource manager,
+// which reports its refusals here (refusalCounter).
 type gate struct {
 	self  peer.ID
 	peers *atomic.Pointer[peerSet]
@@ -71,8 +83,9 @@ func (g *gate) admitsPublisher(publisher string) bool {
 }
 
 // refuse counts a connection refused for the reason why and logs it, at
-// most one per refusalLogInterval.
-func (g *gate) refuse(dir network.Direction, id peer.ID, why refusal) {
+// most one per refusalLogInterval. The peer id is empty before the
+// handshake.
+func (g *gate) refuse(dir network.Direction, id peer.ID, addr ma.Multiaddr, why refusal) {
 	label := directionInbound
 	if dir == network.DirOutbound {
 		label = directionOutbound
@@ -89,14 +102,21 @@ func (g *gate) refuse(dir network.Direction, id peer.ID, why refusal) {
 	more := g.suppressed
 	g.loggedAt, g.suppressed = now, 0
 	g.logMu.Unlock()
-	g.log.Info("connection refused", "peer_id", id.String(), "direction", label, "reason", string(why), "not_logged_before", more)
+	attrs := []any{"direction", label, "reason", string(why), "not_logged_before", more}
+	if addr != nil {
+		attrs = append([]any{"address", addr.String()}, attrs...)
+	}
+	if id != "" {
+		attrs = append([]any{"peer_id", id.String()}, attrs...)
+	}
+	g.log.Info("connection refused", attrs...)
 }
 
 // InterceptPeerDial refuses to dial a peer that is not admitted.
 func (g *gate) InterceptPeerDial(id peer.ID) bool {
 	why := g.connection(id)
 	if why != admitted {
-		g.refuse(network.DirOutbound, id, why)
+		g.refuse(network.DirOutbound, id, nil, why)
 	}
 	return why == admitted
 }
@@ -113,7 +133,7 @@ func (g *gate) InterceptAccept(network.ConnMultiaddrs) bool { return true }
 func (g *gate) InterceptSecured(dir network.Direction, id peer.ID, _ network.ConnMultiaddrs) bool {
 	why := g.connection(id)
 	if why != admitted {
-		g.refuse(dir, id, why)
+		g.refuse(dir, id, nil, why)
 	}
 	return why == admitted
 }

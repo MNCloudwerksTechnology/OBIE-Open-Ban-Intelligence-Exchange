@@ -105,7 +105,7 @@ func TestObservabilityAgainstInProcessDaemon(t *testing.T) {
 		"enforcer_skipped_total", "propagation_delay_seconds", "admin_requests_total",
 		// ADR 0032: what GossipSub does, and the peer scores.
 		"gossip_deliveries_total", "gossip_duplicates_total", "gossip_rejects_total", "gossip_ignores_total",
-		"gossip_grafts_total", "gossip_prunes_total", "gossip_ihave_total", "gossip_iwant_total", "gossip_mesh_peers",
+		"gossip_grafts_total", "gossip_prunes_total", "gossip_ihave_total", "gossip_iwant_total", "gossip_unsent_total", "gossip_mesh_peers",
 		"gossip_peer_score", "gossip_peers_below_threshold", "gossip_scored_peers"} {
 		if !strings.Contains(body, "# TYPE obie_"+name+" ") {
 			t.Errorf("/metrics lacks obie_%s", name)

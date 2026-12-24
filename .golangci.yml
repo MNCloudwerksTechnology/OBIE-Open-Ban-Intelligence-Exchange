@@ -12,6 +12,7 @@ run:
   build-tags:
     - soak
     - resources
+    - capacity
     - sandbox
     - tutorial
     - docker

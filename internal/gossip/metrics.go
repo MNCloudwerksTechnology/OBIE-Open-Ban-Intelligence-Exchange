@@ -113,6 +113,12 @@ var (
 		Name:      "gossip_iwant_total",
 		Help:      "Message IDs requested in IWANT, by direction (sent, received).",
 	}, []string{"direction"})
+	unsentTotal = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: "obie",
+		Name:      "gossip_unsent_total",
+		Help: "Copies of events not sent because too many messages were already waiting for the peer; " +
+			"that peer gets the event only from another one.",
+	})
 	meshPeers = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: "obie",
 		Name:      "gossip_mesh_peers",
@@ -157,7 +163,7 @@ func init() {
 	}
 	prometheus.MustRegister(receivedTotal, publishedTotal, propagationDelay,
 		deliveriesTotal, duplicatesTotal, rejectsTotal, ignoresTotal, graftsTotal, prunesTotal, ihaveTotal, iwantTotal,
-		meshPeers, peerScoreHistogram, peersBelowThreshold, scoredPeers)
+		unsentTotal, meshPeers, peerScoreHistogram, peersBelowThreshold, scoredPeers)
 }
 
 // typeLabel returns the type label of an event type: "indicator.verdict"

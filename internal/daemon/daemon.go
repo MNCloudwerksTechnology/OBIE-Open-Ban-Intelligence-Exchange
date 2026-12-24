@@ -193,6 +193,8 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		UserAgent:   "obied/" + version.Version,
 		Store:       db,
 		RateLimit:   cfg.Mesh.RateLimit,
+		Limits:      cfg.Mesh.Connections,
+		RelayPeers:  cfg.Mesh.RelayPeers,
 		TracePath:   cfg.Mesh.TracePath,
 		Connections: auditConnections(auditLog),
 

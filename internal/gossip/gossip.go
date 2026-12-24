@@ -40,6 +40,23 @@ var ErrNotLocal = errors.New("event was not published by this node")
 // neighbor crowd out the events of honest ones before the limits see it.
 const validateQueueBursts = 4
 
+// defaultOutboundQueue is GossipSub's own bound of the RPCs that wait to be
+// sent to a peer. What exceeds it is dropped and, for a peer in the mesh,
+// never offered again.
+const defaultOutboundQueue = 32
+
+// outboundQueueSize returns how many RPCs may wait for a peer. A node that
+// passes events on to more peers than the default is the only neighbor of
+// many, and needs longer to send a burst to all of them than the burst takes
+// to arrive: its queues hold as many bursts as the validation queue they
+// come from (ADR 0048).
+func outboundQueueSize(o Options) int {
+	if o.RelayPeers <= config.DefaultRelayPeers {
+		return defaultOutboundQueue
+	}
+	return max(defaultOutboundQueue, validateQueueBursts*o.PeerLimit.Burst)
+}
+
 // maxHeld bounds the events held while no peer is on the topic; beyond
 // it the oldest is dropped (ADR 0026).
 const maxHeld = 10000
@@ -72,6 +89,13 @@ type Options struct {
 	// and per forwarding peer (mesh.rate_limit); unusable (e.g. zero)
 	// buckets take the defaults of config.Default.
 	PublisherLimit, PeerLimit config.TokenBucket
+	// RelayPeers is the most peers an event is passed on to at once
+	// (mesh.relay_peers); up to the default of 12, GossipSub's own mesh
+	// parameters apply.
+	RelayPeers int
+	// PerAddress is how many peers may share one IP address
+	// (mesh.connections.per_address); more than that are penalized.
+	PerAddress int
 	// Admits reports whether events signed by publisher, a peer ID, are
 	// stored and relayed; nil admits every publisher. It is called
 	// concurrently on the validation path and must be fast.
@@ -214,7 +238,7 @@ func New(h host.Host, opts Options, log *slog.Logger) (*Gossip, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	tr, scores := newTracer(h.ID(), opts.Trace, opts.Now), newScoreBoard(opts.Now)
 	topic, sub, err := join(ctx, h, v, validateQueueBursts*opts.PeerLimit.Burst,
-		append(routerOptions(opts.Testing.Router), instruments(tr, scores, opts)...)...)
+		append(routerOptions(opts), instruments(tr, scores, opts)...)...)
 	if err != nil {
 		cancel()
 		tr.close()
@@ -299,12 +323,15 @@ func join(ctx context.Context, h host.Host, v *validator, queueSize int, options
 	return topic, sub, nil
 }
 
-// routerOptions returns the GossipSub options of v0.1's router, or of r
-// if set.
-func routerOptions(r *Router) []pubsub.Option {
+// routerOptions returns the GossipSub options of the node's router, or of
+// opts.Testing.Router if set.
+func routerOptions(o Options) []pubsub.Option {
+	r := o.Testing.Router
 	if r == nil {
 		return []pubsub.Option{
-			pubsub.WithPeerScore(peerScoreParams(), peerScoreThresholds()),
+			pubsub.WithPeerOutboundQueueSize(outboundQueueSize(o)),
+			pubsub.WithGossipSubParams(meshParams(o.RelayPeers)),
+			pubsub.WithPeerScore(peerScoreParams(o.PerAddress), peerScoreThresholds()),
 			// The node's own events go to every topic peer above the
 			// publish threshold, not only to its mesh peers (GossipSub v1.1
 			// flood publishing): one peer dropping them does not lose them.

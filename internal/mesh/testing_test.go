@@ -88,7 +88,7 @@ func TestMeshOnInjectedHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !cmB.IsProtected(pidA, bootstrapTag) {
+		if !cmB.IsProtected(pidA, knownTag) {
 			t.Error("B's connection manager does not protect its bootstrap peer")
 		}
 		if cmA == nil {
