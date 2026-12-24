@@ -56,7 +56,7 @@ func (r *run) checkConfig() Check {
 }
 
 // memoryFindings warn if the node may need more memory than this server can
-// spare, or than its own limit.
+// spare, or than its own limit, for its verdicts and connections.
 func (r *run) memoryFindings() []finding {
 	if r.env.Memory == nil {
 		return nil
@@ -66,18 +66,7 @@ func (r *run) memoryFindings() []finding {
 	if err != nil || limits.Fits(total) {
 		return nil
 	}
-	text := fmt.Sprintf("the limits do not fit this server: with store.max_indicators %d the node can use up to %s of its %s of memory",
-		limits.MaxIndicators, limits.Peak(), total)
-	if limits.MemoryLimit != 0 && limits.Peak() > limits.MemoryLimit {
-		text = fmt.Sprintf("node.memory_limit %s is too little for store.max_indicators %d, which needs up to %s",
-			limits.MemoryLimit, limits.MaxIndicators, limits.Peak())
-	}
-	next := fmt.Sprintf("in %s set %s, then restart: sudo systemctl restart obied (documentation/operations/setup.md#memory-on-a-small-server)",
-		r.env.ConfigPath, memory.Propose(total))
-	if total < memory.Least*100/memory.MaxPercent {
-		return []finding{warn(text, next+"; more memory would be better: a node needs at least "+memory.Least.String())}
-	}
-	return []finding{warn(text, next)}
+	return []finding{warn(limits.Problem(total), limits.Next(r.env.ConfigPath, total))}
 }
 
 // namedFindings warn about host names of the allow-list that do not resolve

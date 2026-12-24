@@ -437,6 +437,15 @@ func TestCheckConfigMemory(t *testing.T) {
 			assertCheck(t, h.run(t, "config"), Warning, tt.want, next)
 		})
 	}
+	t.Run("a hub", func(t *testing.T) {
+		h := newTestHost(t, "")
+		h.writeConfigWith(t, "  memory_limit: 290MiB\n", "store: {max_indicators: 26000}\nenforce: {max_entries: 26000}\n"+
+			"mesh: {connections: {low: 1200, high: 1500, max_inbound: 2000}, relay_peers: 2000}\n")
+		h.env.Memory = func() (config.Size, error) { return 1968 * config.MiB, nil }
+		assertCheck(t, h.run(t, "config"), Warning,
+			"node.memory_limit 290MiB is too little for store.max_indicators 26000 and 1500 connections (mesh.connections.high), which together need up to 577MiB",
+			"set node.memory_limit: 577MiB, store.max_indicators: 26000 and enforce.max_entries: 26000, then restart")
+	})
 	h := newTestHost(t, "")
 	h.env.Memory = func() (config.Size, error) { return 400 * config.MiB, nil }
 	assertCheck(t, h.run(t, "config"), Warning, small, "more memory would be better: a node needs at least 226MiB")

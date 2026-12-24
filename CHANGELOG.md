@@ -8,6 +8,10 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Added
 
+- **A warning when a hub has too little memory.** `obied --check-config` and
+  `obied self-check` say if `node.memory_limit` is too small for the configured
+  connections and verdicts, and name values that fit
+  ([Size a hub](documentation/operations/federation.md#size-a-hub)).
 - **Nothing you withdraw gets lost in a burst.** The node sends its own
   events no faster than peers accept them, 8 a second by default
   (`mesh.send_limit`), withdrawals before reports. What waits is on disk and

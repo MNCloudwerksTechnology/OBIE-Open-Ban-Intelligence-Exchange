@@ -362,10 +362,29 @@ the hub (`sudo systemctl restart obied`). The servers keep the defaults.
 500 and 1,000 servers. With 1,000 servers that report 5 bans a second, it was
 about 270 MiB of memory besides the verdicts, a third of a fast processor
 core and 50 Mbit/s of upstream.
-If `node.memory_limit` is set, as `obied setup` does on a
-[small server](setup.md#memory-on-a-small-server), raise it by the memory of
-the connections, or lower `store.max_indicators`: the proposed values leave no
-room for so many.
+**Give the hub memory for its connections.** The limits that `obied setup`
+proposes on a [small server](setup.md#memory-on-a-small-server) leave no room
+for so many. `node.memory_limit` must hold 210 MiB, 3.1 KiB for every verdict
+of `store.max_indicators` and 0.21 MiB for every connection of
+`mesh.connections.high` above 128. With the numbers above and 26,000 verdicts,
+that is 577 MiB:
+
+```yaml
+node:
+  memory_limit: 577MiB
+store:
+  max_indicators: 26000
+```
+
+`obied --check-config` warns when the limit is too small and names one that is
+not; `sudo obied self-check` also compares it with the memory of the server:
+
+```text
+obied: warning: node.memory_limit 290MiB is too little for store.max_indicators 26000 and 1500 connections (mesh.connections.high), which together need up to 577MiB
+```
+
+If the hub should hold fewer verdicts or connections instead, lower
+`store.max_indicators` or `mesh.connections`.
 
 **Run two hubs**, with every server connected to both and the hubs to each
 other. If one stops, the other delivers. A server that is connected to no hub
