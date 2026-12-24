@@ -31,12 +31,15 @@ sudo systemctl reload obied
 ```
 
 If you disconnected it too, add its address back to the peers the node
-connects to, and restart the node:
+connects to, and reload the node:
 
 ```sh
 sudo sed -i -e 's/^  bootstrap: \[\]$/  bootstrap:/' -e '/^  bootstrap:$/a\    - "/ip4/198.51.100.20/tcp/4001/p2p/12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf"' /etc/obie/obie.yaml
-sudo systemctl restart obied
+sudo systemctl reload obied
 ```
+
+The node still knows the other addresses of the peer, and may connect over
+QUIC (`udp`) instead of the address you added:
 
 ```sh
 sudo obiectl peers
@@ -44,7 +47,7 @@ sudo obiectl peers
 
 ```text
 PEER ID                                               NAME    TRUST  BOOTSTRAP  CONNECTED SINCE       LATENCY  ADDRESSES
-12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf  friend  0.8    yes        2026-10-14T09:14:03Z  1ms      /ip4/198.51.100.20/tcp/4001
+12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf  friend  0.8    yes        2026-10-14T09:14:03Z  1ms      /ip4/198.51.100.20/udp/4001/quic-v1
 ```
 
 ## Steps
@@ -86,18 +89,21 @@ no longer count. That is enough when you only doubt the peer's judgement.
 
 If the peer's key may have been stolen, or you do not want it to use your
 server's bandwidth any more, also disconnect from it. Delete its address
-from the peers your node connects to, and restart the node, which reads
-them only when it starts:
+from the peers your node connects to, and reload the node, which closes
+the connection:
 
 ```sh
 sudo sed -i '\|/p2p/12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf"$|d' /etc/obie/obie.yaml
-sudo systemctl restart obied
+sudo systemctl reload obied
 ```
 
 Then close port 4001 for the peer's address in your firewall
 ([how it was opened](../operations/federation.md#open-the-mesh-port)):
 while the port is open, the peer can still connect to your node, but its
-verdicts count for nothing.
+verdicts count for nothing. A
+[closed mesh](../operations/federation.md#run-a-closed-mesh) refuses it
+without a change to the firewall, once you also delete its entry in
+`trust.publishers`.
 
 ## Check that it worked
 

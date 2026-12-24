@@ -16,11 +16,11 @@ import (
 // lineMap records the file line of every decoded key path.
 type lineMap map[string]int
 
-// decode strictly decodes YAML data over cfg. Unlike yaml.Unmarshal it
+// decode strictly decodes YAML data over the struct into points to. Unlike yaml.Unmarshal it
 // rejects unknown and duplicate keys and values of the wrong YAML type, and
 // returns every such problem with its key path; values with a problem keep
-// what cfg held. err is only set when the file cannot be parsed at all.
-func decode(data []byte, cfg *Config) (lines lineMap, ps problems, err error) {
+// what into held. err is only set when the file cannot be parsed at all.
+func decode(data []byte, into any) (lines lineMap, ps problems, err error) {
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
@@ -42,7 +42,7 @@ func decode(data []byte, cfg *Config) (lines lineMap, ps problems, err error) {
 	if root.Kind == yaml.DocumentNode && len(root.Content) == 1 {
 		root = root.Content[0]
 	}
-	d.value(root, "", reflect.ValueOf(cfg).Elem())
+	d.value(root, "", reflect.ValueOf(into).Elem())
 	return d.lines, d.problems, nil
 }
 

@@ -73,7 +73,8 @@ func TestKnownPeersBeforeStart(t *testing.T) {
 	}
 
 	// A reload that trusts the bootstrap peer makes it a publisher too.
-	if err := m.SetTrust(config.Trust{Publishers: []config.Publisher{{PeerID: boot.PeerID(), Name: "boot", Weight: 0.9}}}); err != nil {
+	if err := m.SetPeers(Peering{Bootstrap: m.opts.Bootstrap,
+		Trust: config.Trust{Publishers: []config.Publisher{{PeerID: boot.PeerID(), Name: "boot", Weight: 0.9}}}}); err != nil {
 		t.Fatal(err)
 	}
 	got = knownPeers(t, m)
@@ -106,11 +107,12 @@ func TestKnownPeersRecordFailedDials(t *testing.T) {
 }
 
 func TestDialErrorIsBounded(t *testing.T) {
-	m, err := New(newIdentity(t), Options{Store: newStore(t)}, discardLogger())
+	id := newIdentity(t)
+	m, err := New(newIdentity(t), Options{Store: newStore(t), Bootstrap: []string{"/ip4/192.0.2.1/tcp/4001/p2p/" + id.PeerID()}},
+		discardLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := newIdentity(t)
 	pid, err := peer.Decode(id.PeerID())
 	if err != nil {
 		t.Fatal(err)

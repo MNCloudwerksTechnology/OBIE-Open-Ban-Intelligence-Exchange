@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,17 +40,17 @@ func newStore(t *testing.T) *store.DB {
 	return st
 }
 
-// fakeMesh records SetTrust and fails it while fail is set.
+// fakeMesh records SetPeers and fails it while fail is set.
 type fakeMesh struct {
-	trust config.Trust
+	peers mesh.Peering
 	fail  bool
 }
 
-func (m *fakeMesh) SetTrust(trust config.Trust) error {
+func (m *fakeMesh) SetPeers(peers mesh.Peering) error {
 	if m.fail {
 		return errors.New("trusted publisher \"x\": invalid")
 	}
-	m.trust = trust
+	m.peers = peers
 	return nil
 }
 
@@ -162,8 +163,8 @@ func TestReloadApplies(t *testing.T) {
 	if d.State != decision.StateAllowed || d.Sovereignty.Source != sovereignty.SourceFile || d.Publishers[0].Weight != 0.5 {
 		t.Errorf("after reload: %+v", d)
 	}
-	if f.gate.Mode() != config.ModeEnforce || f.rl.running.Config.Node.Mode != config.ModeEnforce || len(f.mesh.trust.Publishers) != 1 {
-		t.Errorf("mode %s / running %s / mesh trust %+v", f.gate.Mode(), f.rl.running.Config.Node.Mode, f.mesh.trust)
+	if f.gate.Mode() != config.ModeEnforce || f.rl.running.Config.Node.Mode != config.ModeEnforce || len(f.mesh.peers.Trust.Publishers) != 1 {
+		t.Errorf("mode %s / running %s / mesh trust %+v", f.gate.Mode(), f.rl.running.Config.Node.Mode, f.mesh.peers.Trust)
 	}
 	if f.rl.running.Config.Log.Level != "info" {
 		t.Errorf("running log level %s after a reload", f.rl.running.Config.Log.Level)
@@ -177,25 +178,132 @@ func TestReloadApplies(t *testing.T) {
 	}
 }
 
-// TestReloadKeepsMeshAddresses: the mesh keeps its bootstrap peers until a
-// restart, so a reload keeps protecting them rather than the new ones.
-func TestReloadKeepsMeshAddresses(t *testing.T) {
+// TestReloadProtectsNewPeers: a reload hands the mesh its new bootstrap
+// peers and protects their addresses instead of the old ones; the listen
+// addresses, which wait for a restart, stay protected.
+func TestReloadProtectsNewPeers(t *testing.T) {
 	f := newReloadFixture(t)
 	f.rl.running.Config.Mesh.Bootstrap = []string{"/ip4/198.18.0.21/tcp/4001/p2p/" + self}
-	f.put(t, "198.18.0.21", self)
-	f.put(t, "198.18.0.22", self)
+	f.rl.running.Config.Mesh.Listen = []string{"/ip4/198.18.0.23/tcp/4001"}
+	for _, addr := range []string{"198.18.0.21", "198.18.0.22", "198.18.0.23"} {
+		f.put(t, addr, self)
+	}
+	f.next.Mesh.Listen = []string{"/ip4/198.18.0.24/tcp/4001"}
 	f.next.Mesh.Bootstrap = []string{"/ip4/198.18.0.22/tcp/4001/p2p/" + self}
+	f.next.Mesh.Membership = config.MembershipClosed
 	if err := f.rl.reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if d := f.explain(t, "198.18.0.21"); d.State != decision.StateAllowed || d.Sovereignty.Source != sovereignty.SourceBootstrap {
-		t.Errorf("running bootstrap peer: %+v", d)
-	}
-	if d := f.explain(t, "198.18.0.22"); d.State != decision.StateBlock {
+	if d := f.explain(t, "198.18.0.22"); d.State != decision.StateAllowed || d.Sovereignty.Source != sovereignty.SourceBootstrap {
 		t.Errorf("new bootstrap peer: %+v", d)
 	}
-	if !strings.Contains(f.logs.String(), `"keys":["mesh.bootstrap"]`) {
-		t.Errorf("no restart warning:\n%s", f.logs)
+	if d := f.explain(t, "198.18.0.21"); d.State != decision.StateBlock {
+		t.Errorf("removed bootstrap peer: %+v", d)
+	}
+	if d := f.explain(t, "198.18.0.23"); d.State != decision.StateAllowed || d.Sovereignty.Source != sovereignty.SourceSelf {
+		t.Errorf("listen address: %+v", d)
+	}
+	if !slices.Equal(f.mesh.peers.Bootstrap, f.next.Mesh.Bootstrap) || f.mesh.peers.Membership != config.MembershipClosed {
+		t.Errorf("the mesh got %+v", f.mesh.peers)
+	}
+	if !strings.Contains(f.logs.String(), `"keys":["mesh.listen"]`) {
+		t.Errorf("want a restart warning for mesh.listen only:\n%s", f.logs)
+	}
+}
+
+// writeRoster replaces the roster file at path as documented: a new file
+// renamed over the old one.
+func writeRoster(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path+".new", []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".new", path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestReloadAppliesRoster: a reload applies trust, addresses and
+// protection of a changed roster file together, records it, and keeps the
+// previous roster as a whole when the file is cut off.
+func TestReloadAppliesRoster(t *testing.T) {
+	const alpha, beta = "12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf", "12D3KooWPjceQrSwdWXPyLLeABRXmuqt69Rg3sBYbU1Nft9HyQ6X"
+	entry := func(id, name, addr string) string {
+		return "  - {peer_id: " + id + ", name: " + name + ", weight: 1, addresses: [/ip4/" + addr + "/tcp/4001]}\n"
+	}
+	f := newReloadFixture(t)
+	dir := t.TempDir()
+	roster, main := filepath.Join(dir, "roster.yaml"), filepath.Join(dir, "obie.yaml")
+	if err := os.WriteFile(main, []byte("decision: {quorum: 1, threshold: 0.9}\nroster: {files: ["+roster+"]}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.rl.load = func() (*config.File, error) { return config.LoadFile(main) }
+	for _, addr := range []string{"198.18.0.31", "198.18.0.32"} {
+		f.put(t, addr, beta)
+	}
+
+	writeRoster(t, roster, "peers:\n"+entry(alpha, "alpha", "198.18.0.31")+"...\n")
+	if err := f.rl.reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := f.explain(t, "198.18.0.32"); d.State != decision.StateNone {
+		t.Errorf("before beta is listed: %+v", d)
+	}
+
+	writeRoster(t, roster, "peers:\n"+entry(alpha, "alpha", "198.18.0.31")+entry(beta, "beta", "198.18.0.33")+"...\n")
+	if err := f.rl.reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		if d := f.explain(t, "198.18.0.32"); d.State != decision.StateBlock || d.Publishers[0].Name != "beta" {
+			t.Errorf("%s: beta's verdict: %+v", when, d)
+		}
+		if d := f.explain(t, "198.18.0.31"); d.State != decision.StateAllowed {
+			t.Errorf("%s: alpha's address: %+v", when, d)
+		}
+		if len(f.mesh.peers.Bootstrap) != 2 || len(f.mesh.peers.Trust.Publishers) != 2 {
+			t.Errorf("%s: the mesh has %+v", when, f.mesh.peers)
+		}
+	}
+	check("after beta joined")
+	if !strings.Contains(f.logs.String(), `"roster_peers":2`) || len(f.rl.running.Config.Trust.Publishers) != 0 {
+		t.Errorf("reload line or running configuration: %+v\n%s", f.rl.running.Config.Trust, f.logs)
+	}
+
+	writeRoster(t, roster, "peers:\n"+entry(alpha, "alpha", "198.18.0.31"))
+	if err := f.rl.reload(context.Background()); err == nil {
+		t.Fatal("a roster file without its end was accepted")
+	}
+	check("after a rejected reload")
+}
+
+// TestConsoleShowsRoster: the configuration view counts the peers of a
+// roster file, and shows a changed one as waiting for a reload.
+func TestConsoleShowsRoster(t *testing.T) {
+	dir := t.TempDir()
+	roster, main := filepath.Join(dir, "roster.yaml"), filepath.Join(dir, "obie.yaml")
+	writeRoster(t, roster, "peers: [{peer_id: "+self+", name: a, weight: 1}]\n...\n")
+	if err := os.WriteFile(main, []byte("roster: {files: ["+roster+"]}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := config.LoadFile(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := &consoleRules{loads: newConfigLoads(file, time.Now(), time.Now), now: time.Now, loadFile: config.LoadFile,
+		checkFile: sovereignty.CheckFile}
+	setting := func() console.Setting {
+		c := rules.Configuration()
+		i := slices.IndexFunc(c.Settings, func(s console.Setting) bool { return s.Key == "roster.files" })
+		return c.Settings[i]
+	}
+	if s := setting(); !slices.Equal(s.Value.Items, []string{roster + " (peers: 1)"}) || s.Disk != nil {
+		t.Errorf("unchanged roster: %+v", s)
+	}
+	writeRoster(t, roster, "peers: []\n...\n")
+	if s := setting(); s.Disk == nil || !slices.Equal(s.Disk.Items, []string{roster + " (peers: 0)"}) {
+		t.Errorf("changed roster: %+v", s)
 	}
 }
 

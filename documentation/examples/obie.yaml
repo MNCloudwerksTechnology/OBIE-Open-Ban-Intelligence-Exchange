@@ -6,7 +6,8 @@
 #
 #   obied --config /etc/obie/obie.yaml --check-config
 #
-# SIGHUP makes obied re-read this file: node.mode, trust, decision,
+# SIGHUP makes obied re-read this file: node.mode, mesh.bootstrap,
+# mesh.membership, roster (including the roster.files), trust, decision,
 # allowlist (including the allowlist.files) and console take effect at
 # once; changes to other keys need a restart and are logged as such. An invalid file is
 # rejected and the running configuration kept.
@@ -49,10 +50,18 @@ mesh:
     - /ip4/0.0.0.0/udp/4001/quic-v1
     - /ip6/::/tcp/4001
     - /ip6/::/udp/4001/quic-v1
-  # Peers to dial at startup. Each entry is a transport address ending in the
+  # Peers to dial and stay connected to. A reload dials added peers and
+  # leaves removed ones. Each entry is a transport address ending in the
   # peer's ID, so the connection is authenticated. For example:
   #   - /dns4/seed.example.org/tcp/4001/p2p/12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
   bootstrap: []
+  # open: every node that reaches this one may connect; it receives this
+  # node's events, and its own are stored and relayed but count for nothing
+  # unless you trust it.
+  # closed: only the listed peers may connect, and only the events they
+  # signed are stored and relayed. Listed are the peers in bootstrap above,
+  # in the roster files and in trust.publishers, whatever their weight.
+  membership: open
   # Token buckets that bound the gossiped events the node accepts: on
   # average events_per_second, at most burst at once. Events beyond a limit
   # are dropped and not relayed; the peer that forwarded them is not
@@ -89,6 +98,21 @@ store:
   # 1 KiB each: other publishers' stay within a tenth of max_indicators per
   # state; this node's own are all kept (1,000 a day: about 30 MiB at 30d).
   ended_retention: 30d
+
+roster:
+  # Absolute paths of files that list peers, for lists a program writes. They
+  # are read at start and on every reload; one mistake in any of them rejects
+  # the reload as a whole. Each file ends with a line "...", so that a cut-off
+  # file is noticed:
+  #   peers:
+  #     - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
+  #       name: node-0017
+  #       weight: 0.8
+  #       addresses: [/ip4/192.0.2.17/tcp/4001]   # optional: dial it here
+  #   ...
+  # For a peer that trust.publishers lists too, the name and weight given
+  # there apply.
+  files: []
 
 trust:
   # Publishers whose verdicts count towards a decision, each with a weight

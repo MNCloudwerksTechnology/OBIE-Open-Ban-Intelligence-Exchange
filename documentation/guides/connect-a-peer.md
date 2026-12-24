@@ -27,11 +27,11 @@ minutes.
 
 To disconnect again and stop trusting the other node, delete the two
 entries the steps add: its address, and its peer ID with its name and
-weight. Then restart the node:
+weight. Then reload the node:
 
 ```sh
 sudo sed -i -e '\|/p2p/12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf"$|d' -e '/^    - peer_id: "12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf"$/,/^      weight: /d' /etc/obie/obie.yaml
-sudo systemctl restart obied
+sudo systemctl reload obied
 ```
 
 The node no longer connects to the other node, and no longer trusts it:
@@ -126,8 +126,8 @@ sudo grep -A 3 '^  publishers:' /etc/obie/obie.yaml
       weight: 0.8
 ```
 
-Check the file, and restart the node, which reads its peers only when it
-starts:
+Check the file, and reload the node, which connects to the other node at
+once:
 
 ```sh
 sudo obied --config /etc/obie/obie.yaml --check-config
@@ -138,7 +138,7 @@ obied: configuration /etc/obie/obie.yaml is valid
 ```
 
 ```sh
-sudo systemctl restart obied
+sudo systemctl reload obied
 ```
 
 ## Check that it worked

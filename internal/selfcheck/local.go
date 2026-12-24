@@ -20,7 +20,12 @@ func (r *run) checkConfig() Check {
 	path := r.env.ConfigPath
 	recheck := fmt.Sprintf("fix it, then check the file: sudo obied --config %s --check-config", path)
 	var cfgErr *config.Error
+	var rosterErr *config.RosterError
 	switch err := r.cfgErr; {
+	case errors.As(err, &rosterErr) && r.cfgDenied():
+		return newCheck(id, name, warn(fmt.Sprintf("the roster files of %s cannot be read as user %s: %v", path, r.me(), err), r.asRoot()))
+	case errors.As(err, &rosterErr):
+		return newCheck(id, name, problem(fmt.Sprintf("%s: %v", path, err), recheck))
 	case err == nil:
 		return newCheck(id, name, ok(fmt.Sprintf("%s is valid; the node runs in %s mode", path, r.cfg.Node.Mode)))
 	case errors.Is(err, fs.ErrNotExist) && r.cfg == nil:

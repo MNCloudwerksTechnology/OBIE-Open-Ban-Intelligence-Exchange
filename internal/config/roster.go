@@ -1,0 +1,274 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	ma "github.com/multiformats/go-multiaddr"
+)
+
+// rosterFilesKey is the key that names the roster files.
+const rosterFilesKey = "roster.files"
+
+// maxRosterProblems bounds the mistakes reported per roster file: one
+// mistake of the program that writes it repeats on every entry.
+const maxRosterProblems = 20
+
+// rosterEnd is YAML's end-of-document marker. A roster file must end with
+// it: a file cut off after a complete entry is valid YAML, and would
+// otherwise remove every peer behind the cut (ADR 0038).
+const rosterEnd = "..."
+
+// Roster names the files that list the node's peers (ADR 0038).
+type Roster struct {
+	// Files are absolute paths; they are read at start and on every reload
+	// (SIGHUP).
+	Files []string `yaml:"files"`
+}
+
+// RosterPeer is an entry of a roster file: a peer the node admits to a
+// closed mesh and whose verdicts it trusts with Weight.
+type RosterPeer struct {
+	PeerID string  `yaml:"peer_id,required"`
+	Name   string  `yaml:"name,required"`
+	Weight float64 `yaml:"weight,required"`
+	// Addresses are where the node dials the peer, as transport multiaddrs
+	// with or without the peer's own /p2p/<peer-id>; without any, the peer
+	// connects to this node.
+	Addresses []string `yaml:"addresses"`
+}
+
+// rosterDoc is the content of a roster file.
+type rosterDoc struct {
+	Peers []RosterPeer `yaml:"peers,required"`
+}
+
+// rosterFile is a roster file as it was read, with canonical peer IDs and
+// with addresses that end in them.
+type rosterFile struct {
+	path  string
+	peers []RosterPeer
+}
+
+// RosterLoad counts the peers read from a roster file.
+type RosterLoad struct {
+	Path  string
+	Peers int
+}
+
+// Rosters returns the roster files that were read, in the order of
+// roster.files.
+func (f *File) Rosters() []RosterLoad {
+	if f == nil {
+		return nil
+	}
+	out := make([]RosterLoad, len(f.rosters))
+	for i, r := range f.rosters {
+		out[i] = RosterLoad{Path: r.path, Peers: len(r.peers)}
+	}
+	return out
+}
+
+// RosterError is a roster file that cannot be read.
+type RosterError struct {
+	Path string
+	Err  error
+}
+
+func (e *RosterError) Error() string { return fmt.Sprintf("read roster file: %v", e.Err) }
+
+// Unwrap returns why the file cannot be read.
+func (e *RosterError) Unwrap() error { return e.Err }
+
+// Effective returns the configuration the node runs with: that of the file
+// with the peers of its roster files added to trust.publishers and their
+// addresses to mesh.bootstrap. The file itself wins: the name and weight of
+// a peer that trust.publishers lists are those given there, and a roster
+// never removes an address of mesh.bootstrap. The result shares nothing
+// that a later reload changes; it is f.Config itself without roster
+// entries.
+func (f *File) Effective() *Config {
+	n := 0
+	for _, r := range f.rosters {
+		n += len(r.peers)
+	}
+	if n == 0 {
+		return f.Config
+	}
+	cfg := *f.Config
+	cfg.Trust.Publishers = slices.Grow(slices.Clone(cfg.Trust.Publishers), n)
+	cfg.Mesh.Bootstrap = slices.Clone(cfg.Mesh.Bootstrap)
+	own := f.ownPublishers()
+	dialed := make(map[string]bool, len(cfg.Mesh.Bootstrap))
+	for _, addr := range cfg.Mesh.Bootstrap {
+		dialed[addr] = true
+	}
+	for _, r := range f.rosters {
+		for _, p := range r.peers {
+			if _, listed := own[p.PeerID]; !listed {
+				cfg.Trust.Publishers = append(cfg.Trust.Publishers, Publisher{PeerID: p.PeerID, Name: p.Name, Weight: p.Weight})
+			}
+			for _, addr := range p.Addresses {
+				if !dialed[addr] {
+					dialed[addr] = true
+					cfg.Mesh.Bootstrap = append(cfg.Mesh.Bootstrap, addr)
+				}
+			}
+		}
+	}
+	return &cfg
+}
+
+// Overruled counts the roster entries whose name or weight the
+// configuration file overrules in trust.publishers.
+func (f *File) Overruled() int {
+	own, n := f.ownPublishers(), 0
+	for _, r := range f.rosters {
+		for _, p := range r.peers {
+			if o, ok := own[p.PeerID]; ok && (o.Name != p.Name || o.Weight != p.Weight) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// ownPublishers returns trust.publishers of the file by canonical peer ID.
+func (f *File) ownPublishers() map[string]Publisher {
+	own := make(map[string]Publisher, len(f.Config.Trust.Publishers))
+	for _, p := range f.Config.Trust.Publishers {
+		id, err := canonicalPeerID(p.PeerID)
+		if err != nil {
+			id = p.PeerID
+		}
+		own[id] = p
+	}
+	return own
+}
+
+// readRosters reads the roster files at paths. They are accepted or
+// rejected together: a peer may be listed only once in all of them.
+func readRosters(paths []string) ([]rosterFile, error) {
+	var files []rosterFile
+	var all problems
+	listed := map[string]string{} // canonical peer ID to where it is listed
+	for _, path := range paths {
+		data, err := os.ReadFile(path) // #nosec G304 G703 -- the operator names the roster files.
+		if err != nil {
+			return nil, &RosterError{Path: path, Err: err}
+		}
+		peers, ps := parseRoster(data, path, listed)
+		all = append(all, limitProblems(ps, path)...)
+		files = append(files, rosterFile{path: path, peers: peers})
+	}
+	if err := all.err(); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+// parseRoster decodes and checks the roster file read from path, adding
+// its peers to listed.
+func parseRoster(data []byte, path string, listed map[string]string) ([]RosterPeer, problems) {
+	if !rosterComplete(data) {
+		return nil, problems{{Path: "(document)", Message: `the file does not end with a line "` + rosterEnd +
+			`", so it may be cut off; whoever writes the file must end it with that line`}}
+	}
+	var doc rosterDoc
+	lines, ps, err := decode(data, &doc)
+	var invalid *Error
+	switch {
+	case errors.As(err, &invalid):
+		return nil, invalid.Problems
+	case err != nil:
+		return nil, problems{{Path: "(document)", Message: err.Error()}}
+	}
+	if _, ok := lines["peers"]; !ok && len(ps) == 0 {
+		return nil, problems{{Path: "peers", Message: "required key is missing"}}
+	}
+	v := &validator{lines: lines, problems: ps, reported: make(map[string]bool, len(ps))}
+	for _, p := range ps {
+		v.reported[p.Path] = true
+	}
+	for i := range doc.Peers {
+		v.rosterPeer(fmt.Sprintf("peers[%d]", i), &doc.Peers[i], path, listed)
+	}
+	return doc.Peers, v.problems
+}
+
+// rosterComplete reports whether the last line of data that is neither
+// blank nor a comment is rosterEnd.
+func rosterComplete(data []byte) bool {
+	lines := strings.Split(string(data), "\n")
+	for _, line := range slices.Backward(lines) {
+		if line = strings.TrimRight(line, " \t\r"); line != "" && !strings.HasPrefix(line, "#") {
+			return line == rosterEnd
+		}
+	}
+	return false
+}
+
+// rosterPeer checks the entry p at prefix of the roster file path, and
+// writes its peer ID and addresses in their canonical form.
+func (v *validator) rosterPeer(prefix string, p *RosterPeer, path string, listed map[string]string) {
+	v.nonEmpty(prefix+".name", p.Name)
+	v.weight(prefix+".weight", p.Weight)
+	if !v.peerID(prefix+".peer_id", p.PeerID) {
+		return
+	}
+	p.PeerID, _ = canonicalPeerID(p.PeerID) // peerID checked it
+	if first, dup := listed[p.PeerID]; dup {
+		v.addf(prefix+".peer_id", "duplicate peer %s (already listed as %s)", p.PeerID, first)
+	} else {
+		listed[p.PeerID] = prefix + " of " + path
+	}
+	for i, addr := range p.Addresses {
+		p.Addresses[i] = v.rosterAddr(fmt.Sprintf("%s.addresses[%d]", prefix, i), addr, p.PeerID)
+	}
+}
+
+// rosterAddr checks an address of the peer id and returns it with
+// /p2p/<id> at its end.
+func (v *validator) rosterAddr(path, addr, id string) string {
+	m, err := ma.NewMultiaddr(addr)
+	if err != nil {
+		v.addf(path, "invalid multiaddr: %v", err)
+		return addr
+	}
+	transport, last := ma.SplitLast(m)
+	if last == nil || last.Code() != ma.P_P2P {
+		transport = m
+	} else if last.Value() != id {
+		v.addf(path, "address %q ends in another peer's ID than the entry's peer_id", addr)
+		return addr
+	}
+	if _, err := transport.ValueForProtocol(ma.P_P2P); len(transport) == 0 || err == nil {
+		v.addf(path, "address %q must be a transport address, optionally ending in the entry's own /p2p/<peer-id>", addr)
+		return addr
+	}
+	return transport.String() + "/p2p/" + id
+}
+
+// canonicalPeerID returns id as events and connections write it.
+func canonicalPeerID(id string) (string, error) {
+	c, err := ma.NewComponent("p2p", id)
+	if err != nil {
+		return "", err
+	}
+	return c.Value(), nil
+}
+
+// limitProblems keeps the first maxRosterProblems of ps, says how many
+// more there are, and names the file they are in.
+func limitProblems(ps problems, path string) problems {
+	if more := len(ps) - maxRosterProblems; more > 0 {
+		ps = append(slices.Clip(ps[:maxRosterProblems]), Problem{Path: "(document)", Message: fmt.Sprintf("%d more problems", more)})
+	}
+	for i := range ps {
+		ps[i].File = path
+	}
+	return ps
+}

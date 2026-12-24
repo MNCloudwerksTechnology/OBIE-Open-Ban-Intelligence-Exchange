@@ -93,12 +93,16 @@ default, and a publisher with weight 0 neither adds to the score nor
 counts towards the quorum. Nodes only dial the peers you configure; there
 is no discovery. Every connected peer's forwarded events are
 rate-limited, and peers that forward invalid events are scored down and
-eventually ignored by GossipSub.
+eventually ignored by GossipSub. With `mesh.membership: closed` a node
+disconnects every peer it does not list right after the handshake, and
+neither stores nor relays events of publishers it does not list
+([ADR 0038](documentation/adr/0038-closed-mesh-and-roster-files.md)).
 
-**Remaining risk.** Any node that reaches the mesh port can connect and
-gossip; v0.1 has no connection allow-list, so Sybil nodes cost you
-bandwidth, CPU and storage (see resource exhaustion). Their verdicts are
-stored and relayed, only never counted. Setting `trust.default_weight`
+**Remaining risk.** The mesh is open by default: any node that reaches the
+mesh port can connect and gossip, so Sybil nodes cost you bandwidth, CPU
+and storage (see resource exhaustion). Their verdicts are stored and
+relayed, only never counted. A closed mesh leaves them the cost of a
+handshake per attempt, and admits whoever holds the key of a listed peer. Setting `trust.default_weight`
 above 0 hands the decision to whoever creates the most keys. Diversity
 checks (ASN, organisation) do not exist yet.
 
@@ -138,8 +142,8 @@ never leaves the host; peers only see signatures.
 **Remaining risk.** Anyone with root on the host has the key. v0.1 has no
 key rotation and no way to revoke a key on the mesh: after a theft the
 operator creates a new key ([operations](documentation/operations/operations.md#back-up-the-node-key))
-and every peer must remove the old peer ID from `trust.publishers` by
-hand. Until they do, the thief is as trusted as you were.
+and every peer must remove the old peer ID from its `trust.publishers`,
+`mesh.bootstrap` and roster files and reload. Until they do, the thief is as trusted as you were.
 
 ### Resource exhaustion
 
@@ -163,7 +167,8 @@ whoever published it (never this node's own). New keys bypass the
 per-publisher limit, so a patient attacker with many connections can fill
 the store and push out verdicts of trusted publishers that expire sooner,
 lifting the blocks they caused.
-Keep the mesh port open only to your peers. A flood of well-formed events
+Keep the mesh port open only to your peers, or close the mesh, which keeps
+events of unlisted publishers out of the store. A flood of well-formed events
 from a trusted publisher can fill `enforce.max_entries` with its blocks;
 alert on `obie_enforcer_skipped_total`.
 
@@ -175,7 +180,7 @@ monitoring system, a DNS resolver, the upstream gateway, a CDN or a peer.
 **v0.1 mitigation.** Always allowed and beyond even a force-block:
 loopback, private (RFC 1918), CGNAT, link-local, ULA, multicast,
 unspecified and documentation ranges, the node's own listen and interface
-addresses, and the IPs of its bootstrap peers. The operator adds
+addresses, and the IPs of its bootstrap peers and of roster peers with an address. The operator adds
 `allowlist.cidrs` and `allowlist.files`; `obiectl allow` exempts any
 address at once. Nodes start in observe mode, and with the default
 threshold and quorum no single remote peer can block anything. `obied teardown-firewall` or `nft delete table inet
@@ -264,7 +269,8 @@ lines, if the action's `evidence` is on) are hashed on the node and dropped; onl
 of events are published, never the lines, user names or host names. A
 verdict carries the indicator, protocol, reason, event count, confidence,
 TTL, optional MITRE technique IDs and the publisher's peer ID, and is only
-sent to connected peers. Metrics labels never carry IP addresses or peer
+sent to connected peers, which a closed mesh limits to the listed ones.
+Metrics labels never carry IP addresses or peer
 IDs. Private addresses are never published.
 
 **Remaining risk.** Every verdict tells your peers that your node, at that

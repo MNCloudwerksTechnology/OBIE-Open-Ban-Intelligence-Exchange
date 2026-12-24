@@ -75,7 +75,7 @@ func TestDecisionExplanation(t *testing.T) {
 		`<th scope="row">This node<span class="peer-id mono" title="`+testNode.PeerID+`">`,
 		`<span class="weight">1</span><span class="cell-note">trust.local_weight</span>`,
 		`<th scope="row"><a href="/peers/`+idAlpha+`">alpha</a>`,
-		`<span class="weight">0.7</span><span class="cell-note">trust.publishers</span>`,
+		`<span class="weight">0.7</span><span class="cell-note">configured</span>`,
 		`<span class="cell-note">trust.default_weight</span>`,
 		`<td><span class="cell-label">Reason</span> password_bruteforce (ssh)</td>`,
 		`<td><span class="cell-label">Reason</span> port_scan (tcp)</td>`,

@@ -257,7 +257,7 @@ func TestConsoleOverviewEndToEnd(t *testing.T) {
 		`<strong class="summary-title">Just started</strong>`,
 		`<h2 id="starting-heading">This node has just started</h2>`,
 		`<span class="number-label">Peers connected</span> <span class="number-value">None yet</span>`,
-		`<p class="number-note">no peer is configured in mesh.bootstrap</p>`,
+		`<p class="number-note">no peer to connect to is configured</p>`,
 		`<span class="number-label">Indicators held</span> <span class="number-value">None yet</span>`,
 		`<span class="number-label">Firewall entries</span> <span class="number-value">None</span>`,
 		`<span class="number-label">Active overrides</span> <span class="number-value">0</span>`,
@@ -444,7 +444,7 @@ func TestConsolePeersEndToEnd(t *testing.T) {
 	code, page = browser.do(http.MethodGet, "/peers/"+keyA.PeerID(), nil)
 	for _, want := range []string{
 		"<h1>alpha</h1>",
-		`<dd><strong>0.6</strong>, set in trust.publishers.</dd>`,
+		`<dd><strong>0.6</strong>, set in trust.publishers or a roster file.</dd>`,
 		`<h2 id="verdicts-heading">Verdicts held from this peer</h2>`,
 		`<td><span class="cell-label">Reason</span> password_bruteforce (ssh)</td>`,
 		`<td><span class="cell-label">Counts in decisions</span> <span>Yes</span></td>`,

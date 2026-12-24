@@ -9,12 +9,22 @@ import (
 // "trust.publishers[1].weight".
 type Problem struct {
 	Path string
+	// File is the roster file the mistake is in; empty for the
+	// configuration file itself.
+	File string
 	// Line is the 1-based line in the file, or 0 if unknown.
 	Line    int
 	Message string
 }
 
 func (p Problem) String() string {
+	if p.File != "" {
+		return p.File + ": " + p.text()
+	}
+	return p.text()
+}
+
+func (p Problem) text() string {
 	if p.Line > 0 {
 		return fmt.Sprintf("%s (line %d): %s", p.Path, p.Line, p.Message)
 	}

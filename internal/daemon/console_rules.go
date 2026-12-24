@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"time"
@@ -154,28 +155,41 @@ func (r *consoleRules) Configuration() console.Configuration {
 		return c
 	}
 	c.Path = running.Path
-	var disk *config.Config
+	var disk *config.File
 	var changed []string
 	if c.Path != "" {
 		if f, err := r.loadFile(c.Path); err != nil {
 			c.DiskErr = err.Error()
 		} else {
-			disk, changed = f.Config, config.Changed(running.Config, f.Config)
+			disk, changed = f, running.Changed(f)
 			c.DiskErr = r.filesErr(f.Config.Allowlist.Files)
 		}
 	}
 	for _, s := range config.Settings() {
-		v, _ := running.Config.Value(s.Key)
+		v := valueIn(running, s.Key)
 		setting := console.Setting{Key: s.Key, Section: s.Section(), Summary: s.Summary, Applied: string(s.Applied),
 			Value: settingValue(s, v), Default: !running.Sets(s.Key)}
 		if slices.Contains(changed, s.Key) {
-			v, _ := disk.Value(s.Key)
+			v := valueIn(disk, s.Key)
 			value := settingValue(s, v)
 			setting.Disk = &value
 		}
 		c.Settings = append(c.Settings, setting)
 	}
 	return c
+}
+
+// valueIn returns the value of key in f; a roster file is shown with the
+// number of peers it lists, so that a changed one can be told apart.
+func valueIn(f *config.File, key string) config.Value {
+	v, _ := f.Config.Value(key)
+	if rosters := f.Rosters(); key == "roster.files" && len(rosters) > 0 {
+		v.Items = make([]string, len(rosters))
+		for i, r := range rosters {
+			v.Items[i] = fmt.Sprintf("%s (peers: %d)", r.Path, r.Peers)
+		}
+	}
+	return v
 }
 
 // filesErr says why one of the allow-list files at paths cannot be loaded
