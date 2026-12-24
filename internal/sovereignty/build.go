@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -207,12 +208,14 @@ func FileProblems(paths []string) []config.Problem {
 
 // AddFileProblems returns err, which reading the configuration file failed
 // with, together with the problems of the allow-list files it names. file is
-// what could be decoded of it, nil if nothing.
+// what could be decoded of it, nil if nothing. A path that is not absolute
+// is not looked at: err names it already.
 func AddFileProblems(err error, file *config.File) error {
 	if file == nil {
 		return err
 	}
-	more := FileProblems(file.Config.Allowlist.Files)
+	paths := slices.DeleteFunc(slices.Clone(file.Config.Allowlist.Files), func(p string) bool { return !filepath.IsAbs(p) })
+	more := FileProblems(paths)
 	if len(more) == 0 {
 		return err
 	}

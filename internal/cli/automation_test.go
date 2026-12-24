@@ -181,6 +181,16 @@ func TestNodeAnswersAsDescribed(t *testing.T) {
 		t.Errorf("--check-config: exit code %d, %s", code, stderr)
 	}
 
+	// A single mistake in an allow-list file also comes with file and line.
+	write(n.config, good)
+	write(allow, "85.30.0.0/24\nnope\n")
+	if err := json.Unmarshal(do("POST /v1/reload", "", "", 422), &rejected); err != nil {
+		t.Fatal(err)
+	}
+	if p := rejected.Problems; len(p) != 1 || p[0].File != allow || p[0].Line != 2 {
+		t.Errorf("problems of one bad line: %+v", p)
+	}
+
 	// Accepted, with a changed allow-list only, then a setting that waits.
 	write(n.config, good)
 	write(allow, "85.31.0.0/24\n")

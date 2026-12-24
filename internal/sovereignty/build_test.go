@@ -249,7 +249,7 @@ func TestFileProblems(t *testing.T) {
 	if err := AddFileProblems(failure, file); err != failure { //nolint:errorlint // the very same error
 		t.Errorf("without allow-list files: %v", err)
 	}
-	file.Config.Allowlist.Files = []string{bad}
+	file.Config.Allowlist.Files = []string{"allow.txt", bad}
 	if all := config.ProblemsOf(AddFileProblems(failure, file)); len(all) != 3 || all[0].Message != failure.Error() || all[2].Line != 3 {
 		t.Errorf("AddFileProblems = %+v", all)
 	}

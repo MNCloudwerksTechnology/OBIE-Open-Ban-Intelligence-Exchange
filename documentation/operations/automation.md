@@ -114,9 +114,9 @@ admin:
 
 Restart the node (`sudo systemctl restart obied`). The user `monitoring` can
 now make the calls of the class *read* below, also through `obiectl`. Every
-other call answers 403 and changes nothing. Members see all the node knows,
-which includes blocked addresses, peers and your notes, but not the token of
-the [web console](console.md).
+other call answers 403, changes nothing and is logged. Members see all the
+node knows, which includes blocked addresses, peers and your notes, but not
+the token of the [web console](console.md).
 
 Root and the members of `admin.socket_group` keep all rights. If a user is in
 both groups, the rights of `admin.socket_group` count.

@@ -235,6 +235,7 @@ done unless it repeats; then report it with the line.
 | `cannot open the admin socket to the read-only group; its members get permission denied` | warn | The file system of `admin.socket` has no POSIX access control lists (`error`). Put the socket on one that has, such as `/run`, and restart the node. |
 | `cannot open the directory of the admin socket to the read-only group; its members get permission denied` | warn | The directory belongs to another user. Let the group pass it: `sudo setfacl -m g:obie-read:x <directory>`. |
 | `refusing an admin API request` | warn | A local user outside the admin group tried `obiectl` (`uid`); they get `admin-permission-denied`. |
+| `refusing a change through read-only access` | warn | A member of `admin.read_only_group` (`uid`, `pid`) made a call that changes something or shows the web console's token (`method`, `path`). Nothing changed. Find out why, if that program should only look. |
 | `refusing an admin API request with unknown peer credentials` | warn | The node could not tell which user connected, and refused. Report if it repeats. |
 | `cannot look up the groups of a local peer` | warn | The node could not read a user's groups and refused that user; check the user database (`id <user>`). |
 | `console not started; the node runs without it` | error | The web console cannot listen (`listen`, `error`), usually because the port is taken. Free it or change `console.listen`, then reload. |

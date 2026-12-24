@@ -76,7 +76,7 @@ func TestUndeclaredCallPanics(t *testing.T) {
 			t.Error("a call without a class was registered")
 		}
 	}()
-	router{http.NewServeMux()}.HandleFunc("GET /v1/new", func(http.ResponseWriter, *http.Request) {})
+	router{http.NewServeMux(), discardLogger()}.HandleFunc("GET /v1/new", func(http.ResponseWriter, *http.Request) {})
 }
 
 // TestReloadAnswers: a rejection is JSON with every problem, and the client

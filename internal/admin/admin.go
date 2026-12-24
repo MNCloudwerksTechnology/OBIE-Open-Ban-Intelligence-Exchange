@@ -204,7 +204,7 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	if now == nil {
 		now = time.Now
 	}
-	mux := router{http.NewServeMux()}
+	mux := router{http.NewServeMux(), log}
 	mux.HandleFunc("GET "+StatusPath, func(w http.ResponseWriter, _ *http.Request) {
 		statuses := info.Status()
 		resp := StatusResponse{

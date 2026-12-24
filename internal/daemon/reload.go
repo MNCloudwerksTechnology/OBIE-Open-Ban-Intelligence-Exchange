@@ -88,10 +88,11 @@ func (r *reloader) apply(ctx context.Context) (admin.ReloadResponse, error) {
 	allowCfg.Mesh.Listen = r.running.Config.Mesh.Listen
 	allow, err := sovereignty.Build(ctx, &allowCfg, r.env, r.log)
 	if err != nil {
-		if all := sovereignty.FileProblems(next.Allowlist.Files); len(all) > 1 {
+		all := sovereignty.FileProblems(next.Allowlist.Files)
+		if len(all) > 1 {
 			return admin.ReloadResponse{}, r.reject(&config.Error{Problems: all})
 		}
-		return admin.ReloadResponse{}, r.reject(fmt.Errorf("allow-list: %w", err))
+		return admin.ReloadResponse{}, r.reject(allowlistError{fmt.Errorf("allow-list: %w", err), all})
 	}
 	// SetPeers is the only step that can fail; it comes first.
 	if err := r.mesh.SetPeers(peeringOf(next)); err != nil {
@@ -226,6 +227,15 @@ func (r *reloader) reject(err error) error {
 	return rejection{err}
 }
 
+// allowlistError is why the allow-list files cannot be loaded, with the file
+// and line if known.
+type allowlistError struct {
+	error
+	problems []config.Problem
+}
+
+func (e allowlistError) Unwrap() error { return e.error }
+
 // rejection is an error for which a reload changed nothing.
 type rejection struct{ error }
 
@@ -235,7 +245,12 @@ func (r rejection) Unwrap() []error { return []error{rejectedReload(r.error), r.
 // rejectedReload describes the rejection of a reload with err.
 func rejectedReload(err error) *admin.RejectedReload {
 	out := &admin.RejectedReload{Message: err.Error(), Problems: []admin.ConfigProblem{}}
-	for _, p := range config.ProblemsOf(err) {
+	problems := config.ProblemsOf(err)
+	var allow allowlistError
+	if errors.As(err, &allow) && len(allow.problems) > 0 {
+		problems = allow.problems
+	}
+	for _, p := range problems {
 		out.Problems = append(out.Problems, admin.ConfigProblem{File: p.File, Key: p.Path, Line: p.Line, Message: p.Message})
 	}
 	return out

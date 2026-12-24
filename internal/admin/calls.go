@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 
@@ -126,7 +127,10 @@ var calls = []Call{
 func Calls() []Call { return slices.Clone(calls) }
 
 // router serves the declared calls, each only to those its class admits.
-type router struct{ *http.ServeMux }
+type router struct {
+	*http.ServeMux
+	log *slog.Logger
+}
 
 // HandleFunc registers the handler of a declared call; it panics for any
 // other, so that no call is served without a class.
@@ -138,6 +142,9 @@ func (m router) HandleFunc(pattern string, handler func(http.ResponseWriter, *ht
 	access := calls[i].Access
 	m.ServeMux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		if group, limited := r.Context().Value(readOnlyKey{}).(string); limited && access != AccessRead {
+			res, _ := r.Context().Value(credKey{}).(credResult)
+			m.log.Warn("refusing a change through read-only access", "uid", res.cred.UID, "pid", res.cred.PID,
+				"group", group, "method", r.Method, "path", r.URL.Path)
 			http.Error(w, fmt.Sprintf("%s: members of the group %q may read, but not change anything or see the console's token",
 				ReadOnlyRefusal, group), http.StatusForbidden)
 			return
