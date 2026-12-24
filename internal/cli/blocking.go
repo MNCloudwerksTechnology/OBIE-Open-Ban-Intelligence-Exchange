@@ -84,8 +84,12 @@ func runStopBlocking(ctx context.Context, client *admin.Client, args []string, s
 		status.WithdrawError = ""
 	}
 	code := writeBlockingResult(stdout, stderr, program, status, *asJSON, func(w io.Writer) error {
-		_, err := fmt.Fprintf(w, "Blocking is stopped %s. %s\nTo block again: %s release-blocking\n", stopEnd(status.Stop),
-			"The node goes on receiving and deciding.", ctlCommandLine(client.Socket()))
+		node := " The node goes on receiving and deciding."
+		if status.Stop.File {
+			node = ""
+		}
+		_, err := fmt.Fprintf(w, "Blocking is stopped %s.%s\nTo block again: %s release-blocking\n", stopEnd(status.Stop), node,
+			ctlCommandLine(client.Socket()))
 		return err
 	})
 	if code == ExitOK && status.WithdrawError != "" {
