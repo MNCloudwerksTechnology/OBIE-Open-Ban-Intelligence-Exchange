@@ -14,11 +14,13 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/decision"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
 	"github.com/MNCloudwerksTechnology/obie/internal/logging"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
+	"github.com/MNCloudwerksTechnology/obie/internal/tally"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
 
@@ -142,6 +144,64 @@ func (f *restoreFixture) restored(t *testing.T) ([]string, error) {
 		out = append(out, e.Prefix.String())
 	}
 	return out, nil
+}
+
+// meter is a backend in memory that counts; created is set until its first
+// reading.
+type meter struct {
+	*enforce.DryRun
+	created bool
+	ipv4    enforce.Count
+}
+
+func (m *meter) Reading() enforce.Reading {
+	r := enforce.Reading{New: m.created, IPv4: m.ipv4, PerEntry: true}
+	m.created = false
+	return r
+}
+
+// TestRestoreKeepsTheCounts: the table the boot step makes counts from zero,
+// and the node goes on with it. No packet is lost from the counts, and the
+// summary shows the gap of the reboot.
+func TestRestoreKeepsTheCounts(t *testing.T) {
+	f := newRestoreFixture(t)
+	f.report(t, "185.0.9.9")
+	log := slog.New(slog.DiscardHandler)
+	read := func(db *store.DB, m *meter) *tally.Tally {
+		t.Helper()
+		tl := newTally(m, db, &f.cfg, f.logs)
+		if err := tl.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := m.List(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tl.Read(time.Now(), m.Reading(), entries)
+		return tl
+	}
+	f.stored(t, func(db *store.DB) { // before the reboot
+		if err := read(db, &meter{DryRun: enforce.NewDryRun(log), created: true, ipv4: enforce.Count{Packets: 5, Bytes: 300}}).
+			Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	backend := &meter{DryRun: enforce.NewDryRun(log), created: true}
+	if n, err := restore(context.Background(), &f.cfg, f.logs, Testing{}, backend); n != 1 || err != nil {
+		t.Fatalf("restore = %d, %v", n, err)
+	}
+	backend.ipv4 = enforce.Count{Packets: 7, Bytes: 420} // more than before the reboot
+	f.stored(t, func(db *store.DB) {
+		tl := read(db, backend)
+		s, err := tl.Summarize(time.Now().Add(-24*time.Hour), time.Now())
+		if err != nil || s.IPv4.Packets != 12 || s.Blocked != 1 || s.ByReporter[decision.ReportedByPeer] != 1 ||
+			len(s.Gaps) != 1 || s.Gaps[0].Reason != tally.GapStopped {
+			t.Errorf("summary = %+v, %v; want 5 and 7 packets, the block of a peer and the gap of the reboot", s, err)
+		}
+		if err := tl.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // TestRestoreAppliesStoredBlocks: the blocks the node stored come back

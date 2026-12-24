@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"text/tabwriter"
 	"time"
 
@@ -51,18 +52,57 @@ func writeEnforcedTable(w io.Writer, resp *admin.EnforcedResponse, now time.Time
 		_, err := fmt.Fprintln(w, msg)
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "Entries applied: %d\n\n", len(resp.Entries)); err != nil {
+	if _, err := fmt.Fprintf(w, "Entries applied: %d\n", len(resp.Entries)); err != nil {
+		return err
+	}
+	if d := resp.Dropped; d != nil {
+		if _, err := fmt.Fprintf(w, "Packets dropped since %s: %d IPv4, %d IPv6\n", formatTime(d.Since), d.IPv4.Packets, d.IPv6.Packets); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintln(w); err != nil {
 		return err
 	}
 	rows := resp.Entries[:shownRows(len(resp.Entries), limit)]
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintf(tw, "PREFIX\tEXPIRES\tREMAINING\n")
+	// A backend that drops nothing has nothing to count.
+	counted := ""
+	if resp.Dropped != nil {
+		counted = "\tDROPPED\tFIRST REPORT"
+	}
+	_, _ = fmt.Fprintf(tw, "PREFIX\tEXPIRES\tREMAINING%s\n", counted)
 	for _, e := range rows {
 		remaining := formatDuration(max(e.ExpiresAt.Sub(now), 0))
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", e.Prefix, formatTime(e.ExpiresAt), remaining)
+		if resp.Dropped != nil {
+			counted = "\t" + droppedText(e.Dropped) + "\t" + firstReportText(e.FirstReport)
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s%s\n", e.Prefix, formatTime(e.ExpiresAt), remaining, counted)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
 	return writeMoreRows(w, len(rows), len(resp.Entries), "entries", "")
+}
+
+// droppedText is the number of packets an entry dropped; "-" if unknown.
+func droppedText(c *admin.CountResponse) string {
+	if c == nil {
+		return "-"
+	}
+	return strconv.FormatUint(c.Packets, 10)
+}
+
+// firstReportText says who reported an address first, and when.
+func firstReportText(r *admin.FirstReport) string {
+	if r == nil {
+		return "-"
+	}
+	by, ok := map[string]string{admin.ReportedByNode: "this node", admin.ReportedByPeer: "another node", admin.ReportedByOperator: "operator"}[r.By]
+	if !ok {
+		by = r.By
+	}
+	if r.At == nil {
+		return by
+	}
+	return by + ", " + formatTime(*r.At)
 }

@@ -480,6 +480,136 @@ func TestBlocksTraffic(t *testing.T) {
 	}
 }
 
+// count reads the entries once more and returns what the one of prefix
+// counted, and the reading.
+func count(t *testing.T, b *Backend, prefix string) (enforce.Count, enforce.Reading) {
+	t.Helper()
+	for _, e := range list(t, b) {
+		if e.Prefix == netip.MustParsePrefix(prefix) {
+			return e.Dropped, b.Reading()
+		}
+	}
+	t.Fatalf("%s is not applied", prefix)
+	return enforce.Count{}, enforce.Reading{}
+}
+
+// TestCountsPerEntry: every entry counts what it drops, its family's rules
+// all of it; a replaced entry begins at zero, a renewed one goes on, and a
+// new table says so once.
+func TestCountsPerEntry(t *testing.T) {
+	b := newBackend(t, true)
+	if err := exec.Command("ip", "link", "set", "lo", "up").Run(); err != nil {
+		t.Skipf("cannot bring up lo: %v", err)
+	}
+	ctx := context.Background()
+	if err := b.Setup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v4, v6 := entry("127.0.0.0/8", time.Hour), entry("::1/128", time.Hour)
+	if err := b.Apply(ctx, []enforce.Entry{v4, entry("192.0.2.1/32", time.Hour), v6}, nil); err != nil {
+		t.Fatal(err)
+	}
+	send := func(network, addr string, n int) {
+		t.Helper()
+		c, err := net.Dial(network, addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+		for range n {
+			if _, err := c.Write(make([]byte, 72)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	send("udp4", "127.0.0.1:9", 3)
+	send("udp6", "[::1]:9", 2)
+	want := func(when string, c4, c6 uint64, r4, r6 uint64) {
+		t.Helper()
+		got4, _ := count(t, b, "127.0.0.0/8")
+		got6, r := count(t, b, "::1/128")
+		if got4 != (enforce.Count{Packets: c4, Bytes: 100 * c4}) || got6 != (enforce.Count{Packets: c6, Bytes: 120 * c6}) {
+			t.Errorf("%s: entries counted %+v and %+v, want %d and %d packets", when, got4, got6, c4, c6)
+		}
+		if r.IPv4 != (enforce.Count{Packets: r4, Bytes: 100 * r4}) || r.IPv6 != (enforce.Count{Packets: r6, Bytes: 120 * r6}) || !r.PerEntry {
+			t.Errorf("%s: reading = %+v, want %d and %d packets", when, r, r4, r6)
+		}
+	}
+	want("after sending", 3, 2, 3, 2)
+	if c, _ := count(t, b, "192.0.2.1/32"); c != (enforce.Count{}) {
+		t.Errorf("an entry nothing came from counted %+v", c)
+	}
+	if err := b.Apply(ctx, []enforce.Entry{v4, v6}, []enforce.Entry{v4}); err != nil {
+		t.Fatal(err)
+	}
+	send("udp4", "127.0.0.1:9", 1)
+	want("one replaced, one renewed", 1, 2, 4, 2)
+
+	again := New(Options{Forward: true}, b.log) // obied restarts
+	if err := again.Setup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b = again
+	if _, r := count(t, b, "::1/128"); r.New {
+		t.Error("a table in use was reported as new")
+	}
+	if err := b.Teardown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Setup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	list(t, b)
+	if r := b.Reading(); !r.New || r.IPv4 != (enforce.Count{}) {
+		t.Errorf("reading of a new table = %+v", r)
+	}
+	if list(t, b); b.Reading().New {
+		t.Error("the table was reported as new twice")
+	}
+}
+
+// TestTableOfAnEarlierVersion: a table whose entries do not count is
+// replaced once.
+func TestTableOfAnEarlierVersion(t *testing.T) {
+	b := newBackend(t, false)
+	ctx := context.Background()
+	conn := &nftables.Conn{}
+	tbl := conn.AddTable(table())
+	var sets []*nftables.Set
+	for _, f := range families {
+		s := newSet(tbl, f)
+		s.Counter = false
+		if err := conn.AddSet(s, nil); err != nil {
+			t.Fatal(err)
+		}
+		sets = append(sets, s)
+	}
+	for _, c := range b.chains(tbl) {
+		conn.AddChain(c)
+		for i, f := range families {
+			conn.AddRule(&nftables.Rule{Table: tbl, Chain: c, Exprs: ruleExprs(f, sets[i].ID)})
+		}
+	}
+	if err := conn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.List(ctx); !errors.Is(err, ErrDrift) {
+		t.Fatalf("List = %v, want ErrDrift", err)
+	}
+	for _, isNew := range []bool{true, false} {
+		if err := b.Setup(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Apply(ctx, sample(), nil); err != nil {
+			t.Fatal(err)
+		}
+		assertEntries(t, list(t, b), sample())
+		if r := b.Reading(); r.New != isNew || !r.PerEntry {
+			t.Errorf("reading = %+v, want a new table: %v", r, isNew)
+		}
+	}
+}
+
 // entries100k returns 100,000 distinct IPv4 addresses, every other one of
 // 10.0.0.0/8, and a few IPv6 ranges.
 func entries100k() []enforce.Entry {

@@ -33,6 +33,8 @@ Score:                 0.8 (threshold 1.8)
 Publishers:            1 (quorum 2)
 Local autoblock:       yes
 Allow-list/overrides:  none apply
+First report:          this node, 2026-10-14T09:12:05Z
+Firewall entry:        85.10.0.7/32, blocked since 2026-10-14T09:12:06Z, no packets dropped
 Evaluated:             2026-10-14T09:15:40Z
 
 PUBLISHER    PEER ID                                               ACTION  WEIGHT  CONFIDENCE  SCORE  COUNTS  PROTOCOL  REASON      ISSUED                EXPIRES
@@ -52,6 +54,8 @@ Read it from the top:
     [quorum](../glossary.md#quorum).
   - `operator force-block`: you or another administrator blocked it by
     hand, with an [override](../glossary.md#override).
+- `First report` says who reported the address first, this node or another
+  one, and `Firewall entry` whether it tried again while it was blocked.
 - Each row below is one publisher's verdict: `(this node)` or the name
   of a peer, with the [trust weight](../glossary.md#trust-weight) you
   gave it and whether its verdict counts.
@@ -112,9 +116,10 @@ sudo obiectl enforced
 
 ```text
 Entries applied: 1
+Packets dropped since 2026-10-14T09:16:27Z: 0 IPv4, 0 IPv6
 
-PREFIX        EXPIRES               REMAINING
-85.10.0.7/32  2026-10-14T09:22:05Z  5m38s
+PREFIX        EXPIRES               REMAINING  DROPPED  FIRST REPORT
+85.10.0.7/32  2026-10-14T09:22:05Z  5m38s      0        this node, 2026-10-14T09:12:05Z
 ```
 
 Fail2Ban blocks the addresses it bans in its own firewall rules too, and

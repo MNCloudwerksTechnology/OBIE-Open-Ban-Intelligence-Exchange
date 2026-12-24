@@ -2,6 +2,8 @@ package decision
 
 import (
 	"encoding/hex"
+	"slices"
+	"strings"
 	"unique"
 )
 
@@ -11,15 +13,42 @@ import (
 type Contributor struct {
 	PeerID, EventID    string
 	Weight, Confidence float64
+	// Group is the publisher's group, if any (ADR 0043).
+	Group string
+}
+
+// GroupsOf returns how the groups of contributors count, by label; nil if
+// none has a group.
+func GroupsOf(contributors []Contributor) []GroupTally {
+	var out []GroupTally
+	for _, c := range contributors {
+		if c.Group != "" {
+			out = addToGroup(out, c.Group, c.Weight*c.Confidence)
+		}
+	}
+	return out
+}
+
+// addToGroup adds a publisher's score to its group in tallies, which are
+// ordered by label.
+func addToGroup(tallies []GroupTally, group string, score float64) []GroupTally {
+	i, found := slices.BinarySearchFunc(tallies, group, func(t GroupTally, g string) int { return strings.Compare(t.Group, g) })
+	if !found {
+		return slices.Insert(tallies, i, GroupTally{Group: group, Publishers: 1, Score: score})
+	}
+	tallies[i].Publishers++
+	tallies[i].Score = max(tallies[i].Score, score)
+	return tallies
 }
 
 // keptContributor is a Contributor of a kept block, kept compactly so that
 // the block change stream can name it when the block ends: the publisher
-// interned and the event ID as the 16 bytes of its UUID.
+// and its group interned (the zero handle for no group) and the event ID as the 16 bytes of its UUID.
 type keptContributor struct {
 	publisher          unique.Handle[string]
 	eventID            [16]byte
 	weight, confidence float64
+	group              unique.Handle[string]
 }
 
 // keptContributorsOf returns the contributions that count, compactly, in
@@ -38,8 +67,12 @@ func keptContributorsOf(contributions []Contribution) []keptContributor {
 	for i := range contributions {
 		c := &contributions[i]
 		if c.Contributes {
-			out = append(out, keptContributor{publisher: unique.Make(c.PeerID), eventID: uuidBytes(c.EventID),
-				weight: c.Weight, confidence: c.Confidence})
+			k := keptContributor{publisher: unique.Make(c.PeerID), eventID: uuidBytes(c.EventID), weight: c.Weight,
+				confidence: c.Confidence}
+			if c.Group != "" {
+				k.group = unique.Make(c.Group)
+			}
+			out = append(out, k)
 		}
 	}
 	return out
@@ -52,6 +85,9 @@ func contributorsOf(kept []keptContributor) []Contributor {
 	for i, k := range kept {
 		out[i] = Contributor{PeerID: k.publisher.Value(), EventID: uuidString(k.eventID), Weight: k.weight,
 			Confidence: k.confidence}
+		if k.group != (unique.Handle[string]{}) {
+			out[i].Group = k.group.Value()
+		}
 	}
 	return out
 }

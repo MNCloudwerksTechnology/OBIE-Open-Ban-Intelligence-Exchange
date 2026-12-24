@@ -51,6 +51,12 @@ const DeferDelay = ExpiryTolerance + time.Second
 // fails, is retried and shows in the readiness.
 const PassTimeout = 30 * time.Second
 
+// lastReadTimeout bounds the reading of the counters before the blocks are
+// withdrawn. It is short, because an operator who is locked out waits for it:
+// with tens of thousands of entries on a small server it is not enough, and
+// the counts since the last pass are given up.
+const lastReadTimeout = 250 * time.Millisecond
+
 // lockPoll is how often Withdraw tries to get hold of the backend.
 const lockPoll = 20 * time.Millisecond
 
@@ -80,6 +86,9 @@ type Options struct {
 	// Allowlist returns the effective allow-list, checked again right
 	// before every apply; nil checks nothing.
 	Allowlist func() *sovereignty.Allowlist
+	// Tally takes what the entries dropped, if the backend is a Meter; nil
+	// for none.
+	Tally Tally
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 }
@@ -98,6 +107,23 @@ func (o Options) withDefaults() Options {
 		o.Now = time.Now
 	}
 	return o
+}
+
+// Tally keeps what the entries of a Meter achieved. The Reconciler never
+// calls it concurrently.
+type Tally interface {
+	// Read takes what the backend counted, and entries, which it listed at
+	// at. It does not wait for the disk.
+	Read(at time.Time, r Reading, entries []Entry)
+	// Save may write what the Reads before gathered.
+	Save(at time.Time)
+	// Applied takes what the backend holds after a pass, which began with a
+	// Read: held, once remove and then add were applied. first are the first
+	// reports of the desired entries in want. All are ordered by prefix.
+	Applied(at time.Time, held, add, remove, want []Entry, first []decision.Report)
+	// Withdrawn says that every entry was withdrawn, after a Read if read is
+	// set.
+	Withdrawn(at time.Time, read bool)
 }
 
 // backendState is what the reconciler knows about the backend.
@@ -224,10 +250,48 @@ func (r *Reconciler) Stop(ctx context.Context) error {
 	r.cancel, r.done = nil, nil
 	select {
 	case <-done:
+		r.lastReading(ctx)
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("reconciler did not stop: %w", ctx.Err())
 	}
+}
+
+// lastReading reads what the entries dropped until the node stops. If that
+// fails, the next start reads it.
+func (r *Reconciler) lastReading(ctx context.Context) {
+	r.enfMu.Lock()
+	defer r.enfMu.Unlock()
+	if r.backend != backendSetUp || r.opts.Tally == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, PassTimeout)
+	defer cancel()
+	if _, err := r.list(ctx); err != nil {
+		r.log.Debug("the last counts were not read", "error", err)
+	}
+}
+
+// list lists the applied entries and hands what they dropped to the Tally,
+// which may save it. Callers hold enfMu.
+func (r *Reconciler) list(ctx context.Context) ([]Entry, error) {
+	entries, err := r.read(ctx)
+	if err == nil && r.opts.Tally != nil {
+		r.opts.Tally.Save(r.opts.Now())
+	}
+	return entries, err
+}
+
+// read is list without saving. Callers hold enfMu.
+func (r *Reconciler) read(ctx context.Context) ([]Entry, error) {
+	entries, err := r.enf.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if m, ok := r.enf.(Meter); ok && r.opts.Tally != nil {
+		r.opts.Tally.Read(r.opts.Now(), m.Reading(), entries)
+	}
+	return entries, nil
 }
 
 // Status returns the condition after the last pass.
@@ -288,7 +352,7 @@ func (r *Reconciler) Entries(ctx context.Context) ([]Entry, error) {
 	if r.backend == backendTornDown {
 		return nil, nil
 	}
-	return r.enf.List(ctx)
+	return r.list(ctx)
 }
 
 // loop reconciles at once, then after every notification (debounced) and
@@ -374,7 +438,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 		r.backend = backendSetUp
 	}
 	p := r.desired(r.opts.Now())
-	have, err := r.enf.List(ctx)
+	have, err := r.list(ctx)
 	if err != nil {
 		r.backend = backendUnknown // e.g. the table was changed by hand
 		return r.fail(mode, fmt.Errorf("list the applied entries: %w", err))
@@ -398,7 +462,11 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 		}
 		r.log.Info("enforcement reconciled", "added", len(add), "removed", len(remove), "entries", len(p.entries))
 	}
-	r.succeed(mode, p, &Snapshot{Entries: afterApply(have, add, remove), Skipped: p.skippedPrefixes, Deferred: deferred})
+	held := afterApply(have, add, remove)
+	if r.opts.Tally != nil {
+		r.opts.Tally.Applied(r.opts.Now(), held, add, remove, p.entries, p.first)
+	}
+	r.succeed(mode, p, &Snapshot{Entries: held, Skipped: p.skippedPrefixes, Deferred: deferred})
 	return nil
 }
 
@@ -425,6 +493,15 @@ func (r *Reconciler) Withdraw(ctx context.Context) error {
 // enfMu.
 func (r *Reconciler) observe(ctx context.Context) error {
 	if r.backend != backendTornDown {
+		read := false
+		if r.opts.Tally != nil {
+			rctx, cancel := context.WithTimeout(ctx, lastReadTimeout)
+			// Withdrawn saves once the blocks are gone: a stuck disk must not
+			// hold them up. It fails if there is no table.
+			_, err := r.read(rctx)
+			cancel()
+			read = err == nil
+		}
 		if err := r.enf.Teardown(ctx); err != nil {
 			return r.fail(config.ModeObserve, fmt.Errorf("tear down the %s backend: %w", r.opts.Backend, err))
 		}
@@ -432,6 +509,9 @@ func (r *Reconciler) observe(ctx context.Context) error {
 			r.log.Warn("observe mode: every applied block was withdrawn")
 		}
 		r.backend = backendTornDown
+		if r.opts.Tally != nil {
+			r.opts.Tally.Withdrawn(r.opts.Now(), read)
+		}
 	}
 	r.skipped = map[netip.Prefix]string{} // the snapshot may hold the previous one
 	r.deferred = false
@@ -442,6 +522,8 @@ func (r *Reconciler) observe(ctx context.Context) error {
 // candidate is a decided block that may become an entry.
 type candidate struct {
 	entry Entry
+	// first is the first report on exactly the entry's range.
+	first decision.Report
 	score float64
 	// forced is set for the operator's force-blocks, which the cap keeps
 	// first whatever their score.
@@ -454,6 +536,8 @@ type candidate struct {
 // blocks came to them.
 type plan struct {
 	entries []Entry
+	// first holds the first report of each entry.
+	first []decision.Report
 	// skippedPrefixes holds the ranges not applied, with the skip reason;
 	// skipped counts them by reason, skippedBlocks their blocks.
 	skippedPrefixes        map[netip.Prefix]string
@@ -497,11 +581,14 @@ func (r *Reconciler) desired(now time.Time) plan {
 			refused[p]++
 			continue
 		}
-		c := candidate{entry: Entry{Prefix: p, Expires: d.ExpiresAt}, score: d.Score,
+		c := candidate{entry: Entry{Prefix: p, Expires: d.ExpiresAt}, first: d.First, score: d.Score,
 			forced: d.Sovereignty.Rule == sovereignty.RuleForceBlock, blocks: 1}
 		if old, dup := byPrefix[p]; dup { // e.g. ipv4:192.0.2.1 and cidr:192.0.2.1/32
 			c.entry.Expires = later(old.entry.Expires, c.entry.Expires)
 			c.score = max(old.score, c.score)
+			if c.first.At.IsZero() || (!old.first.At.IsZero() && old.first.At.Before(c.first.At)) {
+				c.first = old.first
+			}
 			c.forced = c.forced || old.forced
 			c.blocks += old.blocks
 		}
@@ -546,18 +633,18 @@ func (r *Reconciler) desired(now time.Time) plan {
 		}
 	}
 	r.skipped = skipped
-	want := make([]Entry, len(cands))
+	slices.SortFunc(cands, func(a, b candidate) int { return comparePrefix(a.entry.Prefix, b.entry.Prefix) })
+	want, first := make([]Entry, len(cands)), make([]decision.Report, len(cands))
 	covered := 0
 	for i, c := range cands {
-		want[i] = c.entry
+		want[i], first[i] = c.entry, c.first
 		covered += c.blocks - 1
 	}
-	sortEntries(want)
 	counts := map[string]int{}
 	for _, reason := range skipped {
 		counts[reason]++
 	}
-	return plan{entries: want, skippedPrefixes: skipped, skipped: counts, skippedBlocks: skippedBlocks, blocks: blocks,
+	return plan{entries: want, first: first, skippedPrefixes: skipped, skipped: counts, skippedBlocks: skippedBlocks, blocks: blocks,
 		covered: covered}
 }
 

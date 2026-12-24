@@ -36,6 +36,9 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_enforcer_entries` | gauge | `family` (`ipv4`, `ipv6`) | Entries the enforcement backend applies (0 in [observe mode](../glossary.md#observe-mode)). |
 | `obie_enforcer_apply_total` | counter | `result` (`success`, `error`) | Reconciliation passes. |
 | `obie_enforcer_apply_duration_seconds` | histogram | | Duration of the backend calls that apply a change. |
+| `obie_enforcer_dropped_packets_total` | counter | `family` (`ipv4`, `ipv6`) | Packets the firewall dropped because their source is blocked. Kept across restarts; 0 unless `enforce.backend` is `nftables`. |
+| `obie_enforcer_dropped_bytes_total` | counter | `family` | Bytes of those packets. |
+| `obie_enforcer_count_gaps_total` | counter | | Times dropped packets may be missing from the counts, e.g. because something deleted the firewall table. |
 | `obie_enforcer_skipped_total` | counter | `reason` (`allowlist`, `max_entries`) | Decided blocks newly left out of the backend. |
 | `obie_propagation_delay_seconds` | histogram | | Receipt time minus the creation time of accepted events: to the millisecond from the event's ID (a UUIDv7) when that lies within the second of its `issued_at`, which the protocol gives in whole seconds; else from `issued_at`. The clocks of both nodes count in. |
 | `obie_admin_requests_total` | counter | `endpoint`, `code` | Admin API requests by endpoint pattern (e.g. `POST /v1/reports`; `unmatched` for none) and HTTP status. |
@@ -90,6 +93,57 @@ received, the duplicate factor and the peer scores. Import it
 (Dashboards → New → Import) and pick your Prometheus data source; the
 `instance` variable selects nodes.
 
+## What the blocks did
+
+With `enforce.backend: nftables`, the node counts the packets each block
+drops, and remembers who reported the address first. `sudo obiectl enforced`
+lists that per block, `sudo obiectl explain <address>` shows it for one, and
+so does the [web console](console.md#the-firewall-view). For a period of whole
+days (UTC), sum it up:
+
+```sh
+sudo obiectl summary --from 2026-11-01 --to 2026-11-30
+```
+
+```text
+Period:                          2026-11-01 to 2026-11-30 (UTC)
+Addresses and ranges blocked:    412
+Tried to connect while blocked:  97
+First reported by another node:  371 (90 %)
+First reported by this node:     39
+Blocked by the operator:         2
+Packets dropped:                 18231 IPv4, 12 IPv6
+  of no counted address:         3
+```
+
+The summary names no address, peer or group, so you can pass it on. `--json`
+prints it for a script; the admin API has it at `GET /v1/summary?from=…&to=…`.
+
+- **Blocked** counts each address or range once, however often it was
+  blocked. A range is one, and an address inside a blocked range is not
+  counted apart.
+- **Tried to connect** are those of which the firewall dropped at least one
+  packet in the period.
+- **First reported** goes by the time in the first report that counted, which
+  is the clock of the node that sent it. A repeated report does not change it.
+- **Of no counted address:** the last packets of a block that expired before
+  the node read its counter again (`enforce.reconcile_interval`, 10 seconds by
+  default).
+
+The node reads the counters at every pass and adds them up in its event store,
+so a replaced block, a reload and a restart lose nothing. Where packets may be
+missing, because the firewall table was deleted, the server was restarted or an
+emergency stop did not wait for tens of thousands of counters,
+the summary lists the time from the last reading on, and
+`obie_enforcer_count_gaps_total` goes up. The blocks themselves are restored
+as always.
+
+Ended blocks are forgotten after `store.ended_retention`, 30 days by default;
+set it to `62d` to sum up any whole month. The summary says when its counts
+begin if that is later than the period. On kernels before Linux 5.8 the
+packets of single addresses may be unknown; the totals are right.
+[ADR 0044](../adr/0044-counting-what-blocks-drop.md) has the details.
+
 ## Audit log
 
 Set `audit.path` to an absolute file path, e.g.
@@ -104,6 +158,7 @@ changes:
 | `block-updated` | A block's expiry, score, publishers or rule changed. |
 | `block-removed` | An indicator is no longer blocked. |
 | `allowed-by-allowlist` | The [allow-list](../glossary.md#allow-list) or a force-allow keeps an indicator with verdicts from being blocked. |
+| `group-limited` | An indicator is not blocked only because the publishers of a [group](federation.md#count-customers-not-servers) count once. Written when that starts, not for every further report. |
 | `override-set` / `override-removed` | The operator set or deleted an [override](../glossary.md#override) (`obiectl allow`, `block`, `unoverride`, or the web console). |
 | `local-report` | This node issued a verdict (`obiectl report`, Fail2Ban, or the web console). |
 | `revocation` | This node revoked one of its verdicts (`obiectl revoke`, or the web console). |
@@ -123,15 +178,16 @@ Records follow the Elastic Common Schema (nested objects):
   `obie.indicator` (e.g. `cidr:203.0.113.0/24`). Records about no address
   (peers, reloads, mode changes, stops and trials) have neither, and no `rule.name`.
 - `rule.name` is `consensus`, `local_autoblock`, `allowlist`,
-  `force_allow`, `force_block`, `local_report` or `revocation`.
+  `force_allow`, `force_block`, `group`, `local_report` or `revocation`.
 - `obie.score`, `obie.threshold` and `obie.publishers` (contributing
-  publishers) are set for decisions; `obie.mode` is the mode in effect at the
+  publishers, a group once) are set for decisions; `obie.mode` is the mode in effect at the
   time; `obie.cause` says what triggered a decision change (`verdict`,
   `revoke`, `expiry`, `evict`, `override`, `refresh`, `reload`).
 - `obie.contributors` names the verdicts that count in a block, on every
-  `block-added`, `block-updated` and `block-removed` record: each
+  `block-added`, `block-updated`, `block-removed` and `group-limited` record: each
   publisher's `peer_id`, the trust `weight` and `confidence` it counted
-  with, and the `verdict_id`. A removal names the verdicts of the block
+  with, the `verdict_id` and its `group`, if any. `obie.groups` then sums up
+  each group: its `publishers` that count and the `score` it adds. A removal names the verdicts of the block
   that ended; a force-block without verdicts has `[]`. Each contributor
   adds about 150 bytes to the record. The store keeps a verdict for
   `store.ended_retention` (30 days by default) after it ended, so

@@ -43,8 +43,23 @@ All notable changes to OBIE are recorded in this file. The format follows
   addresses in files of their own; an incomplete or invalid file rejects the
   reload as a whole.
 
+- **Groups.** A trust or roster entry takes an optional `group`. However many
+  publishers of a group report an address, they count once towards the quorum,
+  with their strongest verdict. `obiectl explain`, the console and the audit
+  log (`group-limited`) show when that prevented a block
+  ([ADR 0043](documentation/adr/0043-publisher-groups.md)).
+
+- **What the blocks did.** With the nftables backend, the node counts the
+  packets each block drops, across restarts and replaced blocks, and remembers
+  whether it or another node reported the address first. `obiectl enforced`,
+  `obiectl explain`, the console and `obie_enforcer_dropped_packets_total` show
+  it; `obiectl summary` sums up a period without naming anyone
+  ([ADR 0044](documentation/adr/0044-counting-what-blocks-drop.md)).
+
 ### Changed
 
+- The nftables sets count per entry. The first start after the update replaces
+  the table `inet obie` once, in one step.
 - A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones
   and protects the new addresses from blocking, without a restart.
 

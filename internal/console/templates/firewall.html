@@ -61,7 +61,7 @@
   <div class="table-scroll">
   <table class="list entries">
     <thead>
-      <tr><th scope="col">Entry</th><th scope="col">Expires</th><th scope="col">Decision on this range</th></tr>
+      <tr><th scope="col">Entry</th><th scope="col">Expires</th><th scope="col">Decision on this range</th>{{if .Counted}}<th scope="col">Dropped</th><th scope="col">First report</th>{{end}}</tr>
     </thead>
     <tbody>
       {{- range .Entries}}
@@ -69,6 +69,10 @@
         <th scope="row"><a class="mono address" href="{{.Href}}" data-copy>{{.Address}}</a></th>
         <td><span class="cell-label">Expires</span> <time datetime="{{.Expires.ISO}}">{{.Expires.Text}}</time></td>
         <td><span class="cell-label">Decision on this range</span> {{.Decision}}{{if .Differs}} <span class="badge">Differs</span>{{end}}<span class="cell-note">{{.Note}}</span></td>
+        {{- if $.Counted}}
+        <td><span class="cell-label">Dropped</span> {{or .Dropped "Nothing yet"}}</td>
+        <td><span class="cell-label">First report</span> {{or .First "Unknown"}}</td>
+        {{- end}}
       </tr>
       {{- end}}
     </tbody>
