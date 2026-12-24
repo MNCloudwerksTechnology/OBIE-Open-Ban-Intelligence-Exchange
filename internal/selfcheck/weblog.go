@@ -25,7 +25,7 @@ const (
 	webLogMajority = 20
 )
 
-// Next steps for a web jail (ADR 0046).
+// Next steps for a web jail (ADR 0048).
 const (
 	webGuide = "documentation/guides/web-attacks.md"
 
@@ -33,7 +33,7 @@ const (
 		"then test the filter: sudo fail2ban-regex %s obie-caddy-scan"
 	nextWebLogEmpty   = "open the website, then run the self-check again; if the log stays empty, Caddy logs elsewhere: set logpath in the jail (" + webGuide + ")"
 	nextTrustProxy    = "name the proxy in trusted_proxies in the Caddyfile and reload Caddy (" + webGuide + "#behind-a-proxy)"
-	nextTrustOrDirect = "if %s is a proxy or a content delivery network, name it in trusted_proxies in the Caddyfile and in allowlist.cidrs; " +
+	nextTrustOrDirect = "if %s is a proxy or a content delivery network, name it in trusted_proxies in the Caddyfile and on the allow-list; " +
 		"if nothing is in front of Caddy, a client forges the header: set proxy=none in the jail's filter (" + webGuide + "#say-what-is-in-front-of-caddy)"
 	nextStrictProxy = "set trusted_proxies_strict next to trusted_proxies in the Caddyfile; behind several proxies in a row, set proxy=chain " +
 		"in the jail's filter as well (" + webGuide + "#behind-a-proxy)"

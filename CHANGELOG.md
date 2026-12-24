@@ -82,7 +82,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   requests of a proxy that Caddy does not trust, and `obied self-check` names
   that proxy, or a log the jails cannot read
   ([guide](documentation/guides/web-attacks.md),
-  [ADR 0046](documentation/adr/0046-web-jails-and-client-addresses.md)).
+  [ADR 0048](documentation/adr/0048-web-jails-and-client-addresses.md)).
 
 ### Changed
 

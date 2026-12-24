@@ -1,4 +1,4 @@
-# ADR 0046: Web jails count a client address only if nobody could have invented it
+# ADR 0048: Web jails count a client address only if nobody could have invented it
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
@@ -57,7 +57,8 @@ a proxy missing in the configuration, or an attacker who added the header.
   proxy would be published. Missing an attack harms one server; a wrong
   verdict harms the visitors of many.
 - **A list of known content delivery networks in OBIE.** It ages with every
-  release and does not know private proxies.
+  release and does not know private proxies. An operator lists such a network
+  as a provider set ([ADR 0046](0046-hosts-and-provider-sets-in-the-allow-list.md)).
 
 ## Consequences
 

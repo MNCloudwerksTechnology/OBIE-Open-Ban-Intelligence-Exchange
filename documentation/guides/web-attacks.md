@@ -166,8 +166,10 @@ the top of the Caddyfile:
   the first address in `X-Forwarded-For`, which the visitor can write there.
   An attacker could then have someone else reported.
 - **Put the proxy on the [allow-list](../glossary.md#allow-list)** as well,
-  in `allowlist.cidrs` or a file in `allowlist.files`. Your node then never
-  reports or blocks it, even if Caddy forgets it. This is the only
+  in `allowlist.cidrs`, or for a content delivery network as a
+  [provider set](../operations/configuration.md#allowlist) in
+  `allowlist.sets`. Your node then never reports or blocks it, even if Caddy
+  forgets it. This is the only
   protection for a public proxy that adds no header at all: nothing in the
   log tells it from a visitor.
   Fail2Ban has a list of its own: add the proxy to `ignoreip` in
