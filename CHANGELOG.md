@@ -16,6 +16,17 @@ All notable changes to OBIE are recorded in this file. The format follows
   verdict that went out, also after the consent ended
   ([guide](documentation/operations/federation.md#exchange-with-other-operators),
   [ADR 0056](documentation/adr/0056-external-peers-and-consent.md)).
+- **Test cases and a network check for other implementations.** Data files say
+  what a receiver does with replaced, withdrawn, expired and broken events
+  ([test cases](documentation/spec/test-cases/README.md)), and `make
+  interop-check` checks topic, message ID and relaying of any program over the
+  network ([how to use it](test/interop/README.md)). A release is only made after
+  a cross-test with another implementation, and its notes say which protocol
+  versions it sends and accepts.
+- **Names of services and reasons.** The
+  [specification](documentation/spec/obie-0.1.md#43-names-of-services-and-reasons)
+  lists them with their meaning, and `any` for no single service. Unknown names
+  are accepted as before.
 - **Keep reports to yourself.** With `mesh.publish: false` a node's own reports
   block on it alone, and no peer learns of them
   ([guide](documentation/operations/federation.md#keep-reports-to-yourself)).

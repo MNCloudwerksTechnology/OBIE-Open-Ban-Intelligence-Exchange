@@ -53,14 +53,14 @@
   <div class="field">
     <label for="action-protocol">Protocol</label>
     <input id="action-protocol" name="protocol" type="text" value="{{.Form.Protocol}}" placeholder="ssh" list="action-protocols" autocomplete="off" spellcheck="false" required>
-    <datalist id="action-protocols"><option value="ssh"><option value="http"><option value="smtp"><option value="ftp"><option value="imap"><option value="rdp"></datalist>
+    <datalist id="action-protocols"><option value="any"><option value="ssh"><option value="http"><option value="smtp"><option value="ftp"><option value="imap"><option value="rdp"></datalist>
   </div>
   {{- end}}
   {{- if eq .Kind "report"}}
   <div class="field">
     <label for="action-reason">Reason</label>
     <input id="action-reason" name="reason" type="text" value="{{.Form.Reason}}" placeholder="password_bruteforce" list="action-reasons" autocomplete="off" spellcheck="false" required>
-    <datalist id="action-reasons"><option value="password_bruteforce"><option value="scanning"><option value="exploit_attempt"><option value="spam"><option value="web_attack"></datalist>
+    <datalist id="action-reasons"><option value="password_bruteforce"><option value="port_scan"><option value="web_scan"><option value="exploit_attempt"><option value="spam"><option value="web_attack"></datalist>
   </div>
   <div class="field">
     <label for="action-events">Events</label>
