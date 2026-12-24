@@ -52,7 +52,9 @@ say whose packets it counted. A repeated report replaces the verdict before
   every summary of that period. An emergency stop (ADR 0040) waits at most a
   quarter of a second for the last reading, which is too short for tens of
   thousands of entries on a small server, and writes to the store only once the blocks
-  are gone. Records that cannot be read at the start are left out with a
+  are gone. No other write holds it up either: a pass saves the counts after it
+  has released the firewall
+  ([#4192](https://openproject.niew.dev/work_packages/4192)). Records that cannot be read at the start are left out with a
   warning: the counts never keep a node from blocking. A counter that was reset and has passed its
   old reading since then cannot be told from one that went on.
 - **Unassigned packets.** An entry that expires takes the packets since its

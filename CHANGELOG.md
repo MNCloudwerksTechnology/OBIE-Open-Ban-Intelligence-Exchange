@@ -196,6 +196,11 @@ All notable changes to OBIE are recorded in this file. The format follows
   reload during a name service outage the node could block its own bootstrap
   peer until the next reload. It now keeps the peer's last known address,
   warns, and looks the name up again every 30 seconds.
+- **The emergency stop waits for nothing.** `obiectl stop-blocking` removed the
+  blocks late or not at all while the disk did not answer, and could need a
+  second attempt while tens of thousands of blocks were being loaded. It now
+  ends a running firewall update, and the state, the audit record and the
+  packet counts are written afterwards.
 - **Power loss while installing.** `install.sh` replaces each file in one step
   and reports success only once everything is on disk, so a power loss during
   or right after an upgrade no longer leaves damaged programs.

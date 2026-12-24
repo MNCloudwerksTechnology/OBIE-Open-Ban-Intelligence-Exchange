@@ -371,6 +371,9 @@ func (b *Backend) Apply(ctx context.Context, add, remove []enforce.Entry) error 
 			"transactions", len(txs), "bytes", total, "messages", len(chunks), "send_buffer", bufs.send, "receive_buffer", bufs.recv)
 	}
 	for i, tx := range txs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		for _, c := range tx {
 			if c.del {
 				err = conn.SetDeleteElements(c.set, c.elems)
@@ -603,7 +606,8 @@ func Forwards(ctx context.Context) (bool, error) {
 }
 
 // newConn returns a netlink connection to the backend's network
-// namespace, bounded by ctx's deadline.
+// namespace, bounded by ctx: a call that waits for the kernel's answer fails
+// once ctx ends. A transaction the kernel has begun is still completed.
 func (b *Backend) newConn(ctx context.Context, opts ...nftables.ConnOption) (*nftables.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -611,9 +615,16 @@ func (b *Backend) newConn(ctx context.Context, opts ...nftables.ConnOption) (*nf
 	if b.opts.NetNS != 0 {
 		opts = append(opts, nftables.WithNetNSFd(b.opts.NetNS))
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		opts = append(opts, nftables.WithSockOptions(func(c *netlink.Conn) error { return c.SetDeadline(deadline) }))
-	}
+	opts = append(opts, nftables.WithSockOptions(func(c *netlink.Conn) error {
+		if deadline, ok := ctx.Deadline(); ok {
+			if err := c.SetDeadline(deadline); err != nil {
+				return err
+			}
+		}
+		// On a connection closed by then this fails and does nothing.
+		context.AfterFunc(ctx, func() { _ = c.SetDeadline(time.Unix(1, 0)) })
+		return nil
+	}))
 	conn, err := nftables.New(opts...)
 	if err != nil {
 		return nil, permission(fmt.Errorf("open netlink: %w", err))

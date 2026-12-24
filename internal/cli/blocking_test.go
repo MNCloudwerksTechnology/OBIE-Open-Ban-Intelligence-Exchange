@@ -202,6 +202,35 @@ func TestStopWithoutNode(t *testing.T) {
 	}
 }
 
+// TestStopWithoutNodeAndDisk: a disk that does not answer does not keep the
+// blocks in the firewall, and the command says that they may return
+// (WP-4192).
+func TestStopWithoutNodeAndDisk(t *testing.T) {
+	asRoot(t, true)
+	calls := fakeTeardown(t, nil)
+	orig, release, returned := writeStopFile, make(chan struct{}), make(chan struct{})
+	writeStopFile = func(string, time.Time, string) (string, error) {
+		defer close(returned)
+		<-release
+		return "", nil
+	}
+	t.Cleanup(func() {
+		close(release)
+		<-returned
+		writeStopFile = orig
+	})
+	var stdout, stderr bytes.Buffer
+	began := time.Now()
+	code := RunCtl([]string{"--socket", filepath.Join(t.TempDir(), "none.sock"), "stop-blocking", "--state-dir", t.TempDir()}, &stdout, &stderr)
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if code != ExitFailure || *calls != 1 || stdout.Len() > 0 || !strings.Contains(stderr.String(), "the disk does not answer") ||
+		!strings.Contains(stderr.String(), "nothing is blocked now") {
+		t.Errorf("exit %d, %d teardowns\n%s%s", code, *calls, stdout.String(), stderr.String())
+	}
+}
+
 // TestStopWithoutNodeFails: without root, or if the firewall or the state
 // directory refuses, the command says that blocking may go on.
 func TestStopWithoutNodeFails(t *testing.T) {

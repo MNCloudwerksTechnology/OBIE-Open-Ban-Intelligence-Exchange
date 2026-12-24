@@ -29,6 +29,22 @@ type fakeEnforcer struct {
 	failApply int // the next failApply applies fail
 	// failTeardown makes the next teardowns fail.
 	failTeardown int
+	// hang names a call that waits until its context ends, after it said so
+	// on hanging.
+	hang    string
+	hanging chan struct{}
+}
+
+func (f *fakeEnforcer) mayHang(ctx context.Context, call string) error {
+	f.mu.Lock()
+	hang := f.hang == call
+	f.mu.Unlock()
+	if !hang {
+		return nil
+	}
+	f.hanging <- struct{}{}
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func newFake(entries ...Entry) *fakeEnforcer {
@@ -50,7 +66,10 @@ func (f *fakeEnforcer) Setup(context.Context) error {
 	return nil
 }
 
-func (f *fakeEnforcer) List(context.Context) ([]Entry, error) {
+func (f *fakeEnforcer) List(ctx context.Context) ([]Entry, error) {
+	if err := f.mayHang(ctx, "list"); err != nil {
+		return nil, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("list")
@@ -68,7 +87,10 @@ func (f *fakeEnforcer) list() []Entry {
 	return out
 }
 
-func (f *fakeEnforcer) Apply(_ context.Context, add, remove []Entry) error {
+func (f *fakeEnforcer) Apply(ctx context.Context, add, remove []Entry) error {
+	if err := f.mayHang(ctx, "apply"); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("apply")
@@ -588,6 +610,52 @@ func TestWithdraw(t *testing.T) {
 		t.Errorf("while a pass hangs: %v", err)
 	}
 	f.rec.enfMu.Unlock()
+}
+
+// TestWithdrawEndsAPass: a stop does not wait for a pass or a listing that
+// takes long, such as one that loads tens of thousands of blocks, and the
+// pass it ends is no failure (WP-4192).
+func TestWithdrawEndsAPass(t *testing.T) {
+	for _, call := range []string{"list", "apply", "entries"} {
+		t.Run(call, func(t *testing.T) {
+			f := newFixture(t, config.ModeEnforce, newFake(), Options{Debounce: time.Millisecond})
+			f.add("198.51.100.1", time.Hour, 1)
+			f.reconcile(t)
+			f.add("198.51.100.2", time.Hour, 1)
+			f.enf.hang, f.enf.hanging = call, make(chan struct{}, 10)
+			var listed chan error
+			if call == "entries" {
+				f.enf.hang, listed = "list", make(chan error, 1)
+				go func() {
+					_, err := f.rec.Entries(context.Background())
+					listed <- err
+				}()
+			} else {
+				if err := f.rec.Start(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = f.rec.Stop(context.Background()) })
+			}
+			<-f.enf.hanging
+			f.gate.SetMode(config.ModeObserve)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := f.rec.Withdraw(ctx); err != nil {
+				t.Fatal(err)
+			}
+			wantState(t, f.enf, "")
+			if listed != nil {
+				if err := <-listed; !errors.Is(err, errPreempted) {
+					t.Errorf("Entries = %v", err)
+				}
+				return
+			}
+			waitFor(t, "observing", func() bool { return f.rec.Detail() == "observing" })
+			if err := f.rec.Ready(); err != nil || strings.Contains(f.logs.String(), "enforcement failed") {
+				t.Errorf("Ready = %v, logs:\n%s", err, f.logs)
+			}
+		})
+	}
 }
 
 // TestSettleReportsTheOutcome: a caller that needs the outcome gets it at once, whatever the

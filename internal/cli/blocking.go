@@ -21,7 +21,10 @@ import (
 const (
 	// stopTimeout is how long stop-blocking waits for the node before it
 	// removes the blocks without it.
-	stopTimeout = 3 * time.Second
+	stopTimeout = blocking.StopTimeout
+	// fileTimeout is how long it then waits for the disk to take the stop
+	// file, before and again after it removes the blocks.
+	fileTimeout = 500 * time.Millisecond
 	// directTimeout bounds removing the table without the node.
 	directTimeout = 2 * time.Second
 )
@@ -29,6 +32,9 @@ const (
 // runningAsRoot reports whether the program may change the firewall and
 // the state directory by itself; tests replace it.
 var runningAsRoot = func() bool { return os.Geteuid() == 0 }
+
+// writeStopFile creates the stop file; tests replace it.
+var writeStopFile = blocking.WriteStopFile
 
 // configFile is the configuration stop-blocking takes the state directory
 // from; tests replace it.
@@ -107,13 +113,10 @@ func runStopBlocking(ctx context.Context, client *admin.Client, args []string, s
 
 // stopWithoutNode stops blocking for a node that does not answer. The stop
 // file comes first, so that a node that is only slow does not put the
-// table back.
+// table back, but a disk that does not answer does not hold up the rest.
 func stopWithoutNode(req admin.BlockingRequest, dir string, stderr io.Writer, program string) (*blocking.Status, error) {
 	if !runningAsRoot() {
 		return nil, fmt.Errorf("the node does not answer, and removing the blocks without it needs root: %w", fs.ErrPermission)
-	}
-	if dir == "" {
-		dir = stateDirOf(configFile)
 	}
 	now := time.Now()
 	stop := &blocking.Stop{Actor: blocking.Actor{At: now, Origin: blocking.OriginStopFile, Note: req.Note}, File: true}
@@ -122,20 +125,42 @@ func stopWithoutNode(req admin.BlockingRequest, dir string, stderr io.Writer, pr
 		until = now.Add(time.Duration(req.ForSeconds) * time.Second)
 		stop.Until = &until
 	}
-	path, fileErr := blocking.WriteStopFile(dir, until, req.Note)
+	type written struct {
+		path string
+		err  error
+	}
+	file := make(chan written, 1)
+	go func() {
+		if dir == "" {
+			dir = stateDirOf(configFile)
+		}
+		path, err := writeStopFile(dir, until, req.Note)
+		file <- written{path, err}
+	}()
+	// The value goes back into the channel, for after the removal.
+	select {
+	case w := <-file:
+		file <- w
+	case <-time.After(fileTimeout):
+	}
 	removed, err := removeTable()
 	if err != nil {
 		return nil, err
 	}
-	if fileErr != nil {
-		return nil, fmt.Errorf("nothing is blocked now, but the node blocks again once it runs: write the stop file: %w", fileErr)
+	stopFile := written{err: errors.New("the disk does not answer")}
+	select {
+	case stopFile = <-file:
+	case <-time.After(fileTimeout):
+	}
+	if stopFile.err != nil {
+		return nil, fmt.Errorf("nothing is blocked now, but the node blocks again once it runs: write the stop file: %w", stopFile.err)
 	}
 	table := "removed the table inet " + nft.Table + " without it"
 	if !removed {
 		table = "found no table inet " + nft.Table + " to remove"
 	}
 	_, _ = fmt.Fprintf(stderr, "%s: the node does not answer; %s and wrote %s, "+
-		"which keeps the node from blocking when it runs\n", program, table, path)
+		"which keeps the node from blocking when it runs\n", program, table, stopFile.path)
 	return &blocking.Status{State: blocking.StateStopped, Stop: stop}, nil
 }
 

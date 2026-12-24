@@ -470,6 +470,100 @@ func TestFailures(t *testing.T) {
 	n.expect(n.start(), StateStopped, config.ModeObserve, false)
 }
 
+// TestStopWithStuckDisk: a stop, the end of a trial and a stop that comes
+// while another change waits for the disk remove the blocks without the disk,
+// and are saved once it answers (WP-4192).
+func TestStopWithStuckDisk(t *testing.T) {
+	stop := func(n *node, c *Control) { must(n.t)(c.StopBlocking(alice(), 0, "locked out")) }
+	for name, tt := range map[string]struct {
+		before func(c *Control)
+		stop   func(n *node, c *Control)
+		during bool // another change waits for the disk
+		action string
+	}{
+		"stop":                 {stop: stop, action: "blocking-stopped admin-api"},
+		"stop during a change": {stop: stop, during: true, action: "blocking-stopped admin-api"},
+		"end of a trial": {before: func(c *Control) { must(t)(c.StartTrial(alice(), time.Minute, "")) },
+			stop: func(n *node, c *Control) { n.after(c, time.Minute) }, action: "blocking-trial-ended time-limit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newNode(t, config.ModeEnforce)
+			c := n.start()
+			if tt.before != nil {
+				tt.before(c)
+			}
+			c.diskMu.Lock() // like a write that does not return
+			trial := make(chan error, 1)
+			if tt.during {
+				go func() {
+					_, err := c.StartTrial(alice(), time.Hour, "")
+					trial <- err
+				}()
+				time.Sleep(50 * time.Millisecond) // it waits for the disk
+			}
+			begin := time.Now()
+			tt.stop(n, c)
+			if d := time.Since(begin); d > 3*time.Second {
+				t.Errorf("the stop took %s", d)
+			}
+			n.expect(c, StateStopped, config.ModeObserve, false)
+			if s := c.Status(); s.SaveError != errSlowDisk.Error() || s.WithdrawError != "" {
+				t.Errorf("status = %+v", s)
+			}
+			c.diskMu.Unlock()
+			if tt.during {
+				if err := <-trial; !errors.Is(err, ErrConflict) {
+					t.Errorf("the trial asked for before the stop = %v", err)
+				}
+			}
+			n.after(c, time.Second)
+			n.expect(c, StateStopped, config.ModeObserve, false)
+			if s := c.Status(); s.SaveError != "" {
+				t.Errorf("still unsaved: %+v", s)
+			}
+			if a := n.actions(); a[len(a)-1] != tt.action {
+				t.Errorf("audit records = %q, want %q last", a, tt.action)
+			}
+			n.expect(n.start(), StateStopped, config.ModeObserve, false)
+		})
+	}
+}
+
+// TestStopWithStuckAuditLog: nor does a stop wait for the audit log.
+func TestStopWithStuckAuditLog(t *testing.T) {
+	blocks, release, written := true, make(chan struct{}), make(chan struct{})
+	c := New(Options{Dir: t.TempDir(), Configured: config.ModeEnforce, Apply: func(config.Mode, time.Time) {},
+		Withdraw: func(context.Context) error { blocks = false; return nil },
+		Audit:    func(audit.Record) { <-release; close(written) }}, slog.New(slog.DiscardHandler))
+	c.AuditReady()
+	begin := time.Now()
+	s := must(t)(c.StopBlocking(alice(), 0, ""))
+	if d := time.Since(begin); blocks || d > 3*time.Second || s.State != StateStopped || s.SaveError != "" {
+		t.Errorf("after %s: blocks %v, status %+v", d, blocks, s)
+	}
+	close(release)
+	<-written
+}
+
+// TestChangePreparedBeforeAStop: a change that was prepared while the disk
+// was slow does not undo a stop that came in between.
+func TestChangePreparedBeforeAStop(t *testing.T) {
+	n := newNode(t, config.ModeObserve)
+	c := n.start()
+	next, version := c.current()
+	next.Trial = &Trial{Until: t0.Add(time.Hour)}
+	must(t)(c.StopBlocking(alice(), 0, ""))
+	c.diskMu.Lock()
+	_, err := c.commit(next, version, Actor{}, next.Trial.Until)
+	c.diskMu.Unlock()
+	if !errors.Is(err, ErrConflict) {
+		t.Errorf("commit = %v", err)
+	}
+	n.after(c, 0)
+	n.expect(c, StateStopped, config.ModeObserve, false)
+	n.expect(n.start(), StateStopped, config.ModeObserve, false)
+}
+
 // TestInvalidRequests: limits and notes are checked before anything
 // changes.
 func TestInvalidRequests(t *testing.T) {
