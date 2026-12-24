@@ -179,6 +179,10 @@ allow-namespaces` lifts that until the next boot, with `sudo`; or run the
 tests as root. The CI job "privileged tests" does the former on every pull
 request and needs no other rights than the runner's ordinary user has.
 
+`TestReAddUpdatesTheTimeout` needs Linux 6.12 or newer: an older kernel, such
+as Ubuntu 24.04's 6.8, lets a renewed block expire, and the node's next pass
+adds it again ([ADR 0015](documentation/adr/0015-nftables-enforcement-backend.md)).
+
 ## Tests that need rights
 
 Some ordinary tests need rights too: those that fill up a disk or make it
