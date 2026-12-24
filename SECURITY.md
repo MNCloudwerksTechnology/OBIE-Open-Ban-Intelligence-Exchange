@@ -152,7 +152,11 @@ signature check. Token buckets limit the events accepted per publisher
 (10/s, burst 50) and per connected peer (50/s, burst 250); events beyond
 them are dropped and not relayed. libp2p's resource manager bounds
 connections and streams, and the connection manager trims them back when
-there are more than 128. Events expire from the store with their TTL. The firewall holds
+there are more than 128. Events expire from the store with their TTL, and
+what the store keeps for publishers without a trust weight is bounded for
+all of them together, whatever they sign: verdicts, ended verdicts and
+withdrawals of verdicts it has not seen. They cannot take the room of a
+trusted publisher's withdrawals. The firewall holds
 at most `enforce.max_entries` (100,000) blocks, and when full, drops the
 lowest scores first; nftables sets are kernel hash sets with per-element
 timeouts. The admin API is a Unix socket, reachable only locally.
@@ -162,7 +166,9 @@ verdicts; when it is full, the verdict that expires first makes room,
 whoever published it (never this node's own). New keys bypass the
 per-publisher limit, so a patient attacker with many connections can fill
 the store and push out verdicts of trusted publishers that expire sooner,
-lifting the blocks they caused.
+lifting the blocks they caused. A trusted publisher has room of its own for
+its withdrawals, and what it leaves behind when it renews its verdicts is
+bounded only by its rate limit and their TTL.
 Keep the mesh port open only to your peers. A flood of well-formed events
 from a trusted publisher can fill `enforce.max_entries` with its blocks;
 alert on `obie_enforcer_skipped_total`.

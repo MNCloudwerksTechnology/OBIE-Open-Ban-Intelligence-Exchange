@@ -44,7 +44,10 @@ stay bounded on a small VPS (≤ 1 vCPU, 512 MB RAM, 100k active indicators).
   - `r/<verdict id>\x00<publisher>` → indicator of a revocation whose verdict
     has not been seen yet, so a verdict that arrives after its revocation
     (gossip reordering) is stored as revoked if publisher and indicator match.
-    Kept until the revocation expires.
+    Kept until the revocation expires. *Capped by
+    [ADR 0038](0038-protected-addresses-strangers-and-boot.md), which also
+    keeps only the ID (`s/`) of an untrusted publisher's revocations and
+    replaced verdicts.*
   - `o/<indicator>` → operator override (force-allow / force-block, optional
     expiry and note). Separate keyspace, never touched by events.
     *Extended by

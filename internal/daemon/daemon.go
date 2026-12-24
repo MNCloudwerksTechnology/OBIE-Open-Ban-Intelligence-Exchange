@@ -150,6 +150,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		MaxIndicators:  cfg.Store.MaxIndicators,
 		EndedRetention: cfg.Store.EndedRetention.Std(),
 		Self:           id.PeerID(),
+		Trusted:        cfg.Trust.Trusted(),
 	})
 	if opts.Testing.Store != nil {
 		opts.Testing.Store(db)
@@ -316,7 +317,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	}
 
 	rl := &reloader{running: running, self: id.PeerID(), load: opts.LoadConfig, env: env,
-		engine: engine, gate: gate, mesh: m, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
+		engine: engine, gate: gate, mesh: m, store: db, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
 		console: func(c config.Console) { con.Apply(consoleConfig(c, opts.Testing)) }}
 	waitForShutdown(ctx, opts.Reload, rl)
 	log.Info("shutdown requested", "timeout", cfg.Node.ShutdownTimeout.String())

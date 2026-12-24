@@ -27,7 +27,7 @@ func newNodeWith(t *testing.T, ahead *atomic.Int64, publishers config.TokenBucke
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := &node{publisher: p, host: newHost(t, key), store: newStore(t), metrics: &countingMetrics{}}
+	n := &node{publisher: p, host: newHost(t, key), store: newStore(t, p.peerID), metrics: &countingMetrics{}}
 	n.gossip, err = New(n.host, Options{
 		Store:          n.store,
 		PublisherLimit: publishers,

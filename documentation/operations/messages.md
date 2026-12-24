@@ -231,6 +231,7 @@ done unless it repeats; then report it with the line.
 | `sending the held events failed; they are tried again` | warn | Held events could not be sent yet; the node retries. |
 | `event store full; evicting the verdicts that expire first` | warn | The node holds `store.max_indicators` addresses with [verdicts](../glossary.md#verdict); raise it if the host has room. |
 | `the store keeps the most verdicts of other publishers that ended; newer ones are not kept until older ones are forgotten` | warn | The history of ended verdicts is full (`store.max_ended`); older entries make room over time. |
+| `the store keeps the most withdrawals of verdicts it has not seen; more are not kept until older ones expire` | warn | An untrusted publisher, or many of them together, or one trusted `publisher` sent more withdrawals of unknown verdicts than the node keeps (a tenth of `store.max_indicators`), most likely a flood. Those of other trusted publishers are still kept. Open the mesh port only to your peers ([federation](federation.md#open-the-mesh-port)). |
 | `the console cannot show the audit log's history` | warn | The audit log could not be read back (`reason`); the console shows only what happened since the start. |
 | `reopening the audit log failed; writing on to the previous file` | error | After a reload or log rotation the audit log could not be opened (`path`, `error`); check the directory and its permissions. |
 | `closing the previous audit log failed` | warn | The old audit log did not close cleanly after a rotation. Report if it repeats. |

@@ -60,6 +60,15 @@ type Options struct {
 	// once it ended (store.ended_retention); 0 means DefaultEndedRetention
 	// (ADR 0032).
 	EndedRetention time.Duration
+	// Trusted are the peer IDs of the publishers whose verdicts count for
+	// the operator; see SetTrusted. What the store keeps for all others is
+	// bounded for them together (ADR 0038).
+	Trusted []string
+	// MaxEarlyRevocations caps the revocations kept of verdicts the store
+	// has not seen: those of all publishers not in Trusted together, and
+	// those of each trusted one. This node's own are always kept. 0 means a
+	// tenth of MaxIndicators, at least 1,000.
+	MaxEarlyRevocations int
 }
 
 func (o Options) withDefaults() Options {
@@ -77,6 +86,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.MaxEnded <= 0 {
 		o.MaxEnded = max(o.MaxIndicators/10, minMaxEnded)
+	}
+	if o.MaxEarlyRevocations <= 0 {
+		o.MaxEarlyRevocations = max(o.MaxIndicators/10, minMaxEnded)
 	}
 	if o.EndedRetention <= 0 {
 		o.EndedRetention = DefaultEndedRetention
@@ -116,6 +128,8 @@ type DB struct {
 	// is set once other publishers' reached MaxEnded; see warnEndedFull.
 	endedCounts endedTally
 	endedFull   atomic.Bool
+	// guests bounds what is kept for publishers besides that (ADR 0038).
+	guests guests
 
 	// statfs asks about the disk and syncDB brings the database onto it;
 	// tests replace them.
@@ -151,8 +165,12 @@ var _ Store = (*DB)(nil)
 // <node.state_dir>/db. The database is opened by Start.
 func New(dir string, log *slog.Logger, opts Options) *DB {
 	opts = opts.withDefaults()
-	return &DB{dir: dir, log: log, opts: opts, subs: map[int]func(Change){}, endedCounts: endedTally{self: opts.Self},
+	s := &DB{dir: dir, log: log, opts: opts, subs: map[int]func(Change){}, endedCounts: endedTally{self: opts.Self},
+		guests: guests{self: opts.Self, maxEarly: opts.MaxEarlyRevocations, maxSeen: max(opts.MaxIndicators, minMaxEnded),
+			early: map[string]int{}},
 		statfs: statfs, syncDB: (*badger.DB).Sync}
+	s.SetTrusted(opts.Trusted)
+	return s
 }
 
 // NewMemory returns a store subsystem whose database lives in memory only.
@@ -190,8 +208,11 @@ func (s *DB) Start(context.Context) error {
 	s.db = db
 	var n int64
 	var ended map[string]EndedCount
+	var early map[string]int
+	var seen int
 	err = db.View(func(txn *badger.Txn) error {
 		n = countVerdicts(txn)
+		early, seen = countGuests(txn)
 		var err error
 		ended, err = s.countEnded(txn)
 		return err
@@ -204,6 +225,7 @@ func (s *DB) Start(context.Context) error {
 	s.verdicts.Store(0)
 	s.addVerdicts(int(n))
 	s.endedCounts.reset(ended)
+	s.guests.reset(early, seen)
 	s.endedFull.Store(false)
 	s.evictFrom = nil
 	s.setLoopErr(nil)

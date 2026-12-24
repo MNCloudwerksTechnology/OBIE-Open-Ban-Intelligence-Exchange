@@ -34,6 +34,8 @@ type reloader struct {
 	engine  *decision.Engine
 	gate    *enforce.Gate
 	mesh    trustSetter
+	// store is told whom the operator trusts; nil without store.
+	store interface{ SetTrusted(peerIDs []string) }
 	// audit is reopened on every reload and records reloads and mode
 	// changes; nil records nothing.
 	audit *audit.Log
@@ -66,6 +68,9 @@ func (r *reloader) reload(ctx context.Context) error {
 	// SetTrust is the only step that can fail; it comes first.
 	if err := r.mesh.SetTrust(next.Trust); err != nil {
 		return r.reject(err)
+	}
+	if r.store != nil {
+		r.store.SetTrusted(next.Trust.Trusted())
 	}
 	r.engine.Reload(decision.NewPolicy(r.self, next.Trust, next.Decision), allow)
 	if mode := r.gate.Mode(); mode != next.Node.Mode {

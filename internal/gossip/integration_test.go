@@ -53,7 +53,7 @@ func newNode(t *testing.T, tune ...func(*node, *Options)) *node {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := &node{publisher: p, host: newHost(t, key), store: newStore(t), metrics: &countingMetrics{}}
+	n := &node{publisher: p, host: newHost(t, key), store: newStore(t, p.peerID), metrics: &countingMetrics{}}
 	opts := Options{
 		Store:          n.store,
 		PublisherLimit: defaultLimit.Publisher,

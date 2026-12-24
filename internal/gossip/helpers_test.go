@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,10 +24,10 @@ import (
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 // newStore returns a started in-memory store that is stopped when the test
-// ends.
-func newStore(t *testing.T) *store.DB {
+// ends; self is the peer ID of its node, if it matters.
+func newStore(t *testing.T, self ...string) *store.DB {
 	t.Helper()
-	db := store.NewMemory(discardLogger(), store.Options{})
+	db := store.NewMemory(discardLogger(), store.Options{Self: strings.Join(self, "")})
 	if err := db.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
