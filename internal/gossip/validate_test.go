@@ -34,6 +34,7 @@ func newValidator(t *testing.T, st store.Store, now time.Time) (*validator, *cou
 		metrics:    m,
 		log:        discardLogger(),
 		now:        func() time.Time { return now },
+		admits:     func(string) bool { return true },
 		publishers: newLimiter(1, testBurst),
 		peers:      newLimiter(1, 2*testBurst),
 	}, m
@@ -103,6 +104,35 @@ func TestCheckStoresAcceptedEvents(t *testing.T) {
 	}
 	if outcome, result := v.check(peerB, marshal(t, ev), now); outcome != Duplicate || result != pubsub.ValidationIgnore {
 		t.Errorf("second copy: check() = %s, %v; want duplicate, ignore", outcome, result)
+	}
+}
+
+// TestCheckIgnoresUnlistedPublishers: an event of a publisher that is not
+// admitted is neither stored nor relayed, uses up nobody's rate limit, and
+// is ignored rather than rejected, which would penalize its forwarder. An
+// invalid one is still rejected.
+func TestCheckIgnoresUnlistedPublishers(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	st := newStore(t)
+	v, _ := newValidator(t, st, now)
+	member, stranger := newPublisher(t), newPublisher(t)
+	v.admits = func(publisher string) bool { return publisher == member.peerID }
+
+	for range 3 * testBurst {
+		ev := stranger.verdict(t, now, 3600)
+		if outcome, result := v.check(peerA, marshal(t, ev), now); outcome != UnlistedPublisher || result != pubsub.ValidationIgnore {
+			t.Fatalf("check() = %s, %v; want unlisted_publisher, ignore", outcome, result)
+		}
+		if _, err := st.Get(ev.ID); err == nil {
+			t.Fatal("the event was stored")
+		}
+	}
+	if outcome, result := v.check(peerA, marshal(t, member.verdict(t, now, 3600)), now); outcome != Accepted || result != pubsub.ValidationAccept {
+		t.Errorf("a member's event from the same peer: check() = %s, %v; want accepted, accept", outcome, result)
+	}
+	forged := strings.Replace(string(marshal(t, stranger.verdict(t, now, 3600))), `"events":47`, `"events":48`, 1)
+	if outcome, result := v.check(peerA, []byte(forged), now); outcome != InvalidSignature || result != pubsub.ValidationReject {
+		t.Errorf("a stranger's tampered event: check() = %s, %v; want invalid_signature, reject", outcome, result)
 	}
 }
 

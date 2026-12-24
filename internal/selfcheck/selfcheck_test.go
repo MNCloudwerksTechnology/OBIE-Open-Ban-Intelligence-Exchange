@@ -218,6 +218,9 @@ func TestCheckConfig(t *testing.T) {
 	// Checks that need the configuration say so.
 	assertCheck(t, h.run(t, "identity"), Warning, "not checked: the configuration could not be loaded", "fix the configuration first")
 
+	h.writeConfig(t, "roster:\n  files: ["+filepath.Join(h.dir, "missing.yaml")+"]\n")
+	assertCheck(t, h.run(t, "config"), Problem, "read roster file: open "+filepath.Join(h.dir, "missing.yaml"), "--check-config")
+
 	h.writeConfig(t, "allowlist:\n  files: ["+filepath.Join(h.dir, "missing.txt")+"]\n")
 	assertCheck(t, h.run(t, "config"), Problem, "missing.txt", "--check-config")
 	if c := h.run(t, "identity"); strings.Contains(c.Summary, "not checked") {

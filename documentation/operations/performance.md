@@ -34,7 +34,8 @@ FUZZTIME=30s`).
 | `FuzzParseEntry` | `internal/sovereignty` | allow-list entry (IP or CIDR) | 6.6 M | pass |
 | `FuzzParseFile` | `internal/sovereignty` | allow-list file | 6.5 M | pass |
 
-Reproduce with `make fuzz FUZZTIME=10m`.
+Reproduce with `make fuzz FUZZTIME=10m`. `FuzzRoster` (`internal/config`,
+roster files) was added later and ran for 20 s with 2.1 M executions, pass.
 
 ## Static analysis
 
@@ -300,3 +301,21 @@ Debian 11 can no longer be checked: its package mirrors stopped serving
 it when its long-term support ended in August 2026. CI checks the action's
 configuration with the Fail2Ban of its Ubuntu runner on every pull request
 (`TestFail2BanAcceptsAction`).
+
+## Reloading a large roster
+
+A reload of a [roster file](configuration.md#roster) with 5,002 peers, 50 of
+them with an address, in a closed mesh with connected peers. The node ran on
+Debian 13 in a virtual machine with one processor online and 1.5 GB of memory,
+and systemd limited it to 1 GB (`MemoryMax=1G`), on 2026-12-24.
+
+| Reload | Time from start to applied |
+|---|---|
+| First, all peers new | 144 ms |
+| Again, every weight changed | 71 ms, 64 ms |
+
+The node's memory peaked at 91 MiB, and the connections of the listed peers
+stayed open. DNS names add the time to resolve them, 64 at once and at most
+5 seconds each. `TestReloadOfALargeRoster` in `internal/daemon` reloads 5,000
+peers that all have a DNS name, with a resolver that takes 20 ms each, and
+fails above 5 seconds.

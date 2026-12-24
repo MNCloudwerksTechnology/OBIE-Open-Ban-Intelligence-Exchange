@@ -176,6 +176,23 @@ func TestCheckPeersTrustedOnly(t *testing.T) {
 	assertCheck(t, h.run(t, "peers"), OK, "1 of 1 trusted peer connected")
 }
 
+// TestCheckPeersRosterNamesThisNode: servers that share a roster file each
+// find themselves in it; a node does not wait for its own connection.
+func TestCheckPeersRosterNamesThisNode(t *testing.T) {
+	h := newTestHost(t, "")
+	selfID := createKey(t, h.stateDir)
+	roster := filepath.Join(h.dir, "roster.yaml")
+	if err := os.WriteFile(roster, []byte("peers:\n  - {peer_id: "+friendID+", name: friend, weight: 1}\n  - {peer_id: "+selfID+
+		", name: me, weight: 1, addresses: [/ip4/192.0.2.10/tcp/4001]}\n...\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.writeConfig(t, "roster: {files: ["+roster+"]}\n")
+	h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
+	h.node.identity.PeerID = selfID
+	h.node.peers = []admin.PeerResponse{{PeerID: friendID}}
+	assertCheck(t, h.run(t, "peers"), OK, "1 of 1 trusted peer connected")
+}
+
 func TestCheckClock(t *testing.T) {
 	h := newTestHost(t, "")
 	assertCheck(t, h.run(t, "clock"), OK, "the clock is synchronized (estimated error 12ms)")

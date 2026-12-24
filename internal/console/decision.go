@@ -254,7 +254,7 @@ func newVerdictView(c *Contribution, self string, names map[string]string) verdi
 	switch {
 	case v.Local:
 	case c.Listed:
-		v.WeightFrom = "trust.publishers"
+		v.WeightFrom = "configured"
 	default:
 		v.WeightFrom = "trust.default_weight"
 	}

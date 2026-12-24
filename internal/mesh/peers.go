@@ -1,6 +1,7 @@
 package mesh
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -14,7 +15,7 @@ import (
 // Peer describes a connected peer.
 type Peer struct {
 	ID string
-	// Name is the peer's name in trust.publishers; empty if not listed.
+	// Name is the peer's name in trust.publishers or a roster file; empty if not listed.
 	Name string
 	// Addrs are the remote addresses of the open connections.
 	Addrs []string
@@ -25,7 +26,8 @@ type Peer struct {
 	// TrustWeight is the weight from trust.publishers, else
 	// trust.default_weight.
 	TrustWeight float64
-	// Bootstrap is set for peers listed in mesh.bootstrap.
+	// Bootstrap is set for the peers this node dials: those in
+	// mesh.bootstrap or with an address in a roster file.
 	Bootstrap bool
 	// GossipScore is the peer's GossipSub score at the last reading; nil
 	// if it has none (ADR 0032).
@@ -73,8 +75,10 @@ func (m *Mesh) peerOf(h host.Host, id peer.ID) (Peer, bool) {
 	return p, true
 }
 
+// isBootstrap reports whether the node dials peer id.
 func (m *Mesh) isBootstrap(id peer.ID) bool {
-	return slices.ContainsFunc(m.bootstrap, func(pi peer.AddrInfo) bool { return pi.ID == id })
+	_, ok := m.peers.Load().dialed[id]
+	return ok
 }
 
 // KnownPeer is a peer the mesh knows: a configured one — listed in
@@ -121,7 +125,7 @@ func (m *Mesh) KnownPeers() []KnownPeer {
 			}
 		}
 	}
-	for _, pi := range m.bootstrap {
+	for _, pi := range m.peers.Load().bootstrap {
 		if _, ok := known[pi.ID]; !ok {
 			known[pi.ID] = KnownPeer{Peer: m.configuredPeer(pi.ID, addrStrings(pi.Addrs))}
 		}
@@ -171,10 +175,9 @@ func (m *Mesh) gossipScore(id peer.ID) *gossip.PeerScore {
 
 // publisherIDs returns the peers listed in trust.publishers.
 func (m *Mesh) publisherIDs() []peer.ID {
-	m.trustMu.RLock()
-	defer m.trustMu.RUnlock()
-	ids := make([]peer.ID, 0, len(m.publishers))
-	for id := range m.publishers {
+	publishers := m.peers.Load().publishers
+	ids := make([]peer.ID, 0, len(publishers))
+	for id := range publishers {
 		ids = append(ids, id)
 	}
 	return ids
@@ -190,7 +193,19 @@ func (m *Mesh) connectedTo(id peer.ID) {
 // isConfigured reports whether peer id is listed in mesh.bootstrap or in
 // trust.publishers.
 func (m *Mesh) isConfigured(id peer.ID) bool {
-	return m.isBootstrap(id) || m.isPublisher(id)
+	return m.peers.Load().lists(id)
+}
+
+// forgetUnlisted drops the history of peers that next does not list, which
+// is kept for configured peers only.
+func (m *Mesh) forgetUnlisted(next *peerSet) {
+	m.historyMu.Lock()
+	defer m.historyMu.Unlock()
+	maps.DeleteFunc(m.lastSeen, func(id peer.ID, _ time.Time) bool { return !next.lists(id) })
+	maps.DeleteFunc(m.dialFailures, func(id peer.ID, _ dialFailure) bool {
+		_, dialed := next.dialed[id]
+		return !dialed
+	})
 }
 
 // disconnectedFrom records when peer id was last seen, if it is
@@ -213,6 +228,9 @@ func (m *Mesh) dialFailed(id peer.ID, err error) {
 	}
 	m.historyMu.Lock()
 	defer m.historyMu.Unlock()
+	if !m.isBootstrap(id) {
+		return // a reload just removed it
+	}
 	m.dialFailures[id] = dialFailure{err: msg, at: time.Now()}
 }
 

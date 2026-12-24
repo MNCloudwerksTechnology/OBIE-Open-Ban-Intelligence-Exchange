@@ -24,8 +24,9 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_build_info` | gauge | `version` | Always 1; the build version. |
 | `obie_node_mode` | gauge | `mode` (`observe`, `enforce`) | 1 for the current `node.mode`. |
 | `obie_peers_connected` | gauge | | Connected mesh peers. |
-| `obie_peers_configured` | gauge | | Bootstrap peers in `mesh.bootstrap`. |
-| `obie_events_received_total` | counter | `outcome` (`accepted`, `duplicate`, `rate_limited`, `expired`, `invalid_signature`, `invalid_schema`, `too_large`) | Events received from peers, by validation outcome. |
+| `obie_peers_configured` | gauge | | Peers this [node](../glossary.md#node) dials: those in `mesh.bootstrap` and those with an address in a [roster file](configuration.md#roster). |
+| `obie_peers_refused_total` | counter | `direction` (`inbound`, `outbound`), `reason` (`not_listed`) | Connections refused; `not_listed`: the mesh is [closed](federation.md#run-a-closed-mesh) and the peer is not listed. |
+| `obie_events_received_total` | counter | `outcome` (`accepted`, `duplicate`, `rate_limited`, `expired`, `invalid_signature`, `invalid_schema`, `too_large`, `unlisted_publisher`) | Events received from peers, by validation outcome; `unlisted_publisher`: valid, but a [closed mesh](federation.md#run-a-closed-mesh) does not list who signed it. |
 | `obie_events_published_total` | counter | `type` (`verdict`, `revoke`) | Events this [node](../glossary.md#node) sent to the mesh; one published while no peer was on the topic counts when it is sent, once a peer joins. |
 | `obie_store_active_indicators` | gauge | | [Indicators](../glossary.md#indicator) with at least one active [verdict](../glossary.md#verdict). |
 | `obie_store_active_verdicts` | gauge | | Active verdicts (one per publisher and indicator). |
@@ -46,7 +47,7 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_gossip_deliveries_total` | counter | | Events from peers that GossipSub accepted and delivered: the first valid copy of each. |
 | `obie_gossip_duplicates_total` | counter | | Copies of an event the node had already seen, dropped by GossipSub before the validator runs; `obie_events_received_total{outcome="duplicate"}` counts only those the store recognises. |
 | `obie_gossip_rejects_total` | counter | `reason` (`validation_failed`, `queue_full`, `throttled`, `signature`, `author`, `blacklisted`, `self_origin`, `other`) | Messages from peers that GossipSub dropped: `validation_failed` are those the validator rejected (`obie_events_received_total` says why), `queue_full` and `throttled` those validation had no room for. |
-| `obie_gossip_ignores_total` | counter | | Messages from peers the validator ignored: duplicates the store recognises, rate-limited, slightly expired and future-dated events (issued further ahead than the clock skew allows). |
+| `obie_gossip_ignores_total` | counter | | Messages from peers the validator ignored: duplicates the store recognises, rate-limited, slightly expired and future-dated events (issued further ahead than the clock skew allows), and those of publishers a closed mesh does not list. |
 | `obie_gossip_grafts_total` / `obie_gossip_prunes_total` | counter | | Peers added to and removed (by a PRUNE) from the node's mesh of the topic; a disconnect removes a peer without one. |
 | `obie_gossip_ihave_total` / `obie_gossip_iwant_total` | counter | `direction` (`sent`, `received`) | Event IDs announced in IHAVE gossip and requested in IWANT. |
 | `obie_gossip_mesh_peers` | gauge | | Peers in the node's mesh of the topic, to which it relays every event in full. |

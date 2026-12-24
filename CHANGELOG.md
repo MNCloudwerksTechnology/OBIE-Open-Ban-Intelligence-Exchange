@@ -6,6 +6,21 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Closed mesh.** `mesh.membership: closed` admits only the listed peers and
+  stores and relays only their events; `obie_peers_refused_total` counts
+  refused connections. `open` stays the default
+  ([ADR 0038](documentation/adr/0038-closed-mesh-and-roster-files.md)).
+- **Roster files.** `roster.files` lists peers with name, trust weight and
+  addresses in files of their own; an incomplete or invalid file rejects the
+  reload as a whole.
+
+### Changed
+
+- A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones
+  and protects the new addresses from blocking, without a restart.
+
 ### Fixed
 
 - **Power loss.** Overrides, this node's own reports and its withdrawals are

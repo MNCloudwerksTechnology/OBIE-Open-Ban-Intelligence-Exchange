@@ -133,7 +133,7 @@ func TestBuildPeersListsEveryKnownPeer(t *testing.T) {
 		{"bravo connection", bravo.State + "|" + bravo.StateLabel + "|" + bravo.SinceLabel + "|" + bravo.Since.Text,
 			"warning|Disconnected|last seen|2026-09-28 11:30:00 UTC"},
 		{"bravo dial", bravo.DialError + "|" + bravo.DialFailedAt.Text, "failed to dial: connection refused|2026-09-28 11:59:00 UTC"},
-		{"bravo addresses", strings.Join(bravo.Addrs, " ") + "|" + bravo.AddrsFrom, "/dns4/bravo.example.org/tcp/4001|from mesh.bootstrap"},
+		{"bravo addresses", strings.Join(bravo.Addrs, " ") + "|" + bravo.AddrsFrom, "/dns4/bravo.example.org/tcp/4001|from the configuration"},
 		{"bravo trust", bravo.Weight + "|" + fmt.Sprint(bravo.Default, bravo.NoInfluence), "0|true true"},
 		{"bravo verdicts", bravo.Held + "|" + bravo.HeldNote, "None|"},
 		{"bravo events", fmt.Sprint(bravo.Accepted, bravo.Rejected, bravo.Reasons), "0 0 []"},
@@ -143,7 +143,7 @@ func TestBuildPeersListsEveryKnownPeer(t *testing.T) {
 		// A trusted publisher that never connected and is not dialed.
 		{"charlie connection", charlie.State + "|" + charlie.SinceLabel + "|" + charlie.Since.Text,
 			"idle|not connected since obied started|"},
-		{"charlie addresses", charlie.AddrsFrom, "none known: the peer is not in mesh.bootstrap, so this node does not dial it"},
+		{"charlie addresses", charlie.AddrsFrom, "none known: no address of the peer is configured, so this node does not dial it"},
 		{"charlie verdicts", charlie.Held + "|" + charlie.HeldNote, "1|counts in decisions"},
 		{"charlie trust", charlie.Weight + "|" + fmt.Sprint(charlie.Default, charlie.NoInfluence), "0.5|false false"},
 		{"charlie score", fmt.Sprint(charlie.Score.Value == "", charlie.Score.Badge == "", charlie.Score.Components == nil),
