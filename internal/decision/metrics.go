@@ -54,18 +54,12 @@ func (e *Engine) Counts() Counts {
 	return c
 }
 
-// publishMetrics counts the kept decisions for Counts and sets the gauges.
+// publishMetrics publishes the numbers of the kept decisions for Counts and
+// the gauges.
 func (e *Engine) publishMetrics() {
-	c := Counts{Decisions: make(map[State]int, len(States))}
 	e.mu.RLock()
-	for i := range e.kept.items {
-		k := &e.kept.items[i]
-		c.Decisions[k.d.State]++
-		if n := len(k.held); n > 0 {
-			c.Indicators++
-			c.Verdicts += n
-		}
-	}
+	c := e.kept.counts
+	c.Decisions = maps.Clone(c.Decisions)
 	e.mu.RUnlock()
 	e.countsMu.Lock()
 	e.counts = c

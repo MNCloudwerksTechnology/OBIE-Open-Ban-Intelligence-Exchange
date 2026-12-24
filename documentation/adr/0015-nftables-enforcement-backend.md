@@ -50,11 +50,17 @@ CAP_NET_ADMIN.
   covered prefixes take no slot. If the narrower block outlives the wider
   one, it is applied by the first pass after the wider one ended.
 - **Near expiry.** The reconciler never removes an applied entry with less
-  than `ExpiryTolerance` (5 s) left: it may expire before the removal
-  reaches the kernel, and deleting a missing element (ENOENT) fails the
-  whole transaction. Renewing such an entry is a plain re-add, which
-  updates the element's timeout (checked on Linux 7.0; a kernel that does
-  not lets it expire and the next pass adds it again). An addition
+  than `ExpiryTolerance` (5 s) left, except to replace it: it may expire
+  before the removal reaches the kernel, and deleting a missing element
+  (ENOENT) fails the whole transaction. *Changed with
+  [#4197](https://openproject.niew.dev/work_packages/4197):* renewing such an
+  entry was a plain re-add, but kernels before Linux 6.12 leave the timeout of
+  an element that exists, so the block lapsed at its old end until the next
+  pass. Now one transaction adds, deletes and adds it, the same on every
+  kernel: the first addition does nothing unless the element is gone, and the
+  kernel switches to the result at once. These renewals go in transactions of
+  5,000 entries ahead of the rest of the change, since each costs an addition
+  more and an emergency stop waits for the transaction in progress. An addition
   overlapping another entry that stays applied (e.g. a /25 under a /24
   about to expire) is deferred, and the next pass runs after
   `ExpiryTolerance` + 1 s instead of a full interval. A block withdrawn in

@@ -767,17 +767,20 @@ func mergeCovered(cands []candidate) []candidate {
 }
 
 // settle adjusts the difference to what the backend holds at now. An
-// applied entry with less than ExpiryTolerance left is never removed: it
-// may expire before the removal reaches the backend, which then fails the
-// whole change. Renewing such an entry is a plain addition, which updates
-// its expiry. An addition overlapping another entry that stays applied,
-// e.g. a /25 under a /24 about to expire, is deferred: interval sets
-// reject overlapping ranges. It returns the ranges of the deferred
-// additions, ordered by prefix.
+// applied entry with less than ExpiryTolerance left is only removed to
+// replace it: it may expire before the removal reaches the backend, which
+// then fails the whole change, unless the entry is also added. An addition
+// overlapping another entry that stays applied, e.g. a /25 under a /24
+// about to expire, is deferred: interval sets reject overlapping ranges. It
+// returns the ranges of the deferred additions, ordered by prefix.
 func settle(add, remove, have []Entry, now time.Time) (keptAdd, keptRemove []Entry, deferred []netip.Prefix) {
+	added := make(map[netip.Prefix]bool, len(add))
+	for _, e := range add {
+		added[e.Prefix] = true
+	}
 	removed := make(map[netip.Prefix]bool, len(remove))
 	for _, e := range remove {
-		if e.Expires.Sub(now) >= ExpiryTolerance {
+		if added[e.Prefix] || e.Expires.Sub(now) >= ExpiryTolerance {
 			removed[e.Prefix] = true
 			keptRemove = append(keptRemove, e)
 		}
@@ -792,9 +795,7 @@ func settle(add, remove, have []Entry, now time.Time) (keptAdd, keptRemove []Ent
 	}
 	slices.SortFunc(stay, comparePrefix)
 	for _, e := range add {
-		// Applied prefixes are disjoint: one staying under e's own prefix
-		// overlaps no other.
-		if !staying[e.Prefix] && overlaps(e.Prefix, stay, staying) {
+		if overlaps(e.Prefix, stay, staying) {
 			deferred = append(deferred, e.Prefix)
 			continue
 		}

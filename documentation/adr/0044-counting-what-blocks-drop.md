@@ -60,7 +60,10 @@ say whose packets it counted. A repeated report replaces the verdict before
   warning: the counts never keep a node from blocking. A counter that was reset and has passed its
   old reading since then cannot be told from one that went on.
 - **Unassigned packets.** An entry that expires takes the packets since its
-  last reading, at most `enforce.reconcile_interval` ago, with it. The rules
+  last reading, at most `enforce.reconcile_interval` ago, with it. One that is
+  replaced takes those since the reading at the start of the same pass: none
+  to a few with a small table, about a tenth of a second's worth with 26,000
+  entries on a small server. The rules
   have counted them: they are in the totals, and a summary says how many
   belong to no address.
 - **The first report** is the earliest among the verdicts that count in the

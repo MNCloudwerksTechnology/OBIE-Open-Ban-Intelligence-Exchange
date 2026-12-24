@@ -169,10 +169,11 @@ prints it for a script; the admin API has it at `GET /v1/summary?from=…&to=…
   is the clock of the node that sent it. A repeated report does not change it.
 - **Of no counted address:** the last packets of a block that expired before
   the node read its counter again (`enforce.reconcile_interval`, 10 seconds by
-  default).
+  default), and those that came in the moment between reading the counter of a
+  block and extending it.
 
 The node reads the counters at every pass and adds them up in its event store,
-so a replaced block, a reload and a restart lose nothing. Where packets may be
+so a replaced block, a reload and a restart lose nothing from the totals. Where packets may be
 missing, because the firewall table was deleted, the server was restarted or an
 emergency stop did not wait for tens of thousands of counters,
 the summary lists the time from the last reading on, and

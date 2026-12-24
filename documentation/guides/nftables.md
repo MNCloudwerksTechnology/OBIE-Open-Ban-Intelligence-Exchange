@@ -33,6 +33,16 @@ Every element carries the remaining lifetime of its block, so the kernel
 removes it on time even if `obied` is not running. Inspect it with
 `nft list table inet obie` or `obiectl enforced`.
 
+A block that is extended stays in force without a gap: the element is replaced
+in one step. Two limits remain. An extension that arrives in the last moment
+before the end, less than about half a second on a small table, is applied just
+after it. And one that adds 5 seconds or less may only take effect with the next
+extension.
+
+The same tests pass on these kernels: Linux 5.15 (Ubuntu 22.04), 6.1
+(Debian 12), 6.8 (Ubuntu 24.04), 6.12 (Debian 13) and 7.0. Older ones are not
+tested; before Linux 5.8 there are no counts per address.
+
 Every element and both rules count what they drop. The kernel's numbers begin
 at zero whenever a block is replaced or the table is created anew; `obied` adds
 them up, so use its numbers instead
