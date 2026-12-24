@@ -5,7 +5,8 @@
 # For each platform in PLATFORMS:
 #   obie-<version>-linux-<arch>.tar.gz          obied, obiectl, install.sh, the
 #                                              example configuration, the systemd
-#                                              unit, the Fail2Ban action, the
+#                                              unit, the Fail2Ban action,
+#                                              filters and jails, the
 #                                              manual pages and shell completions
 #                                              (share/), LICENSE and README
 #   obie-<version>-linux-<arch>.<bin>.cdx.json  CycloneDX SBOM of each binary
@@ -75,7 +76,7 @@ for platform in $platforms; do
 	name="obie-$version-$goos-$goarch"
 	stage="$out/$name"
 	echo "release.sh: building $name"
-	mkdir -p "$stage/bin" "$stage/etc" "$stage/systemd" "$stage/fail2ban/action.d"
+	mkdir -p "$stage/bin" "$stage/etc" "$stage/systemd" "$stage/fail2ban"
 	for cmd in obied obiectl; do
 		(cd "$root" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$go" build -trimpath \
 			-ldflags "-s -w -buildid= -X $module/internal/version.Version=$version" \
@@ -89,7 +90,10 @@ for platform in $platforms; do
 	install -m 0644 "$root/documentation/examples/obie.yaml" "$stage/etc/obie.yaml"
 	install -m 0644 "$root/packaging/systemd/obied.service" "$stage/systemd/obied.service"
 	install -m 0644 "$root/packaging/systemd/obied-restore.service" "$stage/systemd/obied-restore.service"
-	install -m 0644 "$root/contrib/fail2ban/action.d/obie.conf" "$stage/fail2ban/action.d/obie.conf"
+	for dir in action.d filter.d jail.d; do
+		mkdir "$stage/fail2ban/$dir"
+		install -m 0644 "$root/contrib/fail2ban/$dir"/*.conf "$stage/fail2ban/$dir/"
+	done
 	install -m 0644 "$root/LICENSE.md" "$stage/LICENSE.md"
 	install -m 0644 "$root/README.md" "$stage/README.md"
 	cp -R "$share" "$stage/share"

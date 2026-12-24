@@ -167,6 +167,9 @@ action  = %(action_)s
 For a jail that does not detect authentication failures, set a matching
 `mitre`, e.g. `obie[reason=web_scan, mitre=T1595]` for `nginx-botsearch`.
 
+For a WordPress behind Caddy, OBIE brings jails of its own:
+[Detecting attacks on WordPress behind Caddy](web-attacks.md).
+
 ## Containers
 
 Fail2Ban's own ban may not stop an attacker from reaching a container. Its
@@ -195,7 +198,8 @@ Do one of these, and preferably the first:
 
 Check it from another machine: ban its address, and request a page. The
 jail also needs the container's log, and the client's real address in it,
-not the proxy's or Docker's.
+not the proxy's or Docker's. A jail that reads a proxy's address bans and
+reports the proxy, so put your proxies on the node's allow-list.
 
 ## Verify
 

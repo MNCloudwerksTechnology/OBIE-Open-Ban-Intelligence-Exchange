@@ -142,7 +142,7 @@ firewall, [try it in a sandbox](documentation/sandbox.md).
 | Looking into the node in a browser | [Web console](documentation/operations/console.md) |
 | Install options (tarball, container, lab, sandbox) | [Installing and upgrading](documentation/operations/install.md) |
 | When something is wrong | [Troubleshooting](documentation/operations/troubleshooting.md), [Stop blocking at once](documentation/operations/stop-blocking.md) |
-| Fail2Ban and nftables | [Fail2Ban guide](documentation/guides/fail2ban.md), [nftables guide](documentation/guides/nftables.md) |
+| Fail2Ban and nftables | [Fail2Ban guide](documentation/guides/fail2ban.md), [attacks on WordPress](documentation/guides/web-attacks.md), [nftables guide](documentation/guides/nftables.md) |
 | Risks and reporting a vulnerability | [SECURITY.md](SECURITY.md) |
 | What changed | [CHANGELOG.md](CHANGELOG.md) |
 | The wire protocol | [obie/0.1 specification](documentation/spec/obie-0.1.md) |
