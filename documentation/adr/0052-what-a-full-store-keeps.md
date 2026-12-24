@@ -55,8 +55,9 @@ A verdict that finds nothing to replace is refused (`full` in
 - **The limit holds for everybody but this node.** Its own verdicts are
   always stored; they take the store above `store.max_indicators` once
   nothing but own verdicts is left in it. After the operator lowered the
-  limit, every new verdict removes two others, lowest rank first, until the
-  store is back within it.
+  limit, every new verdict removes up to two others, lowest rank first,
+  until the store is back within it, and is itself refused if that leaves no
+  room for it.
 - **The operator is told.** `obie_store_trusted_losses_total{how="evicted"|"refused"}`
   counts the verdicts of trusted publishers lost for lack of room, and a
   warning with both numbers appears at once and then at most every ten

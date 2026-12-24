@@ -47,7 +47,7 @@ func (s *DB) makeRoom(txn *badger.Txn, rec *record, now time.Time, out *outcome)
 		n.over = held > int64(s.opts.MaxIndicators)
 		h := s.room.victim(n, now)
 		if h == nil {
-			return n.own || (out.evicted > 0 && (n.known || forStranger)), nil
+			return n.own, nil // also if some went because the limit was lowered
 		}
 		index := expiryKey(time.Unix(int64(h.expires), 0), verdictKey(h.key, h.by.id))
 		change, err := s.evict(txn, index, now, out)

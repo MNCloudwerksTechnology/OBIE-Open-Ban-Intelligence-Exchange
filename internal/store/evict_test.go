@@ -249,11 +249,10 @@ func TestCapShrinksLoweredStore(t *testing.T) {
 	checkVerdicts(t, db, 3)
 }
 
-// TestCapStoresVerdictAfterEvictingLastCandidate checks that a foreign
-// verdict that evicted a record is stored even if the store stays above a
-// lowered cap because only own verdicts are left: the eviction is not for
-// nothing.
-func TestCapStoresVerdictAfterEvictingLastCandidate(t *testing.T) {
+// TestCapHoldsAfterEvictingLastCandidate checks that a foreign verdict is
+// refused while own verdicts alone fill a store above a lowered cap, although
+// it brought the store closer to the cap: only own ones may exceed it.
+func TestCapHoldsAfterEvictingLastCandidate(t *testing.T) {
 	clk := newClock()
 	dir := t.TempDir()
 	db := New(dir, discardLogger(), Options{Now: clk.Now, Self: pubA})
@@ -270,13 +269,13 @@ func TestCapStoresVerdictAfterEvictingLastCandidate(t *testing.T) {
 	}
 
 	db = startDB(t, New(dir, discardLogger(), Options{Now: clk.Now, MaxIndicators: 2, Self: pubA}))
-	mustPut(t, db, verdict(pubC, ipv4("85.0.2.1"), now, 10*time.Hour), true)
-	checkVerdicts(t, db, 4)
+	mustPut(t, db, verdict(pubC, ipv4("85.0.2.1"), now, 10*time.Hour), false)
+	checkVerdicts(t, db, 3)
 	if ids := activeIDs(t, db, "ipv4:85.0.0.1", now); len(ids) != 0 {
 		t.Errorf("foreign verdict not evicted: %v", ids)
 	}
-	if st := db.Stats(); st.Evicted != 1 || st.Full != 0 {
-		t.Errorf("stats = %+v, want 1 evicted and none refused", st)
+	if st := db.Stats(); st.Evicted != 1 || st.Full != 1 {
+		t.Errorf("stats = %+v, want 1 evicted and 1 refused", st)
 	}
 }
 

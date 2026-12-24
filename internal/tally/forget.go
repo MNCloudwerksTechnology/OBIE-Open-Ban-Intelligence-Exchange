@@ -59,9 +59,12 @@ func forget(records Records, match func(key string, value []byte) bool) (int, er
 // not saved yet, and returns how many. An applied one is counted anew from
 // the next pass on.
 func (t *Tally) Erase(within func(netip.Prefix) bool) (int, error) {
+	// Not during a save, which would bring back what is erased here.
+	t.saveMu.Lock()
+	defer t.saveMu.Unlock()
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if !t.running {
+		t.mu.Unlock()
 		return 0, errors.New("the counts of blocks are not running")
 	}
 	unsaved := 0
@@ -81,6 +84,7 @@ func (t *Tally) Erase(within func(netip.Prefix) bool) (int, error) {
 			delete(t.blocks, p)
 		}
 	}
+	t.mu.Unlock() // an emergency stop must not wait for the disk
 	ended := 0
 	n, err := forget(t.records, func(key string, _ []byte) bool {
 		if strings.HasPrefix(key, keyActive) {
@@ -101,6 +105,8 @@ func (t *Tally) Erase(within func(netip.Prefix) bool) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	t.mu.Lock()
 	t.kept -= ended
+	t.mu.Unlock()
 	return n + unsaved + len(stored), nil
 }

@@ -385,7 +385,7 @@ func (t *Tally) Read(at time.Time, r enforce.Reading, entries []enforce.Entry) {
 }
 
 // Save saves the counts if that is due, and forgets what is past the
-// retention. Nothing else but Start and Stop touches the disk, which may be
+// retention. Nothing else but Start, Stop and Erase touches the disk, which may be
 // slow or stuck: an emergency stop must not wait for it.
 func (t *Tally) Save(at time.Time) {
 	t.saveMu.Lock()

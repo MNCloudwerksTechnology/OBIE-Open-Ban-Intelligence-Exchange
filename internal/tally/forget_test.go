@@ -1,11 +1,14 @@
 package tally
 
 import (
+	"context"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/decision"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
 )
 
@@ -58,6 +61,54 @@ func TestErase(t *testing.T) {
 	// Without a Tally, as on a node that counts no more.
 	if got, err := Erase(n.db, only(addrB)); err != nil || got != 1 {
 		t.Errorf("Erase of the records = %d, %v; want 1", got, err)
+	}
+}
+
+// TestEraseWhileTheDiskIsStuck: an address erased while the counts are being
+// saved does not come back with them, and an emergency stop waits for neither.
+func TestEraseWhileTheDiskIsStuck(t *testing.T) {
+	n := newNode(t)
+	n.block(addrA, time.Hour, there(t0))
+	n.block(addrB, time.Hour, there(t0))
+	disk := &stuckStore{DB: n.db, writing: make(chan struct{}, 10), release: make(chan struct{})}
+	n.tally.records = disk
+	key := "ipv4:" + addrA
+	n.gate.Handle(decision.Change{Type: decision.ChangeRemoved, Key: key, Decision: n.blocks[key]})
+	pass := make(chan error, 1)
+	go func() { pass <- n.rec.Reconcile(context.Background()) }() // the block ends and is saved
+	<-disk.writing
+	erased := make(chan error, 1)
+	go func() {
+		_, err := n.tally.Erase(only(addrA))
+		erased <- err
+	}()
+	time.Sleep(50 * time.Millisecond) // it waits for the disk
+
+	n.gate.SetMode(config.ModeObserve)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	withdrawn := make(chan error, 1)
+	go func() { withdrawn <- n.rec.Withdraw(ctx) }()
+	select {
+	case err := <-withdrawn:
+		if err != nil || n.kernel.exists {
+			t.Errorf("Withdraw = %v, table left: %v", err, n.kernel.exists)
+		}
+	case <-ctx.Done():
+		t.Error("the stop waits for the disk")
+	}
+
+	close(disk.release)
+	for _, done := range []chan error{pass, erased} {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	n.stop()
+	for _, key := range n.keys() {
+		if strings.Contains(key, addrA) {
+			t.Errorf("%s is left", key)
+		}
 	}
 }
 

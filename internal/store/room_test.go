@@ -327,6 +327,36 @@ func TestFullStoreAfterRestart(t *testing.T) {
 	}
 }
 
+// TestStoreShrinksToALoweredLimit: after the operator lowered the limit, new
+// verdicts bring the store back within it, and none keeps it above.
+func TestStoreShrinksToALoweredLimit(t *testing.T) {
+	for _, publisher := range []string{pubA, "stranger"} {
+		clk := newClock()
+		dir := t.TempDir()
+		db := New(dir, discardLogger(), roomOptions(clk, 9))
+		if err := db.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for n := range 9 {
+			mustPut(t, db, verdict(pubA, on(n), clk.Now(), 9*time.Hour), true)
+		}
+		if err := db.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		const limit = 4
+		db = startDB(t, New(dir, discardLogger(), roomOptions(clk, limit)))
+		for n := range 9 {
+			if _, err := db.Put(verdict(publisher, on(20+n), clk.Now(), 9*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			checkRoom(t, db, clk.Now())
+		}
+		if held := db.Verdicts(); held != limit {
+			t.Errorf("new ones of %s: %d verdicts held, limit %d", publisher, held, limit)
+		}
+	}
+}
+
 // BenchmarkFullStore measures an on-disk store that holds its default limit
 // of 1,000,000 verdicts, half of them two each on an address and half alone:
 // a Put that replaces a verdict and one that is refused, the memory of the
