@@ -394,8 +394,8 @@ func BenchmarkBrowse(b *testing.B) {
 	}
 }
 
-// BenchmarkPublishMetrics is the engine's own pass over 1,000,000 kept
-// decisions after every evaluation, for comparison with BenchmarkBrowse.
+// BenchmarkPublishMetrics is what the engine does after every evaluation
+// with 1,000,000 kept decisions.
 func BenchmarkPublishMetrics(b *testing.B) {
 	e := millionDecisions(b)
 	for b.Loop() {
