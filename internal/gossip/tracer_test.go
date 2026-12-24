@@ -168,6 +168,18 @@ func TestTracerCountsControl(t *testing.T) {
 	}
 }
 
+// TestTracerCountsUnsentEvents: every event in an RPC that a full queue
+// dropped is counted, control messages are not.
+func TestTracerCountsUnsentEvents(t *testing.T) {
+	tr := newTracer("self", nil, time.Now)
+	before := testutil.ToFloat64(unsentTotal)
+	tr.DropRPC(&pubsub.RPC{RPC: pb.RPC{Publish: []*pb.Message{{}, {}}}}, "a")
+	tr.DropRPC(&pubsub.RPC{RPC: pb.RPC{Control: &pb.ControlMessage{}}}, "a")
+	if got := testutil.ToFloat64(unsentTotal) - before; got != 2 {
+		t.Errorf("obie_gossip_unsent_total rose by %v, want 2", got)
+	}
+}
+
 // TestGossipIsTraced runs three fully connected nodes: each grafts the
 // other two into its mesh, an event is delivered to the two that did not
 // publish it and each also gets a copy from the other, and the mesh

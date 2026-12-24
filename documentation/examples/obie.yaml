@@ -94,6 +94,30 @@ mesh:
     peer:
       events_per_second: 50
       burst: 250
+  # How many peers the node is connected to. The defaults suit a node among a
+  # few dozen others; a hub that many servers connect to needs more (see
+  # "Size a hub" in documentation/operations/federation.md).
+  connections:
+    # At high connected peers the node makes room: it disconnects peers that
+    # this file and the roster files do not name,
+    # until low of those are left. Peers named there are never disconnected.
+    # low must be less than high.
+    low: 32
+    high: 128
+    # Most connections other nodes may open to this one; further ones are
+    # refused. 0 derives it from the server's memory: 64, plus 8 for each GiB
+    # (80 at 2 GiB, 128 at 8 GiB), but not below a high raised above 128.
+    # Otherwise at least high.
+    max_inbound: 0
+    # Most connections from one IPv4 address or one IPv6 /56 network; an IPv6
+    # /48 may have eight times as many. Raise it only if the node sees many
+    # peers under one address, behind a proxy or address translation.
+    per_address: 8
+  # Most peers the node passes every event on to at once (12 or more). Peers
+  # beyond it are only told that there is an event, some of them never. A hub
+  # needs at least as many as it has servers; each costs it one more copy of
+  # every event.
+  relay_peers: 12
   # How fast this node sends its own events. A peer ignores for good what
   # exceeds its rate_limit.publisher, so more wait on disk, withdrawals
   # first; `obiectl status` counts them. Raise it only after the publisher

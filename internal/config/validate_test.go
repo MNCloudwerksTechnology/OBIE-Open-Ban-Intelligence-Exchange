@@ -69,6 +69,20 @@ func TestValidateRules(t *testing.T) {
 		{"publisher burst zero", func(c *Config) { c.Mesh.RateLimit.Publisher.Burst = 0 }, "mesh.rate_limit.publisher.burst", "at least 1"},
 		{"peer burst negative", func(c *Config) { c.Mesh.RateLimit.Peer.Burst = -5 }, "mesh.rate_limit.peer.burst", "at least 1"},
 
+		// mesh.connections and mesh.relay_peers
+		{"connections of a hub", func(c *Config) {
+			c.Mesh.Connections = Connections{Low: 1200, High: 1500, MaxInbound: 2000, PerAddress: 8}
+			c.Mesh.RelayPeers = 2000
+		}, "", ""},
+		{"connections max_inbound equals high", func(c *Config) { c.Mesh.Connections.MaxInbound = DefaultConnectionsHigh }, "", ""},
+		{"connections low zero", func(c *Config) { c.Mesh.Connections.Low = 0 }, "mesh.connections.low", "between 1 and 100000, got 0"},
+		{"connections low equals high", func(c *Config) { c.Mesh.Connections.Low = DefaultConnectionsHigh }, "mesh.connections.low", "less than mesh.connections.high (128)"},
+		{"connections high too large", func(c *Config) { c.Mesh.Connections.High = MaxConnections + 1 }, "mesh.connections.high", "between 1 and 100000"},
+		{"connections max_inbound negative", func(c *Config) { c.Mesh.Connections.MaxInbound = -1 }, "mesh.connections.max_inbound", "between 0 and 100000"},
+		{"connections max_inbound below high", func(c *Config) { c.Mesh.Connections.MaxInbound = 127 }, "mesh.connections.max_inbound", "0 or at least mesh.connections.high (128), got 127"},
+		{"connections per_address zero", func(c *Config) { c.Mesh.Connections.PerAddress = 0 }, "mesh.connections.per_address", "between 1 and 100000"},
+		{"relay_peers below the default", func(c *Config) { c.Mesh.RelayPeers = 11 }, "mesh.relay_peers", "between 12 and 100000, got 11"},
+
 		// trust.publishers
 		{"publishers valid", func(c *Config) {
 			c.Trust.Publishers = []Publisher{pub(peerA, "a", 0), pub(peerB, "b", 1)}

@@ -256,12 +256,15 @@ Only the packages that exist today are listed in detail; the remaining
 - **Mesh.** The `mesh` subsystem runs a go-libp2p host under the node
   identity (through a `crypto.PrivKey` adapter, so the private key still never
   leaves `internal/identity`), listening on `mesh.listen` over TCP and QUIC
-  (IPv4 and IPv6 by default) with Noise, yamux, a connection manager with
-  water marks 32/128 and the resource manager with default scaled limits. It
+  (IPv4 and IPv6 by default) with Noise, yamux, a connection manager
+  and a resource manager (`limits.go`). Their limits are go-libp2p's own with
+  water marks 32/128, unless `mesh.connections` sets them for a hub; with
+  `mesh.relay_peers` the hub then sends every event to all its peers
+  (ADR 0055). It
   is ready once it listens; zero connected peers is a valid, degraded state
   shown in the status detail, never "not ready". Every `mesh.bootstrap` peer
   is dialed at start, or once a reload adds it, and redialed whenever it is disconnected, with
-  exponential backoff (1 s up to 5 min, equal jitter), and is protected from
+  exponential backoff (1 s up to 5 min, equal jitter). Every peer the configuration names is protected from
   connection trimming. `obiectl peers` (`GET /v1/peers`) lists the connected
   peers with name and trust weight from `trust.publishers`, addresses,
   connected-since and ping latency. DHT, mDNS, relay, hole punching, NAT port

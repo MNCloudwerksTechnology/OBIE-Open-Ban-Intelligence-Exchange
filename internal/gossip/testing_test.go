@@ -1,6 +1,7 @@
 package gossip
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
 
@@ -190,16 +192,41 @@ func TestTestingRouterReplacesScoring(t *testing.T) {
 	}
 }
 
-func TestRouterOptions(t *testing.T) {
-	if got := len(routerOptions(nil)); got != 2 {
-		t.Errorf("v0.1 router options: %d, want peer scoring and flood publishing", got)
+// TestRelayPeersSizesTheMesh: up to the default, the node keeps GossipSub's
+// parameters; above it, the mesh and the queues are a hub's.
+func TestRelayPeersSizesTheMesh(t *testing.T) {
+	limit := config.TokenBucket{EventsPerSecond: 50, Burst: 250}
+	for _, relayPeers := range []int{0, config.DefaultRelayPeers} {
+		if got := meshParams(relayPeers); !reflect.DeepEqual(got, pubsub.DefaultGossipSubParams()) {
+			t.Errorf("relay_peers %d changes GossipSub's parameters", relayPeers)
+		}
+		if got := outboundQueueSize(Options{RelayPeers: relayPeers, PeerLimit: limit}); got != 32 {
+			t.Errorf("relay_peers %d: queue of %d, want GossipSub's 32", relayPeers, got)
+		}
 	}
-	full := &Router{Params: pubsub.DefaultGossipSubParams(), Score: peerScoreParams(), Thresholds: peerScoreThresholds(),
+	if p := meshParams(1000); p.Dlo != 1000 || p.D != 1000 || p.Dhi != 1000 {
+		t.Errorf("relay_peers 1000: mesh of %d, %d to %d", p.D, p.Dlo, p.Dhi)
+	}
+	if got := outboundQueueSize(Options{RelayPeers: 1000, PeerLimit: limit}); got != 1000 {
+		t.Errorf("relay_peers 1000: queue of %d, want four bursts", got)
+	}
+	for perAddress, want := range map[int]int{0: 10, 8: 10, 500: 500} {
+		if got := peerScoreParams(perAddress).IPColocationFactorThreshold; got != want {
+			t.Errorf("per_address %d: peers beyond %d are penalized, want %d", perAddress, got, want)
+		}
+	}
+}
+
+func TestRouterOptions(t *testing.T) {
+	if got := len(routerOptions(Options{})); got != 4 {
+		t.Errorf("router options: %d, want a queue size, parameters, peer scoring and flood publishing", got)
+	}
+	full := &Router{Params: pubsub.DefaultGossipSubParams(), Score: peerScoreParams(0), Thresholds: peerScoreThresholds(),
 		OutboundQueueSize: 128}
-	if got := len(routerOptions(full)); got != 4 {
+	if got := len(routerOptions(Options{Testing: Testing{Router: full}})); got != 4 {
 		t.Errorf("router options with scoring and a queue size: %d, want 4", got)
 	}
-	if got := len(routerOptions(&Router{Params: pubsub.DefaultGossipSubParams()})); got != 2 {
+	if got := len(routerOptions(Options{Testing: Testing{Router: &Router{Params: pubsub.DefaultGossipSubParams()}}})); got != 2 {
 		t.Errorf("router options without scoring: %d, want parameters and flood publishing", got)
 	}
 }

@@ -69,6 +69,8 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 	v.oneOf("mesh.membership", string(c.Mesh.Membership), string(MembershipOpen), string(MembershipClosed))
 	v.tokenBucket("mesh.rate_limit.publisher", c.Mesh.RateLimit.Publisher)
 	v.tokenBucket("mesh.rate_limit.peer", c.Mesh.RateLimit.Peer)
+	v.connections(c.Mesh.Connections)
+	v.between("mesh.relay_peers", c.Mesh.RelayPeers, DefaultRelayPeers, MaxConnections)
 	v.tokenBucket("mesh.send_limit", c.Mesh.SendLimit)
 	v.absPath("mesh.trace_path", c.Mesh.TracePath, true)
 
@@ -189,6 +191,29 @@ func (v *validator) tokenBucket(path string, b TokenBucket) {
 	if b.Burst < 1 {
 		v.addf(path+".burst", "must be at least 1, got %d", b.Burst)
 	}
+}
+
+func (v *validator) between(path string, n, least, most int) bool {
+	if n < least || n > most {
+		v.addf(path, "must be between %d and %d, got %d", least, most, n)
+		return false
+	}
+	return true
+}
+
+// connections checks the marks and limits of the mesh against each other:
+// peers are disconnected to make room before others are refused.
+func (v *validator) connections(c Connections) {
+	const prefix = "mesh.connections."
+	lowOK := v.between(prefix+"low", c.Low, 1, MaxConnections)
+	highOK := v.between(prefix+"high", c.High, 1, MaxConnections)
+	if lowOK && highOK && c.Low >= c.High {
+		v.addf(prefix+"low", "must be less than mesh.connections.high (%d), got %d", c.High, c.Low)
+	}
+	if v.between(prefix+"max_inbound", c.MaxInbound, 0, MaxConnections) && highOK && c.MaxInbound > 0 && c.MaxInbound < c.High {
+		v.addf(prefix+"max_inbound", "must be 0 or at least mesh.connections.high (%d), got %d", c.High, c.MaxInbound)
+	}
+	v.between(prefix+"per_address", c.PerAddress, 1, MaxConnections)
 }
 
 func (v *validator) publishers(pubs []Publisher) {
