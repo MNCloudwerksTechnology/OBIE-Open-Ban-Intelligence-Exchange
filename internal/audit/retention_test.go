@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -399,5 +400,155 @@ func TestEraseWhileMoved(t *testing.T) {
 	files := allRecords(t, path)
 	if len(files) != 2 || len(files["audit.jsonl"]) != 1 || files["audit.jsonl"][0].Obie.Indicator != "ipv4:203.0.113.8" {
 		t.Errorf("files = %v", files)
+	}
+}
+
+// TestRewriteWithAFasterWriter: for every line read two are written, so the
+// end of the file is never reached. What was there at the start is rewritten,
+// what came since follows as it is, and no line is looked at while records,
+// and so blocks, wait. The first record written ends up on a line of its own
+// where the file ended in a part of one.
+func TestRewriteWithAFasterWriter(t *testing.T) {
+	const erased, other = "203.0.113.7", "198.51.100.1"
+	before := strings.Repeat(line(t0, erased)+line(t0, other), 500)
+	for _, tc := range []struct {
+		name, text  string
+		lines, gone int
+		kept        int // other's records from before
+	}{
+		{"whole lines", before, 1000, 500, 500},
+		{"a part of a kept line at the end", before + line(t0, other)[:200], 1001, 500, 500},
+		{"a part of a line that goes at the end", before + line(t0, erased)[:200], 1001, 501, 500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.jsonl")
+			writeFile(t, path, tc.text, t0)
+			l := startLimited(t, path, 0, &testClock{t: t0.Add(time.Hour)})
+			seen := 0
+			n, err := l.rewriteCurrent(path, func(text []byte) bool {
+				if seen++; seen > tc.lines {
+					return true // no more records: an endless loop would not end the test
+				}
+				l.Write(about(erased))
+				l.Write(about(other))
+				return !mentions(text, netip.MustParsePrefix(erased+"/32"))
+			})
+			if n != tc.gone || err != nil {
+				t.Fatalf("rewriteCurrent = %d, %v; want %d records gone", n, err, tc.gone)
+			}
+			if seen != tc.lines {
+				t.Errorf("%d lines were read, want the %d from before", seen, tc.lines)
+			}
+			l.Write(about(other))
+			old, added := map[string]int{}, map[string]int{}
+			for _, e := range allRecords(t, path)["audit.jsonl"] {
+				if e.Time().Equal(t0) {
+					old[e.Obie.Indicator]++
+				} else {
+					added[e.Obie.Indicator]++
+				}
+			}
+			if old["ipv4:"+erased] != 0 || old["ipv4:"+other] != tc.kept {
+				t.Errorf("records from before = %v, want %d of %s only", old, tc.kept, other)
+			}
+			if added["ipv4:"+erased] != tc.lines || added["ipv4:"+other] != tc.lines+1 {
+				t.Errorf("records written meanwhile = %v, want all %d and %d", added, tc.lines, tc.lines+1)
+			}
+			if strings.Contains(readFile(t, path), "\n\n") {
+				t.Error("the file has an empty line")
+			}
+		})
+	}
+}
+
+// TestAnotherStep: a rewrite goes on following the records written meanwhile
+// only while that leaves less to copy at the end.
+func TestAnotherStep(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		n, last int64
+		want    bool
+	}{
+		{"first step", 10 << 20, math.MaxInt64, true},
+		{"catching up", 5 << 20, 10 << 20, true},
+		{"caught up", fewBytes, 10 << 20, false},
+		{"as fast as the copy", 10 << 20, 10 << 20, false},
+		{"faster than the copy", 20 << 20, 10 << 20, false},
+	} {
+		if got := another(tc.n, tc.last); got != tc.want {
+			t.Errorf("%s: another(%d, %d) = %v", tc.name, tc.n, tc.last, got)
+		}
+	}
+}
+
+// TestSearchWithAFasterWriter: the search, with which an erasure and a check
+// of the age begin, ends where the file did when it began.
+func TestSearchWithAFasterWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	writeFile(t, path, strings.Repeat(line(t0, "198.51.100.1"), 1000), t0)
+	l := startLimited(t, path, 0, &testClock{t: t0})
+	seen := 0
+	found, err := contains(path, func([]byte) bool {
+		l.Write(about("198.51.100.2"))
+		l.Write(about("198.51.100.2"))
+		seen++
+		return seen > 1000 // an endless search would not end the test
+	})
+	if found || err != nil || seen != 1000 {
+		t.Errorf("contains = %v, %v after %d lines, want the 1000 from before", found, err, seen)
+	}
+}
+
+// TestEraseOfAnAddressBeingWritten: records about the address keep arriving
+// while it is erased; every one from before the erasure goes.
+func TestEraseOfAnAddressBeingWritten(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	const before = 5000
+	writeFile(t, path, strings.Repeat(line(t0, "203.0.113.7"), before), t0)
+	l := startLimited(t, path, 0, &testClock{t: t0.Add(time.Hour)})
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					l.Write(about("203.0.113.7"))
+				}
+			}
+		})
+	}
+	got, err := l.Erase(netip.MustParsePrefix("203.0.113.7/32"))
+	close(stop)
+	wg.Wait()
+	if err != nil || got.Records < before {
+		t.Fatalf("Erase = %+v, %v; want at least the %d records from before", got, err, before)
+	}
+	for _, e := range allRecords(t, path)["audit.jsonl"] {
+		if e.Time().Equal(t0) {
+			t.Fatal("a record from before the erasure is left")
+		}
+	}
+}
+
+// TestEraseWhileTruncated: a file that logrotate copies and empties while it
+// is rewritten is not put back; the copy is one of the files moved away.
+func TestEraseWhileTruncated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	writeFile(t, path, line(t0, "203.0.113.7")+line(t0, "203.0.113.8"), t0)
+	l := startLimited(t, path, 0, &testClock{t: t0})
+	n, err := l.rewriteCurrent(path, func([]byte) bool {
+		if err := os.Truncate(path, 0); err != nil {
+			t.Error(err)
+		}
+		return true
+	})
+	if n != 0 || err != nil {
+		t.Errorf("rewriteCurrent = %d, %v", n, err)
+	}
+	if text := readFile(t, path); text != "" {
+		t.Errorf("the emptied file has\n%s", text)
 	}
 }

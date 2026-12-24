@@ -314,14 +314,33 @@ func (h *countingHandler) count(msg string) int {
 	return h.counts[msg]
 }
 
+// wholeLines passes writes on to a file and counts those that do not end
+// with a line.
+type wholeLines struct {
+	*os.File
+	writes, split int // read after Close only
+}
+
+func (f *wholeLines) Write(p []byte) (int, error) {
+	f.writes++
+	if len(p) == 0 || p[len(p)-1] != '\n' {
+		f.split++
+	}
+	return f.File.Write(p)
+}
+
 // TestWriterNeverSplitsLines: while many goroutines write far more than a
-// batch, the file only ever holds whole lines, and every record arrives.
+// batch, every write to the file is of whole lines, and every record arrives.
+// Reading the file meanwhile would not show it: Linux makes a large write
+// visible page by page, so a reader may see a part of a line for a moment.
 func TestWriterNeverSplitsLines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trace.jsonl")
-	w, err := Open(path, "node-a", slog.New(slog.DiscardHandler))
+	f, err := os.Create(path) // #nosec G304 -- test file.
 	if err != nil {
 		t.Fatal(err)
 	}
+	out := &wholeLines{File: f}
+	w := start(out, path, "node-a", slog.New(slog.DiscardHandler), false, time.Millisecond)
 	const writers, each = 8, 250 // about 460 KB, seven batches
 	var wg sync.WaitGroup
 	for g := range writers {
@@ -331,30 +350,12 @@ func TestWriterNeverSplitsLines(t *testing.T) {
 			}
 		})
 	}
-	stopWatching := make(chan struct{})
-	watched := make(chan error, 1)
-	go func() {
-		for {
-			data, err := os.ReadFile(path) // #nosec G304 -- test file.
-			if err == nil && len(data) > 0 && data[len(data)-1] != '\n' {
-				watched <- fmt.Errorf("the file ends in half a line after %d bytes", len(data))
-				return
-			}
-			select {
-			case <-stopWatching:
-				watched <- nil
-				return
-			default:
-			}
-		}
-	}()
 	wg.Wait()
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	close(stopWatching)
-	if err := <-watched; err != nil {
-		t.Error(err)
+	if out.split > 0 || out.writes == 0 {
+		t.Errorf("%d of %d writes end in half a line", out.split, out.writes)
 	}
 	recs, err := ReadFiles(path)
 	if err != nil || len(recs) != writers*each {

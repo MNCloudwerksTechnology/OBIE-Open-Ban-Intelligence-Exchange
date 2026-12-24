@@ -57,6 +57,12 @@ build: ## Build static binaries into ./bin/
 test: ## Run all tests with the race detector
 	$(GO) test -race -count=1 ./...
 
+# What promises a time is measured without the race detector, which alone
+# multiplies it, and not beside the other tests.
+.PHONY: test-timing
+test-timing: ## Run the tests that promise a time, without the race detector
+	$(GO) test -count=1 -run '^TestReloadOfALargeRoster$$' ./internal/daemon
+
 # PRIVILEGED_PKGS are the packages with tests behind the `privileged` build
 # tag. `make test` runs the others; running them again beside the firewall
 # tests only loads the machine.
@@ -261,7 +267,7 @@ sim-trust: ## Run the trust simulation SCENARIO (default reduced) over SEEDS see
 		-simtrust.out='$(abspath $(OUT))' -simtrust.cache='$(abspath $(SIMCACHE))' -simtrust.version='$(VERSION)'
 
 .PHONY: ci
-ci: fmt-check vet lint lint-workflows lint-md test vuln ## Run every check the CI gate runs
+ci: fmt-check vet lint lint-workflows lint-md test test-timing vuln ## Run every check the CI gate runs
 
 .PHONY: clean
 clean: ## Remove build output, release artefacts and installed tools

@@ -66,6 +66,13 @@ must obey the limit.
 - **The record `address-erased`** has counts, the origin and no address.
 - The audit log in use is replaced, not moved: without a limit nothing would
   ever remove the moved file. A collector may read it twice.
+- **An erasure covers what was written before it began.** The search and the
+  rewrite each stop at the size the file had when they began, so a node under
+  attack, which may write records faster than they can be searched, does not
+  keep the command from ending. Later records are copied unsearched, in steps
+  while the node goes on writing, as long as each step is smaller than the one
+  before; only the last one, normally small, makes records and blocks wait
+  ([#4196](https://openproject.niew.dev/work_packages/4196)).
 
 ### The clean exit
 

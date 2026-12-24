@@ -511,4 +511,5 @@ The node's memory peaked at 91 MiB, and the connections of the listed peers
 stayed open. DNS names add the time to resolve them, 64 at once and at most
 5 seconds each. `TestReloadOfALargeRoster` in `internal/daemon` reloads 5,000
 peers that all have a DNS name, with a resolver that takes 20 ms each, and
-fails above 5 seconds.
+fails above 5 seconds; `make test-timing` measures it without the race
+detector.

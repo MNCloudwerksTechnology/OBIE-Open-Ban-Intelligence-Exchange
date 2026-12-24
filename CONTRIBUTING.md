@@ -22,6 +22,7 @@ first — it is the binding technical baseline.
 |------------------------|------------------------------------------------------------------|
 | `make build`           | Static (`CGO_ENABLED=0`) `obied` and `obiectl` into `./bin/`     |
 | `make test`            | `go test -race -count=1 ./...`                                   |
+| `make test-timing`     | The tests that promise a time, without the race detector         |
 | `make vet`             | `go vet ./...`                                                   |
 | `make fmt-check`       | Fails if any Go file is not `gofmt`-formatted                    |
 | `make lint`            | golangci-lint with the committed `.golangci.yml`                 |
@@ -37,7 +38,7 @@ first — it is the binding technical baseline.
 | `make capacity`        | Two hubs with 1,000 connected servers (not in CI); see [Capacity of a hub](#capacity-of-a-hub) |
 | `make sim-routing`     | The routing simulation of `SCENARIO` (default `reduced`); see [Routing simulation](#routing-simulation) |
 | `make sim-trust`       | The trust simulation's `SCENARIO` (default `reduced`, as in CI)  |
-| `make ci`              | fmt-check + vet + lint + lint-workflows + lint-md + test + vuln  |
+| `make ci`              | fmt-check, vet, lint, lint-workflows, lint-md, test, test-timing and vuln |
 | `make clean`           | Removes `./bin/` including installed tools                       |
 
 The version embedded in the binaries comes from `git describe`; override it
@@ -55,7 +56,8 @@ is a byte-identical copy for the public GitHub mirror — change both together;
 
 - **make ci** — the exact local gate, on `ubuntu-latest` with the Go version
   from `go.mod`. As in every job, a test that lacks the rights it needs, such
-  as the full-disk tests, fails instead of being skipped (see
+  as the full-disk tests, or a release test without a working `jq`, `curl` or
+  `openssl` fails instead of being skipped (see
   [Tests that need rights](#tests-that-need-rights)).
 - **build linux/amd64, linux/arm64** — static `obied` and `obiectl` binaries,
   uploaded as build artifacts.
@@ -143,7 +145,10 @@ source of truth.
 - Handle every error explicitly; do not silence linters without a comment
   explaining why.
 - Architecture changes need a new ADR in `documentation/adr/` and an update to
-  `ARCHITECTURE.md`.
+  `ARCHITECTURE.md`. The ADR takes the next number that is free on `develop`.
+  Git reports no conflict if another branch took it, too; after a merge of
+  `develop`, `TestADRNumbersAreUnique` names both files. The later one gets a
+  new number.
 - A new configuration key needs a struct field and default in
   `internal/config`, a validation rule with tests where applicable, and a
   commented entry in `documentation/examples/obie.yaml` (a test enforces it).
@@ -225,7 +230,9 @@ OBIE_REQUIRE_TEST_RIGHTS=1 make ci test-privileged
 ```
 
 A test that finds it lacks a right calls `testrights.Missing`
-(`internal/testrights`), never `t.Skip`.
+(`internal/testrights`), never `t.Skip`. The release tests in `packaging` do the
+same with `testrights.Program` if `jq`, `curl` or `openssl` is missing or does
+not run.
 
 ## End-to-end test
 
