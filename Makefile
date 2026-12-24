@@ -52,8 +52,19 @@ test: ## Run all tests with the race detector
 	$(GO) test -race -count=1 ./...
 
 .PHONY: test-privileged
-test-privileged: ## Run all tests including the `privileged` build tag (needs root)
+test-privileged: ## Run all tests including the `privileged` build tag (needs user namespaces or root)
 	$(GO) test -race -count=1 -tags privileged ./...
+
+# USERNS is the switch with which AppArmor keeps ordinary users from using
+# user namespaces, on by default in Ubuntu since 24.04.
+USERNS := kernel.apparmor_restrict_unprivileged_userns
+
+.PHONY: allow-namespaces
+allow-namespaces: ## Allow user namespaces, which the full-disk and firewall tests need, until the next boot (Ubuntu, sudo)
+	@case "$$(sysctl -n $(USERNS) 2>/dev/null)" in \
+	''|0) echo "AppArmor does not restrict user namespaces here" ;; \
+	*) if [ "$$(id -u)" -eq 0 ]; then sysctl -w $(USERNS)=0; else sudo sysctl -w $(USERNS)=0; fi ;; \
+	esac
 
 .PHONY: vet
 vet: ## Run go vet

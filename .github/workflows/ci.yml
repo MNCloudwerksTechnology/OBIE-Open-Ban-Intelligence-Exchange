@@ -2,8 +2,8 @@
 # for byte, in .github/workflows/ (public GitHub mirror); `make lint-workflows`
 # fails if the two copies differ. The local `make ci` is the source of truth —
 # this pipeline only runs it (and `make -C website ci` for the website), plus
-# the reduced routing simulation (`make sim-routing`) and the packaging checks
-# (`make release`, `check-unit`, `image`, `lab-smoke`, `sandbox-check`,
+# the firewall tests (`make test-privileged`), the reduced routing
+# simulation (`make sim-routing`) and the packaging checks (`make release`, `check-unit`, `image`, `lab-smoke`, `sandbox-check`,
 # `docker-check`, `tutorial-check`, `guides-check`) without publishing
 # anything, and the reduced trust simulation (`make sim-trust`); release.yml
 # publishes on v* tags, website-release.yml the website image on website-v*
@@ -15,11 +15,6 @@ on:
   push:
     branches: [develop, main]
   workflow_dispatch:
-    inputs:
-      privileged:
-        description: Also run the tests behind the `privileged` build tag (as root)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -34,6 +29,9 @@ env:
   # go.mod sets the minimum Go version; the pinned tools (golangci-lint,
   # govulncheck) need a newer one, which `auto` downloads on demand.
   GOTOOLCHAIN: auto
+  # A test that lacks the rights it needs fails here instead of being
+  # skipped (internal/testrights).
+  OBIE_REQUIRE_TEST_RIGHTS: "1"
 
 jobs:
   check:
@@ -71,6 +69,11 @@ jobs:
             sudo=; [ "$(id -u)" -eq 0 ] || sudo=sudo
             $sudo apt-get update && $sudo apt-get install -y --no-install-recommends fail2ban
           fi
+
+      # The full-disk and read-only tests mount a file system in a user
+      # namespace of their own.
+      - name: make allow-namespaces
+        run: make allow-namespaces
 
       - name: make ci
         run: make ci
@@ -399,10 +402,13 @@ jobs:
 
   privileged:
     name: privileged tests
-    # Never part of the default gate; only on a manual run with the input set.
-    if: github.event_name == 'workflow_dispatch' && inputs.privileged
+    # The tests behind the `privileged` build tag program a real nftables
+    # firewall: blocks and their expiry, the emergency stop, a trial that ends
+    # by itself. They run as the runner's ordinary user, as root only within
+    # user and network namespaces of their own, so they never touch the
+    # runner's firewall.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -412,5 +418,16 @@ jobs:
           cache: true
           cache-dependency-path: go.mod
 
+      # TestDormantTableIsReplaced uses the nft command.
+      - name: Install nftables
+        run: |
+          if ! command -v nft >/dev/null; then
+            sudo=; [ "$(id -u)" -eq 0 ] || sudo=sudo
+            $sudo apt-get update && $sudo apt-get install -y --no-install-recommends nftables
+          fi
+
+      - name: make allow-namespaces
+        run: make allow-namespaces
+
       - name: make test-privileged
-        run: sudo env "PATH=$PATH" "GOTOOLCHAIN=$GOTOOLCHAIN" make test-privileged
+        run: make test-privileged
