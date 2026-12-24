@@ -31,7 +31,7 @@ func notify(state string) error {
 		return fmt.Errorf("NOTIFY_SOCKET %q is no Unix socket", path)
 	}
 	// net takes @ for the abstract namespace, as systemd does.
-	conn, err := net.DialTimeout("unixgram", path, notifyTimeout)
+	conn, err := net.DialTimeout("unixgram", path, notifyTimeout) // #nosec G704 -- the socket the service manager named.
 	if err != nil {
 		return err
 	}

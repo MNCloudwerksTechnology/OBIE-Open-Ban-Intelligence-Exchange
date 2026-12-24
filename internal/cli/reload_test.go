@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
@@ -32,7 +33,7 @@ func TestReloadAgainstInProcessDaemon(t *testing.T) {
 	}
 	write := func(text string) {
 		t.Helper()
-		if err := os.WriteFile(n.config, []byte(text), 0o600); err != nil {
+		if err := os.WriteFile(n.config, []byte(text), 0o600); err != nil { // #nosec G703 -- the test node's own file.
 			t.Fatal(err)
 		}
 	}
@@ -106,7 +107,7 @@ func TestReloadAnswers(t *testing.T) {
 			}
 			mux := http.NewServeMux()
 			mux.HandleFunc("POST "+admin.ReloadPath, tt.answer)
-			srv := &http.Server{Handler: mux}
+			srv := &http.Server{Handler: mux, ReadHeaderTimeout: time.Second}
 			go func() { _ = srv.Serve(ln) }()
 			defer func() { _ = srv.Close() }()
 
