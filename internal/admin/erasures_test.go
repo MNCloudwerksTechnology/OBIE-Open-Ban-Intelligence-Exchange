@@ -33,6 +33,8 @@ func TestErasureErrors(t *testing.T) {
 	}{
 		{"audit log, full disk", errors.Join(nil, full), http.StatusInsufficientStorage,
 			AuditNotErased + "the disk is full: a second copy of /var/log/obie/audit.jsonl needs up to 62.0 MiB; free up disk space"},
+		{"small audit log, full disk", &audit.SpaceError{Path: "/var/log/obie/audit.jsonl", Need: 5000, Err: syscall.ENOSPC}, http.StatusInsufficientStorage,
+			AuditNotErased + "the disk is full: a second copy of /var/log/obie/audit.jsonl needs up to 0.1 MiB; free up disk space"},
 		{"audit log, read-only disk", &audit.SpaceError{Path: "/var/log/obie/audit.jsonl", Err: syscall.EROFS}, http.StatusInsufficientStorage,
 			AuditNotErased + "the file system of /var/log/obie/audit.jsonl is read-only; "},
 		{"store, full disk", errors.Join(&store.SpaceError{Dir: "/var/lib/obie/db"}, full), http.StatusInsufficientStorage, "the disk is full: 0.0 MiB free for /var/lib/obie/db"},

@@ -470,7 +470,7 @@ func (e *SpaceError) Error() string {
 		return fmt.Sprintf("the file system of %s is read-only; look for disk errors (sudo dmesg) and make it writable again", e.Path)
 	}
 	return fmt.Sprintf("the disk is full: a second copy of %s needs up to %.1f MiB; free up disk space (sudo df -h %s shows how much there is)",
-		e.Path, float64(e.Need)/(1<<20), dir)
+		e.Path, math.Ceil(float64(e.Need)/(1<<20)*10)/10, dir)
 }
 
 // Unwrap returns the error of the operating system.
