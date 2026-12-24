@@ -74,6 +74,7 @@ func revokeAll(ctx context.Context, client *admin.Client, reason string, wait ti
 		_, _ = fmt.Fprintf(stdout, "Withdrew %s of this node.\n", countOf(res.Withdrawn, "active verdict"))
 	}
 
+	// left is how many waited last, -1 if none did.
 	left, progress := -1, time.Now()
 	for polls := 0; ; polls++ {
 		call, cancel := callContext(ctx, program, requestTimeout)
@@ -105,7 +106,7 @@ func revokeAll(ctx context.Context, client *admin.Client, reason string, wait ti
 	if asJSON {
 		err = writeJSON(stdout, res)
 	} else if res.Unsent == 0 {
-		_, err = fmt.Fprintln(stdout, "No withdrawal waits any more: every peer that is connected was told.")
+		_, err = fmt.Fprintln(stdout, noneWaits(res, left > 0))
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "obiectl: writing the result: %v\n", err)
@@ -131,6 +132,19 @@ func revokeAll(ctx context.Context, client *admin.Client, reason string, wait ti
 			"run " + ctl + " revoke --all again to wait on",
 			"if no peer can be reached any more, the verdicts expire at the peers on their own"}}.write(stderr, program)
 	return ExitFailure
+}
+
+// noneWaits says what it means that no withdrawal waits to be sent; waited is
+// set if one did.
+func noneWaits(res revokeAllResult, waited bool) string {
+	switch {
+	case res.Withdrawn == 0 && !waited:
+		return "Nothing had to be withdrawn, and no withdrawal waits to be sent."
+	case res.Peers == 0:
+		return "No withdrawal waits to be sent. The node is connected to no peer; a verdict that no peer got needs no withdrawal."
+	default:
+		return "No withdrawal waits any more: every connected peer was told of the verdicts it had."
+	}
 }
 
 // wasOrWere is "1 withdrawal was" or "2 withdrawals were".

@@ -52,7 +52,7 @@ sudo obiectl revoke --all
 
 ```text
 Withdrew 1 active verdict of this node.
-No withdrawal waits any more: every peer that is connected was told.
+No withdrawal waits any more: every connected peer was told of the verdicts it had.
 ```
 
 If it lists addresses instead, no peer took their withdrawal: connect to a
