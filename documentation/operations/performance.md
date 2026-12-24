@@ -366,7 +366,76 @@ go test ./internal/store -run '^$' -bench BenchmarkEnded100k -benchtime 30x
 ## Capacity of a hub
 
 `make capacity` (`TestCapacity` in `test/capacity`, build tag `capacity`)
-measures how many servers a [hub](federation.md#size-a-hub) carries.
+measures how many servers a [hub](federation.md#size-a-hub) carries. Two
+`obied` processes are the hubs, with the settings documented for 1,000
+servers, the default rate limits and a closed mesh. The servers are real
+libp2p hosts with the node's own mesh and gossip code, each with a key and an
+IPv4 address of its own, in one process and without a store or a decision.
+Every one is connected to both hubs over TCP, with 10 ms of delay each way.
+
+Together the servers report 5 bans a second at random times. Every 30 seconds
+a tenth of them report one more each, all at once. One event in ten withdraws
+an earlier report. An event has about 615 bytes. The test counts for every
+event which of the servers connected at that moment received it.
+
+Run on 2026-12-24 on the processor of the test machine above, each hub limited
+to two of its cores (`GOMAXPROCS=2`). **The machine was busy** with other work
+and with a second such measurement, so the processor shares and delays are
+rather too high.
+
+One hub of two, over 3 minutes:
+
+| Servers | Memory (RSS) | CPU (share of one core) | Open files | Received | Sent | Delivered | Median delay | 99 % | Longest |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 82 MiB | 2 % | 116 | 1.8 Mbit/s | 3.2 Mbit/s | 100 % of 91,674 | 22 ms | 44 ms | 57 ms |
+| 500 | 171 MiB | 11 % | 516 | 11.5 Mbit/s | 21.4 Mbit/s | 100 % of 620,257 | 28 ms | 590 ms | 713 ms |
+| 1,000 | 270 MiB | 26 % | 1,016 | 26.4 Mbit/s | 52.0 Mbit/s | 100 % of 1,524,474 | 43 ms | 2.8 s | 3.3 s |
+
+The first hub is then killed for 90 seconds. This is the other one, from
+9 seconds before that on:
+
+| Servers | Memory (RSS) | CPU (share of one core) | Received | Sent | Delivered | 99 % | Longest | All servers back after |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 83 MiB | 2 % | 0.5 Mbit/s | 3.1 Mbit/s | 100 % of 46,827 | 81 ms | 188 ms | 2 min 4 s |
+| 500 | 175 MiB | 7 % | 2.7 Mbit/s | 18.3 Mbit/s | 100 % of 297,903 | 474 ms | 540 ms | 2 min 6 s |
+| 1,000 | 262 MiB | 15 % | 4.8 Mbit/s | 42.5 Mbit/s | 100 % of 733,266 | 1.9 s | 2.2 s | 2 min 5 s |
+
+While the servers came back to the restarted hub, over 3 minutes, every
+delivery arrived as well.
+
+- **Bursts make the long delays.** With 1,000 servers, 100 bans at once are
+  100,000 copies to send for each hub. Between bursts the median holds.
+- **With `mesh.relay_peers` at its default of 12**, the other settings as
+  documented and no bursts, only 82.5 % of 547,452 verdicts and 82.9 % of
+  9,990 withdrawals reached the 1,000 servers.
+- **An open mesh** (`mesh.membership: open`) delivered as much: 100 % of
+  1,009,989 in 2 minutes with 1,000 servers.
+- **The memory is that of the connections.** Add what the
+  [verdicts held](#resource-usage-of-one-node) take; here they were at most
+  3,400.
+
+**One hour with 1,000 servers.** The run of 61 minutes was made twice:
+
+| | First run | Second run |
+|---|---:|---:|
+| Connections trimmed or refused | 0 | 0 |
+| Connections lost, all restored within minutes | 13 of 2,000 | 0 |
+| Delivered | 99.997 % of 30,308,661 | 100 % of 30,411,558 |
+| Longest delay | 17.1 s | 5.5 s |
+| Memory (RSS) of a hub at the end, holding 27,000 verdicts | 329 MiB | 342 MiB |
+| CPU (share of one core) | 27 % | 30 % |
+
+In the first run, both hubs lost some connections within the same two seconds
+and two more a minute later. All 999 missing copies are of a single event,
+whose server failed to publish it within 10 seconds. libp2p gives up a
+connection whose other end is silent for 10 seconds, and no delay was near
+that at any other time, so the likely cause is that the busy machine kept the
+processes waiting. The test did not record that yet. For the second run it
+did (longest wait 2.5 s), and the measurement had priority over the other
+work.
+
+Not measured: a slow or lossy network, servers that connect over QUIC or IPv6,
+and hubs on a small rented server.
 
 ## Fail2Ban versions
 

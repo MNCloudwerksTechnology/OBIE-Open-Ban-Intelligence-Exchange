@@ -359,7 +359,9 @@ servers you expect, so that rebuilt servers and stale connections fit,
 the hub (`sudo systemctl restart obied`). The servers keep the defaults.
 
 **What a hub needs** was [measured](performance.md#capacity-of-a-hub) with 100,
-500 and 1,000 servers.
+500 and 1,000 servers. With 1,000 servers that report 5 bans a second, it was
+about 270 MiB of memory besides the verdicts, a third of a fast processor
+core and 50 Mbit/s of upstream.
 
 **Run two hubs**, with every server connected to both and the hubs to each
 other. If one stops, the other delivers. A server that is connected to no hub
