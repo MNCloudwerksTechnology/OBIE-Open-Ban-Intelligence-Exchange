@@ -59,12 +59,14 @@ sudo install -m 0600 /var/lib/obie/node.key /root/obie-backup/node.key
 ```
 
 Disconnect Fail2Ban from OBIE: delete the file that adds OBIE's action to
-the `sshd` jail, and the action, and restart Fail2Ban. If you added `obie`
-to a jail's `action` elsewhere, such as in `/etc/fail2ban/jail.local`,
-delete that line too, or Fail2Ban does not start:
+the `sshd` jail, the action, and OBIE's filters and jails for websites, and
+restart Fail2Ban. If you added `obie`
+to a jail's `action` elsewhere, or switched on a jail of OBIE, such as in
+`/etc/fail2ban/jail.local`, delete those lines too, or Fail2Ban does not start:
 
 ```sh
 sudo rm -f /etc/fail2ban/jail.d/obie.local /etc/fail2ban/action.d/obie.conf
+sudo rm -f /etc/fail2ban/jail.d/obie-web.conf /etc/fail2ban/filter.d/obie-caddy-*.conf
 sudo systemctl restart fail2ban
 ```
 

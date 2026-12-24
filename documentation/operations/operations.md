@@ -200,7 +200,8 @@ sudo systemctl disable --now obied
 sudo obied teardown-firewall
 sudo rm /etc/systemd/system/obied.service /etc/systemd/system/obied-restore.service
 sudo rm /usr/local/bin/obied /usr/local/bin/obiectl
-sudo rm -f /etc/fail2ban/action.d/obie.conf
+sudo rm -f /etc/fail2ban/action.d/obie.conf /etc/fail2ban/jail.d/obie-web.conf \
+  /etc/fail2ban/filter.d/obie-caddy-*.conf
 cd /usr/local/share && sudo rm -f man/man1/obied.1 man/man1/obiectl.1 \
   bash-completion/completions/obied bash-completion/completions/obiectl \
   zsh/site-functions/_obied zsh/site-functions/_obiectl \
