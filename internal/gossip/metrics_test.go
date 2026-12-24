@@ -11,6 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
+	"go.uber.org/goleak"
 
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
@@ -23,6 +24,15 @@ func histogram(t *testing.T, h prometheus.Histogram) (count uint64, sum float64)
 		t.Fatal(err)
 	}
 	return m.GetHistogram().GetSampleCount(), m.GetHistogram().GetSampleSum()
+}
+
+// quiet waits until nothing that earlier tests started runs any more: a
+// closed node still finishes the events it has begun to validate, and all
+// nodes of the package count in the same metrics. Not for use beside
+// parallel tests.
+func quiet(t *testing.T) {
+	t.Helper()
+	waitFor(t, 30*time.Second, "the nodes of earlier tests to end", func() bool { return goleak.Find() == nil })
 }
 
 func TestMetricsRegistered(t *testing.T) {
@@ -42,6 +52,7 @@ func TestMetricsRegistered(t *testing.T) {
 // TestValidateUpdatesMetrics: every received message is counted by
 // outcome; accepted ones record the delay since issued_at.
 func TestValidateUpdatesMetrics(t *testing.T) {
+	quiet(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	v, _ := newValidator(t, newStore(t), now)
 	p := newPublisher(t)
@@ -71,6 +82,7 @@ func TestValidateUpdatesMetrics(t *testing.T) {
 }
 
 func TestObserveDelayClampsClockSkew(t *testing.T) {
+	quiet(t)
 	now := time.Now()
 	count, sum := histogram(t, propagationDelay)
 	observeDelay(now.Add(time.Minute), now)
@@ -82,6 +94,7 @@ func TestObserveDelayClampsClockSkew(t *testing.T) {
 // TestPublishCountsPublishedEvents: an event counts once it is sent to
 // the mesh; one held for want of a peer counts when a peer joins.
 func TestPublishCountsPublishedEvents(t *testing.T) {
+	quiet(t)
 	n := newNode(t)
 	before := testutil.ToFloat64(publishedTotal.WithLabelValues("verdict"))
 	if err := n.gossip.Publish(context.Background(), n.verdict(t, time.Now(), 3600)); err != nil {
@@ -126,6 +139,7 @@ func TestCreatedAt(t *testing.T) {
 // TestValidateRecordsSubSecondDelay: an event created 1.25 s before its
 // receipt records 1.25 s, not the 2 s since its whole-second issued_at.
 func TestValidateRecordsSubSecondDelay(t *testing.T) {
+	quiet(t)
 	now := time.Now().UTC().Truncate(time.Second).Add(500 * time.Millisecond)
 	v, _ := newValidator(t, newStore(t), now)
 	p := newPublisher(t)
