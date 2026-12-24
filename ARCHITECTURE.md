@@ -168,6 +168,7 @@ test/
   docker/           a blocked source in front of real Docker containers; `make docker-check` (ADR 0039)
   e2e/              four complete obied nodes in one process: report → quorum block → revoke (ADR 0016)
   sandbox/          the sandbox's configurations, script and walkthrough; `make sandbox-check` runs documentation/sandbox.md (ADR 0029)
+  interop/          network check of any obie/0.1 program, given as command or address; `make interop-check`
   sim/              routing simulation: real mesh and gossip nodes on a mocknet in virtual time, Sybils, scenarios, reports; `make sim-routing` (ADR 0035)
   simtrust/         trust simulation: traces, publisher behavior models, replay through the real engine, metrics and report; `make sim-trust` (ADR 0034)
   tutorial/         the forms of the tutorial and the how-to guides; `make tutorial-check` and `make guides-check` run documentation/getting-started.md and documentation/guides/ on a systemd host (ADR 0030, 0031)

@@ -143,6 +143,14 @@ release: $(CYCLONEDX_GOMOD) ## Build reproducible release tarballs, SBOMs and SH
 sign-prepare: $(CYCLONEDX_GOMOD) $(CRANE) $(COSIGN) ## Check the draft release VERSION against this checkout and write what is to be signed (never in CI)
 	@CRANE=$(CRANE) COSIGN=$(COSIGN) TOKEN="$${TOKEN:-$$(gh auth token)}" packaging/sign-release.sh prepare '$(VERSION)'
 
+.PHONY: interop-check
+interop-check: ## Check over the network that obied, and with TARGET another implementation, speaks obie/0.1 (test/interop)
+	@$(GO) run ./test/interop -target test/interop/obied.sh $(if $(TARGET),-target '$(TARGET)')
+
+.PHONY: interop-release
+interop-release: ## Before a release: the same with a named version of another implementation, from INTEROP_NAME and INTEROP_TARGET or INTEROP_NODE; fails without
+	@GO=$(GO) packaging/interop-release.sh
+
 .PHONY: sign-attach
 sign-attach: $(CRANE) $(COSIGN) ## Attach the signatures to the release VERSION and its image, and publish it (never in CI)
 	@CRANE=$(CRANE) COSIGN=$(COSIGN) TOKEN="$${TOKEN:-$$(gh auth token)}" packaging/sign-release.sh attach '$(VERSION)'
