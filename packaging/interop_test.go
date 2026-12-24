@@ -40,7 +40,7 @@ func TestInteropRelease(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_ = os.Remove(log)
-			cmd := exec.Command("/bin/sh", "interop-release.sh", gocmd)
+			cmd := exec.Command("/bin/sh", "interop-release.sh", gocmd) // #nosec G204 -- test script.
 			for _, v := range os.Environ() {
 				if !strings.HasPrefix(v, "INTEROP_") {
 					cmd.Env = append(cmd.Env, v)

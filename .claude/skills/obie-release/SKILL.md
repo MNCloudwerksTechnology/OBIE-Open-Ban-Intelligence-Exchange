@@ -115,9 +115,9 @@ A final version needs everything that `CONTRIBUTING.md`, section
    RESOURCESVERDICTS=10000,100000,1000000` (about 90 minutes) and `make
    fail2ban-versions` (Docker). Do not start them unasked: show the user
    the date in the page and ask.
-3. The install commands in `README.md` and
+4. The install commands in `README.md` and
    `documentation/getting-started.md` download `vX.Y.Z`.
-4. `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD`
+5. `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD`
    under a new, empty `## [Unreleased]`. At the bottom, add
    `[X.Y.Z]: https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/releases/tag/vX.Y.Z`
    and point `[Unreleased]` at

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -43,7 +44,7 @@ func TestPutLocal(t *testing.T) {
 					t.Fatalf("%s: %v, %v", name, ok, err)
 				}
 			}
-			number := func() string { return string(rune('0' + len(verdicts))) }
+			number := func() string { return strconv.Itoa(len(verdicts)) }
 			var sent []string
 			for _, step := range tt.steps {
 				switch step {
@@ -65,7 +66,7 @@ func TestPutLocal(t *testing.T) {
 					}
 					put(revoke(pubA, v, clk.Now()), "-"+number(), s.PutOutgoing)
 					if i := slices.IndexFunc(verdicts, func(v *obieproto.Event) bool { return v.ID == before }); i >= 0 {
-						put(revoke(pubA, verdicts[i], clk.Now()), "-"+string(rune('1'+i)), s.PutOutgoing)
+						put(revoke(pubA, verdicts[i], clk.Now()), "-"+strconv.Itoa(1+i), s.PutOutgoing)
 					}
 				}
 			}

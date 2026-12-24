@@ -69,36 +69,36 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	keys, err := probeKeys(o.keys)
 	if err != nil {
-		fmt.Fprintln(stderr, "interop:", err)
+		_, _ = fmt.Fprintln(stderr, "interop:", err)
 		return 1
 	}
 	if *show {
-		fmt.Fprintf(stdout, "%s\n%s\n", peerIDOf(keys[0]), peerIDOf(keys[1]))
+		_, _ = fmt.Fprintf(stdout, "%s\n%s\n", peerIDOf(keys[0]), peerIDOf(keys[1]))
 		return 0
 	}
 	if len(o.targets) > 2 || (len(o.targets) == 0) == (o.node == "") || fs.NArg() > 0 {
-		fmt.Fprintln(stderr, "interop: give one or two -target, or one -node")
+		_, _ = fmt.Fprintln(stderr, "interop: give one or two -target, or one -node")
 		return 2
 	}
 
 	good := true
 	try := func(title string, check func() ([]result, string, error)) {
-		fmt.Fprintf(stdout, "%s\n", title)
+		_, _ = fmt.Fprintf(stdout, "%s\n", title)
 		results, output, err := check()
 		for _, r := range results {
 			if r.problem == "" {
-				fmt.Fprintf(stdout, "  ok    %-10s %s\n", r.rule, r.what)
+				_, _ = fmt.Fprintf(stdout, "  ok    %-10s %s\n", r.rule, r.what)
 			} else {
-				fmt.Fprintf(stdout, "  FAIL  %-10s %s: %s\n", r.rule, r.what, r.problem)
+				_, _ = fmt.Fprintf(stdout, "  FAIL  %-10s %s: %s\n", r.rule, r.what, r.problem)
 			}
 		}
 		if err != nil {
-			fmt.Fprintf(stdout, "  FAIL  %v\n", err)
+			_, _ = fmt.Fprintf(stdout, "  FAIL  %v\n", err)
 		}
 		if err != nil || failed(results) {
 			good = false
 			if output != "" {
-				fmt.Fprintf(stdout, "  The program printed last:\n%s\n", strings.TrimRight(output, "\n"))
+				_, _ = fmt.Fprintf(stdout, "  The program printed last:\n%s\n", strings.TrimRight(output, "\n"))
 			}
 		}
 	}
@@ -109,13 +109,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		try(fmt.Sprintf("Program %d", i+1), func() ([]result, string, error) { return checkTargets(ctx, o, keys, command) })
 	}
 	if len(o.targets) == 2 {
-		try("Program 1 and program 2 in a row", func() ([]result, string, error) { return checkTargets(ctx, o, keys, o.targets...) })
+		try("Program 1 and program 2 in a row", func() ([]result, string, error) { return checkTargets(ctx, o, keys, o.targets[0], o.targets[1]) })
 	}
 	if !good {
-		fmt.Fprintln(stdout, "FAILED")
+		_, _ = fmt.Fprintln(stdout, "FAILED")
 		return 1
 	}
-	fmt.Fprintln(stdout, "PASSED")
+	_, _ = fmt.Fprintln(stdout, "PASSED")
 	return 0
 }
 
@@ -191,7 +191,7 @@ func checkNode(ctx context.Context, o options, keys [2]ed25519.PrivateKey) ([]re
 
 // checkTargets starts one program, or two that are connected in a row, and
 // checks what lies between the probes.
-func checkTargets(ctx context.Context, o options, keys [2]ed25519.PrivateKey, commands ...string) ([]result, string, error) {
+func checkTargets(ctx context.Context, o options, keys [2]ed25519.PrivateKey, first string, second ...string) ([]result, string, error) {
 	c, done, err := newChecker(o, keys)
 	if err != nil {
 		return nil, "", err
@@ -229,11 +229,11 @@ func checkTargets(ctx context.Context, o options, keys [2]ed25519.PrivateKey, co
 		}
 		return nil
 	}
-	if len(commands) == 1 {
-		_, err = start(commands[0], c.a.address(), c.b.address())
+	if len(second) == 0 {
+		_, err = start(first, c.a.address(), c.b.address())
 	} else {
 		var listen string
-		if listen, err = start(commands[0], c.a.address()); err == nil {
+		if listen, err = start(first, c.a.address()); err == nil {
 			// Its peer ID is known once it is connected. If it does not
 			// connect, the checks say so.
 			for end := time.Now().Add(o.limits.connect); time.Now().Before(end) && ctx.Err() == nil && c.stop() == nil; {
@@ -245,7 +245,7 @@ func checkTargets(ctx context.Context, o options, keys [2]ed25519.PrivateKey, co
 				c.a.mu.Lock()
 				id := c.a.peer
 				c.a.mu.Unlock()
-				_, err = start(commands[1], listen+"/p2p/"+id.String(), c.b.address())
+				_, err = start(second[0], listen+"/p2p/"+id.String(), c.b.address())
 			}
 		}
 	}
