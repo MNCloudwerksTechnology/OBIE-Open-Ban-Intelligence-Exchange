@@ -64,9 +64,12 @@ CapabilityBoundingSet=CAP_NET_ADMIN
 ExecStopPost=-/usr/local/bin/obied teardown-firewall --on-stop --config /etc/obie/obie.yaml
 ```
 
-`teardown-firewall --on-stop` only removes the table if
-`enforce.nftables.teardown_on_stop` is true; by default the blocks stay
-across restarts until they expire.
+`teardown-firewall --on-stop` only removes the table if the node was
+started with `enforce.nftables.teardown_on_stop: true`; by default the blocks
+stay across restarts until they expire. The node records the setting in its
+runtime directory (the unit's `RuntimeDirectory=`) when it starts, so a
+mistake made in the configuration since then does not keep the blocks.
+Without that directory the configuration file decides.
 
 ## Uninstall
 

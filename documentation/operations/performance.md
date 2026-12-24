@@ -63,8 +63,28 @@ Each limit is verified by a test that runs in `make ci`.
 | Admin request bodies | 1 MiB (reports, revocations), 16 KiB (overrides); 413 beyond | `internal/admin` |
 | HTTP timeouts and headers | read header 5 s, read 10 s, write 30 s, idle 60 s, headers 16 KiB, on every server | `internal/httpserver` |
 
+## Cost of durable writes
+
+This node's own reports, withdrawals and overrides are synced to disk before
+they are confirmed; verdicts of peers are not
+([ADR 0037](../adr/0037-durable-writes-and-full-disks.md)). Measured on an
+NVMe SSD with ext4, 1,000 events one after another:
+
+| Event | Mean | 99th percentile |
+|---|---|---|
+| of a peer | 0.02 ms | 0.05 ms |
+| of this node, synced | 2.3 ms | 6.7 ms |
+
+On your disk: `TMPDIR=<directory on it> go test -run '^$' -bench BenchmarkPut
+-benchtime 1000x ./internal/store`.
+
 ## Graceful degradation
 
+- A full or read-only disk stops the store, not the node: it runs, enforces
+  and takes overrides on, and stores verdicts again once there is space.
+  Tested on a full file system of its own (`TestFullDisk` in
+  `internal/store`), as are the messages of a start on one
+  (`TestOpenErrorNamesTheDisk`).
 - A damaged store stops `obied` at start with `event store is corrupt`,
   the damaged file and the remedy (restore a backup, or move the directory
   aside). Tested for damaged, truncated and missing MANIFEST, key registry,

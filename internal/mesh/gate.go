@@ -32,7 +32,7 @@ var refusals = [...]refusal{notListed}
 const refusalLogInterval = 10 * time.Second
 
 // gate is the one place that decides who takes part in the mesh (ADR
-// 0037): go-libp2p asks it about every connection, as its connection
+// 0038): go-libp2p asks it about every connection, as its connection
 // gater, and the gossip validator about the publisher of every event. A
 // further rule for connections, such as a limit per network, belongs into
 // connection, with its own refusal.

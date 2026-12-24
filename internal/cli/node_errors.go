@@ -14,6 +14,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
 	"github.com/MNCloudwerksTechnology/obie/internal/statedir"
+	"github.com/MNCloudwerksTechnology/obie/internal/store"
 )
 
 // configReference says where every setting is described.
@@ -165,6 +166,12 @@ func startNext(err error, configPath string) string {
 	always := "sudo obied self-check" + config.PathFlag(configPath) + " names what is wrong; " +
 		"documentation/operations/troubleshooting.md#obied-does-not-start lists the usual causes"
 	switch {
+	case errors.Is(err, store.ErrDiskFull) || errors.Is(err, syscall.ENOSPC):
+		return "free up disk space (sudo df -h shows which file system is full); the node then starts by itself, " +
+			"with everything it had stored; " + always
+	case errors.Is(err, store.ErrReadOnly) || errors.Is(err, syscall.EROFS):
+		return "make the file system that the error names writable again: sudo dmesg shows whether the disk has errors, " +
+			"and sudo mount -o remount,rw <mount point> makes it writable; the stored data is not damaged; " + always
 	case isListenError(err, syscall.EADDRINUSE) || errors.Is(err, syscall.EADDRINUSE):
 		return "another process uses the address: stop it, or change mesh.listen, metrics.listen or console.listen; " + always
 	case isListenError(err, syscall.EACCES):

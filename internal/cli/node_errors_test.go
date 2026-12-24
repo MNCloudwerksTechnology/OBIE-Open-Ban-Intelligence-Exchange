@@ -20,6 +20,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
 	"github.com/MNCloudwerksTechnology/obie/internal/lifecycle"
 	"github.com/MNCloudwerksTechnology/obie/internal/statedir"
+	"github.com/MNCloudwerksTechnology/obie/internal/store"
 )
 
 // checkProblem fails unless p has the id, what starts with what, why
@@ -142,12 +143,15 @@ func TestStartNext(t *testing.T) {
 			fmt.Errorf("failed to listen on any addresses: %s", []error{bindErr(errno), bindErr(errno)}))
 	}
 	for err, want := range map[error]string{
-		fmt.Errorf("mesh: listen: %w", syscall.EADDRINUSE): "another process uses the address",
-		meshErr(syscall.EADDRINUSE):                        "another process uses the address",
-		fmt.Errorf("admin socket: %w", fs.ErrPermission):   "obied lacks a permission for what the error names: run it as the service",
-		fmt.Errorf("metrics: %w", bindErr(syscall.EACCES)): "only root may listen on a port below 1024",
-		meshErr(syscall.EACCES):                            "only root may listen on a port below 1024",
-		errors.New("something else"):                       "sudo obied self-check names what is wrong",
+		fmt.Errorf("mesh: listen: %w", syscall.EADDRINUSE):                         "another process uses the address",
+		meshErr(syscall.EADDRINUSE):                                                "another process uses the address",
+		fmt.Errorf("admin socket: %w", fs.ErrPermission):                           "obied lacks a permission for what the error names: run it as the service",
+		fmt.Errorf("metrics: %w", bindErr(syscall.EACCES)):                         "only root may listen on a port below 1024",
+		meshErr(syscall.EACCES):                                                    "only root may listen on a port below 1024",
+		fmt.Errorf("start subsystem store: %w", &store.SpaceError{}):               "free up disk space",
+		fmt.Errorf("open audit log: %w", syscall.ENOSPC):                           "free up disk space",
+		fmt.Errorf("start subsystem store: %w", &store.SpaceError{ReadOnly: true}): "make the file system that the error names writable again",
+		errors.New("something else"):                                               "sudo obied self-check names what is wrong",
 		// A Unix socket is a file: its permission is the directory's.
 		fmt.Errorf("admin: %w", &net.OpError{Op: "listen", Net: "unix", Err: os.NewSyscallError("bind", syscall.EACCES)}): "obied lacks a permission for what the error names",
 		errors.New("listen unix /run/x/obie.sock: bind: permission denied"):                                               "sudo obied self-check",

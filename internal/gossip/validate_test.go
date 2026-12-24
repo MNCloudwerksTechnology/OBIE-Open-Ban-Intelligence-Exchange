@@ -1,8 +1,12 @@
 package gossip
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,6 +155,46 @@ func TestCheckRelaysEventsTheStoreIgnores(t *testing.T) {
 	active, err := st.ActiveVerdicts(current.Key(), now)
 	if err != nil || len(active) != 1 || active[0].ID != current.ID {
 		t.Errorf("ActiveVerdicts = %v, %v; want only the current verdict", active, err)
+	}
+}
+
+// fullStore has no disk space for events.
+type fullStore struct{ store.Store }
+
+func (fullStore) Put(*obieproto.Event) (bool, error) { return false, &store.SpaceError{} }
+
+// TestCheckRelaysOnAFullDisk: a node that cannot store events still relays
+// them, and does not log each of them.
+func TestCheckRelaysOnAFullDisk(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	v, _ := newValidator(t, fullStore{newStore(t)}, now)
+	var logs bytes.Buffer
+	v.log = slog.New(slog.NewJSONHandler(&logs, nil))
+	if outcome, result := v.check(peerA, marshal(t, newPublisher(t).verdict(t, now, 3600)), now); outcome != Accepted ||
+		result != pubsub.ValidationAccept || logs.Len() != 0 {
+		t.Errorf("check() = %s, %v, logged %q; want accepted, accept and nothing", outcome, result, logs.String())
+	}
+}
+
+// unsyncedStore stores events, but cannot bring them onto the disk.
+type unsyncedStore struct{ store.Store }
+
+func (s unsyncedStore) Put(ev *obieproto.Event) (bool, error) {
+	ok, err := s.Store.Put(ev)
+	return ok, errors.Join(err, store.ErrNotSynced)
+}
+
+// TestPublishSendsWhatWasNotSynced: an event that took effect here goes to
+// the peers, although the caller learns that it may not survive a power loss.
+func TestPublishSendsWhatWasNotSynced(t *testing.T) {
+	n := newClockedNode(t, new(atomic.Int64))
+	n.gossip.store = unsyncedStore{n.store}
+	ev := n.verdict(t, time.Now(), 3600)
+	if err := n.gossip.Publish(context.Background(), ev); !errors.Is(err, store.ErrNotSynced) {
+		t.Errorf("Publish = %v, want ErrNotSynced", err)
+	}
+	if !n.gossip.Held(ev.ID) {
+		t.Error("the event is not held for the peers")
 	}
 }
 

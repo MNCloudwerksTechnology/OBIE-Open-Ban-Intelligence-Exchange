@@ -252,12 +252,21 @@ func answers(transcript string) []answer {
 	return out
 }
 
+// startsNode matches a command that starts or restarts the node's service.
+var startsNode = regexp.MustCompile(`systemctl (re)?start obied`)
+
 // onServer runs a command of the page on the server, as the reader in an
 // SSH session: downloads come from the releases built for the check, and
 // the peer ID the page types is the peer's. Standard output and error
 // share one stream, so that their lines come in the order a terminal
 // shows them.
 func (c *check) onServer(cmd string) (string, error) {
+	if startsNode.MatchString(cmd) {
+		// systemd refuses the sixth start within ten seconds. The check
+		// types faster than a reader; reset-failed clears the count and
+		// fails harmlessly while the unit is not installed.
+		_, _ = c.command(stepBound, "docker", "exec", c.host, "systemctl", "reset-failed", "obied.service")
+	}
 	cmd = pageRelease.ReplaceAllString(cmd, downloads+"$1/")
 	if c.peerID != "" {
 		cmd = peerID.ReplaceAllString(cmd, c.peerID)

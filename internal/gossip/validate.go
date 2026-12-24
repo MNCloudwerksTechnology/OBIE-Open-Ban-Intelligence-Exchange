@@ -103,8 +103,10 @@ func (v *validator) check(from peer.ID, data []byte, now time.Time) (Outcome, pu
 	}
 
 	// The event is valid whatever the store makes of it (e.g. a verdict
-	// older than the publisher's current one): it is relayed either way.
-	if _, err := v.store.Put(ev); err != nil && !errors.Is(err, store.ErrClosed) {
+	// older than the publisher's current one): it is relayed either way. The
+	// store says once, not per event, that its disk is full or read-only.
+	if _, err := v.store.Put(ev); err != nil && !errors.Is(err, store.ErrClosed) &&
+		!errors.Is(err, store.ErrDiskFull) && !errors.Is(err, store.ErrReadOnly) {
 		v.log.Error("storing received event failed", "event", ev.ID, "err", err)
 	}
 	observeDelay(createdAt(ev), now)

@@ -109,8 +109,21 @@ keeps `/etc/obie/obie.yaml`; compare it with the new
 newer `obied` may migrate the state directory; an older one refuses to
 start on it, so the backup is how you roll back ([state directory
 format](install.md#state-directory-format)). Blocks in the firewall stay in
-place while the node is stopped, unless `enforce.nftables.teardown_on_stop`
-is set.
+place while the node is stopped, unless it was started
+with `enforce.nftables.teardown_on_stop`.
+
+## Power loss and full disks
+
+What `obiectl` and the console confirm is on disk: overrides, this node's own
+reports and its withdrawals survive a power loss. The newest
+[verdicts](../glossary.md#verdict) of peers may be missing afterwards.
+
+The event store stops taking verdicts before its disk is full. It keeps
+32 MiB free, plus the size of its tables up to 128 MiB, but at most a quarter
+of the file system. Meanwhile the node runs and enforces on, and overrides
+still work ([The disk is full](troubleshooting.md#the-disk-is-full)). Do not
+give the service user a disk quota: the node cannot see it.
+See [ADR 0037](../adr/0037-durable-writes-and-full-disks.md).
 
 ## Back up the node key
 

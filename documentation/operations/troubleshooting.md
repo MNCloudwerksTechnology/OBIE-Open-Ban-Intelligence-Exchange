@@ -93,7 +93,8 @@ To prevent it: keep the allow-list complete *before* switching to
 ([Get started, step 10](../getting-started.md#10-switch-to-enforcement-optional)),
 keep a console path, and consider
 `enforce.nftables.teardown_on_stop: true`, so that stopping the service
-lifts every block.
+lifts every block. The setting the node was started with decides, so restart
+it once after setting this.
 
 ## Nothing is enforced
 
@@ -208,6 +209,26 @@ not in the group `obie`, or the console was opened under another name than
 `127.0.0.1` or `localhost`. [Web console](console.md#when-it-does-not-work)
 lists every message and its fix.
 
+## The disk is full
+
+While the disk of the state directory is nearly full or read-only, the node
+keeps running and enforcing but is not ready: `sudo obiectl status` shows
+`new verdicts are not stored: the disk is full: …` for `store`, and
+`obie_store_writable` is 0. Blocks still expire. On a full disk
+`obiectl allow`, `block` and `unoverride` work, so you can lift a wrong block;
+reports and withdrawals are refused (`node-disk-full`). On a read-only disk
+none of them works; `sudo obied teardown-firewall` still lifts every block.
+
+Free up disk space; `sudo df -h /var/lib/obie` shows how much there is, and
+the message how much the store needs. The node goes on by itself within
+seconds. Verdicts peers sent in the meantime are not stored.
+
+If the audit log's disk is full, `audit` is not ready, with the number of
+records lost. After you freed space, `sudo systemctl reload obied` opens the
+log again and writes a record; the node is ready once one was written. The
+number stays in the detail until the next restart, because those records are
+missing for good.
+
 ## obied does not start
 
 `sudo systemctl status obied` and `sudo journalctl -u obied -n 20` show the reason:
@@ -220,5 +241,6 @@ is in the `obied failed` line, whose `next` says what to do. Common ones:
 | `… node.key has mode 0644 and is accessible by group or others` / `is owned by root` | The key was copied with the wrong mode or owner: `sudo chown obie:obie /var/lib/obie/node.key; sudo chmod 600 /var/lib/obie/node.key`. |
 | `chgrp admin socket to … operation not permitted` | `admin.socket_group` differs from the unit's `Group=`; make them equal ([install.md](install.md#the-service-sandbox)). |
 | `state directory has a newer format` | A newer `obied` used the state directory. Run that version again, or restore the backup taken before the upgrade. |
+| `the disk is full: …; the stored verdicts and overrides are not damaged` / `the file system of … is read-only` | Free up disk space, or find out why the file system is read-only (`sudo dmesg`). The node then starts by itself; leave its data in place ([The disk is full](#the-disk-is-full)). |
 | `address already in use` | Another process has port 4001 or 9464; change `mesh.listen` or `metrics.listen`. |
 | `listen tcp …:80: bind: permission denied` | Only root may listen on a port below 1024, and the service runs as `obie`; use a port of 1024 or higher in `mesh.listen`, `metrics.listen` or `console.listen`. |
