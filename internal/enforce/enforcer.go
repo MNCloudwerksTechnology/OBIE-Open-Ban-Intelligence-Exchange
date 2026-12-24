@@ -55,10 +55,10 @@ type Enforcer interface {
 	// Apply removes the entries in remove, then adds the ones in add, each
 	// with its remaining timeout (Expires - now), so the backend drops
 	// them on its own even if obied dies. An entry may be in both: it is
-	// replaced with the new expiry. Adding an applied entry again updates
-	// its expiry (the nftables backend needs a kernel that updates element
-	// timeouts; otherwise the entry expires early and the next pass adds
-	// it again).
+	// replaced with the new expiry, without a moment in which it is not
+	// applied, also if it has less than ExpiryTolerance left or expired
+	// meanwhile. An entry only in remove has at least that much left.
+	// Adding an applied entry without removing it may leave its expiry.
 	Apply(ctx context.Context, add, remove []Entry) error
 	// Teardown removes everything Setup created, with every entry.
 	Teardown(ctx context.Context) error

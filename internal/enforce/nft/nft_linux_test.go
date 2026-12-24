@@ -65,7 +65,7 @@ func TestChunks(t *testing.T) {
 		v4 := netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)})
 		remove = append(remove, enforce.Entry{Prefix: netip.PrefixFrom(v4, 32), Expires: now.Add(time.Hour)})
 	}
-	chunks, err := b.chunks(add, remove)
+	chunks, err := b.chunks(now, change{entries: remove, del: true}, change{entries: add})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +102,74 @@ func TestChunks(t *testing.T) {
 		if n > chunks[i].size {
 			t.Errorf("chunk %d: sent %d bytes, estimated %d", i, n, chunks[i].size)
 		}
+	}
+}
+
+// TestGroups: an entry renewed shortly before it expires is added before it
+// is replaced, so that its removal finds it even if it is gone by then, in
+// transactions an emergency stop need not wait long for.
+func TestGroups(t *testing.T) {
+	now := time.Now()
+	b := New(Options{Now: func() time.Time { return now }}, slog.New(slog.DiscardHandler))
+	e := func(p string, left time.Duration) enforce.Entry {
+		return enforce.Entry{Prefix: netip.MustParsePrefix(p), Expires: now.Add(left)}
+	}
+	tests := []struct {
+		name        string
+		add, remove []enforce.Entry
+		want        [][]string
+	}{
+		{"nothing", nil, nil, nil},
+		{"new", []enforce.Entry{e("192.0.2.1/32", time.Hour)}, nil, [][]string{{"add 192.0.2.1"}}},
+		{"replaced early", []enforce.Entry{e("192.0.2.1/32", time.Hour)}, []enforce.Entry{e("192.0.2.1/32", time.Minute)},
+			[][]string{{"delete 192.0.2.1", "add 192.0.2.1"}}},
+		{"about to expire", []enforce.Entry{e("192.0.2.1/32", time.Hour)}, []enforce.Entry{e("192.0.2.1/32", time.Second)},
+			[][]string{{"add 192.0.2.1", "delete 192.0.2.1", "add 192.0.2.1"}}},
+		{"both", []enforce.Entry{e("192.0.2.1/32", time.Hour), e("192.0.2.9/32", time.Hour), e("2001:db8::/32", time.Hour)},
+			[]enforce.Entry{e("192.0.2.1/32", time.Second), e("192.0.2.5/32", time.Hour), e("2001:db8::/32", -time.Second)},
+			[][]string{{"add 192.0.2.1", "add 2001:db8::", "delete 192.0.2.1", "delete 2001:db8::", "add 192.0.2.1", "add 2001:db8::"},
+				{"delete 192.0.2.5", "add 192.0.2.9"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			groups, err := b.groups(tt.add, tt.remove)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got [][]string
+			for _, g := range groups {
+				var messages []string
+				for _, c := range g {
+					s := "add"
+					if c.del {
+						s = "delete"
+					}
+					for _, el := range c.elems {
+						if a, _ := netip.AddrFromSlice(el.Key); !el.IntervalEnd {
+							s += " " + a.String()
+							if !c.del && el.Timeout != time.Hour {
+								t.Errorf("%s is added for %v", a, el.Timeout)
+							}
+						}
+					}
+					messages = append(messages, s)
+				}
+				got = append(got, messages)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("groups = %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	var add, remove []enforce.Entry
+	for i := range 2*renewBatch + 1 {
+		p := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), 32)
+		add = append(add, enforce.Entry{Prefix: p, Expires: now.Add(time.Hour)})
+		remove = append(remove, enforce.Entry{Prefix: p, Expires: now.Add(time.Second)})
+	}
+	if groups, err := b.groups(add, remove); err != nil || len(groups) != 3 {
+		t.Errorf("%d entries about to expire are renewed in %d transactions, %v", len(add), len(groups), err)
 	}
 }
 

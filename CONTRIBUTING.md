@@ -205,9 +205,11 @@ allow-namespaces` lifts that until the next boot, with `sudo`; or run the
 tests as root. The CI job "privileged tests" does the former on every pull
 request and needs no other rights than the runner's ordinary user has.
 
-`TestReAddUpdatesTheTimeout` needs Linux 6.12 or newer: an older kernel, such
-as Ubuntu 24.04's 6.8, lets a renewed block expire, and the node's next pass
-adds it again ([ADR 0015](documentation/adr/0015-nftables-enforcement-backend.md)).
+Kernels differ, for example in what adding an existing element again does. After
+a change to the backend, run its tests on the oldest and the newest supported
+kernel ([list](documentation/guides/nftables.md#what-obied-creates)):
+`CGO_ENABLED=0 go test -c -tags privileged ./internal/enforce/nft` builds one
+file that runs as root on any of them.
 
 ## Tests that need rights
 
