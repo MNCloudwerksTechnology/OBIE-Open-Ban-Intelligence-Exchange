@@ -263,8 +263,11 @@ done unless it repeats; then report it with the line.
 | `nftables: table inet obie has an unexpected structure; replacing it` | warn | Someone changed OBIE's table by hand; the node puts it back. Keep your own rules in your own tables. |
 | `nftables: table inet obie holds elements obied did not add; replacing it` | warn | As above, for entries added by hand; use `obiectl block` instead. |
 | `nftables: the socket buffers cannot hold the whole change; applying it in several transactions` | warn | A very large change is applied in steps; nothing to do. |
-| `too many events wait for a peer; dropping the oldest, which still count on this node` | warn | No peer has been connected for a long time and what this node reported piles up; see [No peers](troubleshooting.md#no-peers). |
-| `sending the held events failed; they are tried again` | warn | Held events could not be sent yet; the node retries. |
+| `sending an event failed; it is tried again` | warn | An event of this node (`event`) could not be sent yet; it waits on disk and the node retries. |
+| `reading the events waiting to be sent failed; they are tried again` | warn | The store did not return the next event of this node to send (`error`); the node retries. |
+| `cannot record that an event was sent; it is sent again after a restart` | warn | Harmless: peers recognise an event they have. The store could not be written (`error`). |
+| `an event waiting to be sent cannot be read; it is not sent` | error | A stored event of this node (`event`) is damaged. Report the address again, or withdraw the verdict again. |
+| `an entry of the events waiting to be sent cannot be read; its event is not sent` | error | At the start, an entry of the queue was damaged. Peers miss one event of this node; report the address or withdraw the verdict again. |
 | `event store full; evicting the verdicts that expire first` | warn | The node holds `store.max_indicators` addresses with [verdicts](../glossary.md#verdict); raise it if the host has room. |
 | `the store keeps the most verdicts of other publishers that ended; newer ones are not kept until older ones are forgotten` | warn | The history of ended verdicts is full (`store.max_ended`); older entries make room over time. |
 | `the store keeps the most withdrawals of verdicts it has not seen; more are not kept until older ones expire` | warn | An untrusted publisher, or many of them together, or one trusted `publisher` sent more withdrawals of unknown verdicts than the node keeps (a tenth of `store.max_indicators`), most likely a flood. Those of other trusted publishers are still kept. Open the mesh port only to your peers ([federation](federation.md#open-the-mesh-port)). |

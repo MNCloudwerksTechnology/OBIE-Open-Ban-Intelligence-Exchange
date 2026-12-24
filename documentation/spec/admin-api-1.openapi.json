@@ -609,6 +609,81 @@
         ],
         "type": "object"
       },
+      "OutgoingEvent": {
+        "properties": {
+          "event_id": {
+            "type": "string"
+          },
+          "indicator": {
+            "type": "string"
+          },
+          "revokes": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "type",
+          "indicator"
+        ],
+        "type": "object"
+      },
+      "OutgoingResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OutgoingEvent"
+            },
+            "type": "array"
+          },
+          "peers": {
+            "type": "integer"
+          },
+          "reports": {
+            "type": "integer"
+          },
+          "seconds": {
+            "type": "number"
+          },
+          "withdrawals": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "withdrawals",
+          "reports",
+          "seconds",
+          "peers",
+          "events"
+        ],
+        "type": "object"
+      },
+      "OutgoingStatus": {
+        "properties": {
+          "peers": {
+            "type": "integer"
+          },
+          "reports": {
+            "type": "integer"
+          },
+          "seconds": {
+            "type": "number"
+          },
+          "withdrawals": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "withdrawals",
+          "reports",
+          "seconds",
+          "peers"
+        ],
+        "type": "object"
+      },
       "OverrideRequest": {
         "properties": {
           "action": {
@@ -1017,6 +1092,9 @@
           },
           "mode": {
             "type": "string"
+          },
+          "outgoing": {
+            "$ref": "#/components/schemas/OutgoingStatus"
           },
           "ready": {
             "type": "boolean"
@@ -1900,6 +1978,84 @@
           }
         },
         "summary": "The active verdicts on an address or range.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/outgoing": {
+      "get": {
+        "parameters": [
+          {
+            "description": "true for the withdrawals only.",
+            "in": "query",
+            "name": "withdrawals",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The most to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutgoingResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "This node's events that wait to be sent to its peers, withdrawals first.",
         "x-obie-access": "read"
       }
     },

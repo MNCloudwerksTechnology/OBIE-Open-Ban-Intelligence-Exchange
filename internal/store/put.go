@@ -59,10 +59,16 @@ type outcome struct {
 	// seen the number of seen markers written (ADR 0042).
 	early string
 	seen  int
+	// queue brings the outgoing queue in line with what was written; nil
+	// if nothing waits to be sent.
+	queue func()
 }
 
 // Put stores ev; see Store.
-func (s *DB) Put(ev *obieproto.Event) (bool, error) {
+func (s *DB) Put(ev *obieproto.Event) (bool, error) { return s.store(ev, false) }
+
+// store is Put and, if send is set, PutOutgoing.
+func (s *DB) store(ev *obieproto.Event, send bool) (bool, error) {
 	if err := checkEvent(ev); err != nil {
 		return false, err
 	}
@@ -82,7 +88,7 @@ func (s *DB) Put(ev *obieproto.Event) (bool, error) {
 	var syncErr error
 	err := s.update(func(txn *badger.Txn) error {
 		var err error
-		out, err = s.put(txn, ev, now)
+		out, err = s.put(txn, ev, now, send)
 		return err
 	})
 	if err == nil {
@@ -91,6 +97,9 @@ func (s *DB) Put(ev *obieproto.Event) (bool, error) {
 		s.guests.add(out.early, out.seen)
 		if out.evictedIndex != nil {
 			s.evictFrom = out.evictedIndex
+		}
+		if out.queue != nil {
+			out.queue()
 		}
 		// The operator, or Fail2Ban, is told that it took effect: a power
 		// loss must not undo that. Peers send their verdicts again.
@@ -138,7 +147,7 @@ func checkEvent(ev *obieproto.Event) error {
 	return nil
 }
 
-func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time) (outcome, error) {
+func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time, send bool) (outcome, error) {
 	for _, key := range [][]byte{eventKey(ev.ID), seenKey(ev.ID)} {
 		_, err := txn.Get(key)
 		switch {
@@ -152,8 +161,21 @@ func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time) (outcome, 
 	if ev.Type == obieproto.TypeRevoke {
 		apply = s.putRevoke
 	}
+	var own *record
+	if send {
+		var err error
+		if own, err = getRecord(txn, verdictKey(ev.Key(), ev.Publisher.PeerID)); err != nil && !errors.Is(err, ErrNotFound) {
+			return outcome{}, err
+		}
+	}
 	out, err := apply(txn, ev, now)
-	if err != nil || out.result == resultAccepted {
+	if err != nil {
+		return out, err
+	}
+	if out.result == resultAccepted {
+		if send {
+			err = s.enqueue(txn, ev, own, now, &out)
+		}
 		return out, err
 	}
 	// Remember the ignored event's ID until it expires, so replays are
@@ -195,7 +217,7 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 	if err != nil {
 		return outcome{}, err
 	}
-	if err := setEvent(txn, ev); err != nil {
+	if err := setEvent(txn, ev, s.expiry(ev)); err != nil {
 		return outcome{}, err
 	}
 	if cur != nil {
@@ -369,14 +391,17 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 	return out, nil
 }
 
-// setEvent stores ev under its ID until it expires.
-func setEvent(txn *badger.Txn, ev *obieproto.Event) error {
+// expiry returns when the store forgets ev.
+func (s *DB) expiry(ev *obieproto.Event) time.Time { return ev.ExpiresAt() }
+
+// setEvent stores ev under its ID until expires.
+func setEvent(txn *badger.Txn, ev *obieproto.Event, expires time.Time) error {
 	data, err := json.Marshal(ev)
 	if err != nil {
 		return err
 	}
 	e := badger.NewEntry(eventKey(ev.ID), data)
-	e.ExpiresAt = badgerExpiry(ev.ExpiresAt())
+	e.ExpiresAt = badgerExpiry(expires)
 	return txn.SetEntry(e)
 }
 

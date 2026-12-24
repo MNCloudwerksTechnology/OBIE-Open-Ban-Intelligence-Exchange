@@ -50,6 +50,7 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_store_verdict_records` | gauge | | Verdicts the store holds (active, revoked or expired but not yet swept), bounded by `store.max_indicators`. |
 | `obie_store_evictions_total` | counter | | Stored verdicts evicted, the one expiring first each, to keep the store within `store.max_indicators`. |
 | `obie_store_early_revocations` | gauge | | Revocations the store keeps of verdicts it had not seen, in case these still arrive: at most a tenth of `store.max_indicators` (at least 1,000) of all untrusted publishers together, and of each trusted one. |
+| `obie_store_waiting_events` | gauge | `type` (`verdict`, `revoke`) | Events of this node that [wait to be sent](#events-waiting-to-be-sent) to its peers. |
 | `obie_store_writable` | gauge | | 1 while the store takes new events, 0 while its disk is full or read-only. |
 | `obie_store_disk_free_bytes` / `obie_store_disk_reserve_bytes` | gauge | | Free space of the file system the store is on, and how much of it the store leaves free; below that it takes no new events. |
 | `obie_audit_failing` | gauge | | 1 while the last audit record could not be written, else 0. |
@@ -98,6 +99,36 @@ latency, propagation delay, the gossip mesh and its churn, the copies
 received, the duplicate factor and the peer scores. Import it
 (Dashboards → New → Import) and pick your Prometheus data source; the
 `instance` variable selects nodes.
+
+## Events waiting to be sent
+
+A peer accepts 10 events a second from one node by
+default, 50 at once, and ignores the rest for good. A node therefore sends its
+own reports and withdrawals no faster than 8 a second, 16 at once
+([`mesh.send_limit`](configuration.md#mesh)). What comes faster, and what is
+issued while no peer is connected, waits on the node's disk, also across a
+restart. Withdrawals are sent first. A verdict you withdraw before any peer
+got it is not sent at all.
+
+`obiectl status` shows what waits:
+
+```text
+Waiting:  484 withdrawals and 12 reports to the peers, sent within about 1m2s
+```
+
+`sudo curl --unix-socket /run/obie/obie.sock http://obied/v1/outgoing` lists
+the events, and `obie_store_waiting_events` counts them. This expression
+finds a node that has had withdrawals waiting for an hour, usually because it
+has no peer:
+
+```promql
+min_over_time(obie_store_waiting_events{type="revoke"}[1h]) > 0
+```
+
+If reports wait for hours although peers are connected, the node detects more
+than it may send. Raise `mesh.rate_limit.publisher` on every peer first, then
+`mesh.send_limit` on this node. Sent means handed to the peers connected at
+that moment; a peer that was offline then does not get the event later.
 
 ## What the blocks did
 

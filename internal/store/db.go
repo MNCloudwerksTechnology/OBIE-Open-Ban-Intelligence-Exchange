@@ -130,6 +130,8 @@ type DB struct {
 	endedFull   atomic.Bool
 	// guests bounds what is kept for publishers besides that (ADR 0042).
 	guests guests
+	// queue names the events that wait to be sent (ADR 0049).
+	queue outgoing
 
 	// statfs asks about the disk and syncDB brings the database onto it;
 	// tests replace them.
@@ -210,10 +212,14 @@ func (s *DB) Start(context.Context) error {
 	var ended map[string]EndedCount
 	var early map[string]int
 	var seen int
+	var waiting []*queued
 	err = db.View(func(txn *badger.Txn) error {
 		n = countVerdicts(txn)
 		early, seen = countGuests(txn)
 		var err error
+		if waiting, err = s.loadQueue(txn); err != nil {
+			return err
+		}
 		ended, err = s.countEnded(txn)
 		return err
 	})
@@ -226,6 +232,7 @@ func (s *DB) Start(context.Context) error {
 	s.addVerdicts(int(n))
 	s.endedCounts.reset(ended)
 	s.guests.reset(early, seen)
+	s.queue.reset(waiting)
 	s.endedFull.Store(false)
 	s.evictFrom = nil
 	s.setLoopErr(nil)

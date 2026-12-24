@@ -676,12 +676,11 @@ it at once.
   — and nothing changes.
 - **No peer reachable.** A report or a revocation while the node has no
   peer is stored and counts on this node at once; the node sends it as
-  soon as a peer is reachable, and the console says so. It waits in
-  memory: if `obied` restarts before, it is not sent (the verdict still
-  counts on this node). Once a peer is reachable, the node sends what
-  waited in order, 16 events every 2 seconds; a report made meanwhile
-  waits behind them, and the console says how many wait and roughly how
-  long they take.
+  soon as a peer is reachable, also after a restart, and the console says
+  so. Peers accept only so many events a second, so after a burst an event
+  can [wait for its turn](monitoring.md#events-waiting-to-be-sent),
+  withdrawals before reports; the console says how many wait and roughly
+  how long they take.
 - **While the node starts or stops**, the console already or still serves
   but the mesh does not run: a report or revocation is refused with that
   reason until the node is ready; overrides work throughout.

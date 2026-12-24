@@ -372,9 +372,10 @@ obiectl status [--json]
 Shows the node's mode first: OBSERVE (it decides but blocks nothing) or
 ENFORCE (it blocks through the firewall). Then its version, how long it has
 been running, whether it is ready, and one row per subsystem with its
-state and any error. If the last reload was rejected or a setting waits for
-a restart, it says so. Run it first when something seems wrong. --json also
-has the digest of the running configuration and when it was loaded.
+state and any error. If the last reload was rejected, a setting waits for a
+restart or events wait to be sent to the peers, it says so. Run it first
+when something seems wrong. --json also has the digest of the running
+configuration and when it was loaded.
 
 | Flag | What it does |
 |------|--------------|

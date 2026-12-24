@@ -56,6 +56,22 @@ type Store interface {
 	// the error. While the disk is full or read-only, Put stores nothing and
 	// returns an error matching ErrDiskFull or ErrReadOnly (ADR 0037).
 	Put(ev *obieproto.Event) (accepted bool, err error)
+	// PutOutgoing is Put for an event of this node that is to be sent to its
+	// peers. If it is accepted, it waits until Sent, across restarts, unless
+	// it expires. The peers get only what they need: a verdict that replaces
+	// a waiting one takes its place, and one withdrawn before any peer could
+	// know of it is not sent, nor is its revocation (ADR 0049).
+	PutOutgoing(ev *obieproto.Event) (accepted bool, err error)
+	// NextOutgoing returns the event to be sent next, or ErrNotFound if none
+	// waits: revocations first, then verdicts, each in the order they were
+	// put. It waits on until Sent.
+	NextOutgoing() (*obieproto.Event, error)
+	// Sent ends the wait of the event with the given ID, if it waits.
+	Sent(id string) error
+	// Waiting reports whether the event with the given ID waits to be sent.
+	Waiting(id string) bool
+	// Outgoing counts the events that wait to be sent.
+	Outgoing() Outgoing
 	// Get returns the stored, unexpired event with the given ID or
 	// ErrNotFound. Of publishers that are not trusted only the events of
 	// their latest verdicts are stored.

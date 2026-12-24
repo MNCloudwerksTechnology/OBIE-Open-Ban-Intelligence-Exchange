@@ -116,6 +116,8 @@ type Mesh struct {
 	Membership Membership `yaml:"membership"`
 	// RateLimit bounds the events the node accepts from the mesh.
 	RateLimit RateLimit `yaml:"rate_limit"`
+	// SendLimit paces the node's own events; see gossip.SendLimit.
+	SendLimit TokenBucket `yaml:"send_limit"`
 	// TracePath is the file the node appends a line to for every copy of
 	// an event it receives and every event it publishes; empty for none
 	// (ADR 0032).
@@ -289,6 +291,7 @@ func Default() Config {
 			},
 			Bootstrap:  []string{},
 			Membership: MembershipOpen,
+			SendLimit:  TokenBucket{EventsPerSecond: 8, Burst: 16},
 			RateLimit: RateLimit{
 				Publisher: TokenBucket{EventsPerSecond: 10, Burst: 50},
 				// A peer relays the events of many publishers.

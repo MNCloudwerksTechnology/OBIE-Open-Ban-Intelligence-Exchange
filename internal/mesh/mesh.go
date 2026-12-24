@@ -79,6 +79,9 @@ type Options struct {
 	// RateLimit bounds the events accepted per publisher and per peer
 	// (mesh.rate_limit); zero buckets take the defaults.
 	RateLimit config.RateLimit
+	// SendLimit paces the node's own events (mesh.send_limit); zero for the
+	// default.
+	SendLimit config.TokenBucket
 	// GossipMetrics observes the outcome of every received event; nil for
 	// none.
 	GossipMetrics gossip.Metrics
@@ -252,6 +255,7 @@ func (m *Mesh) Start(context.Context) error {
 		Store:          m.opts.Store,
 		PublisherLimit: m.opts.RateLimit.Publisher,
 		PeerLimit:      m.opts.RateLimit.Peer,
+		SendLimit:      m.opts.SendLimit,
 		Metrics:        metrics,
 		Trace:          trace,
 		Admits:         m.gate.admitsPublisher,
@@ -461,8 +465,8 @@ func (m *Mesh) Publish(ctx context.Context, ev *obieproto.Event) error {
 	return g.Publish(ctx, ev)
 }
 
-// Held reports whether this node's event with the ID id waits for a peer
-// to join the topic: it was published while none was (ADR 0026).
+// Held reports whether this node's event with the ID id waits to be sent:
+// for a peer to join the topic, or for its turn (ADR 0049).
 func (m *Mesh) Held(id string) bool {
 	m.mu.Lock()
 	g := m.gossip
@@ -470,17 +474,17 @@ func (m *Mesh) Held(id string) bool {
 	return g != nil && g.Held(id)
 }
 
-// Backlog counts this node's events waiting to be sent and estimates how
-// long sending them takes once a peer is on the topic; none while the mesh
-// is not running.
-func (m *Mesh) Backlog() (events int, wait time.Duration) {
+// Backlog counts this node's events waiting to be sent, or only the
+// withdrawals, and estimates how long sending them takes once a peer is on
+// the topic; none while the mesh is not running.
+func (m *Mesh) Backlog(withdrawals bool) (events int, wait time.Duration) {
 	m.mu.Lock()
 	g := m.gossip
 	m.mu.Unlock()
 	if g == nil {
 		return 0, 0
 	}
-	return g.Backlog()
+	return g.Backlog(withdrawals)
 }
 
 // TopicPeers counts the peers on the GossipSub topic, those this node's

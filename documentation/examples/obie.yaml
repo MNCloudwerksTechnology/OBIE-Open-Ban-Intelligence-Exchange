@@ -88,6 +88,14 @@ mesh:
     peer:
       events_per_second: 50
       burst: 250
+  # How fast this node sends its own events. A peer ignores for good what
+  # exceeds its rate_limit.publisher, so more wait on disk, withdrawals
+  # first; `obiectl status` counts them. Raise it only after the publisher
+  # limit of every peer. The node never sends faster than 80 % of its own
+  # rate_limit.publisher, and at most half that burst at once.
+  send_limit:
+    events_per_second: 8
+    burst: 16
   # File the node appends one JSON line to for every copy of an event it
   # receives and every event it publishes (node, event, from, at, outcome),
   # for simulations and short diagnostics; about 230 bytes per copy, never

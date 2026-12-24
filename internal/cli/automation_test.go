@@ -101,6 +101,8 @@ func TestNodeAnswersAsDescribed(t *testing.T) {
 	do("POST /v1/reports", "", report, 200)
 	do("POST /v1/reports", "", `{"ip":"10.0.0.1","protocol":"ssh","reason":"x","events":3}`, 422)
 	do("POST /v1/reports", "", `{}`, 400)
+	do("GET /v1/outgoing", "", "", 200)
+	do("GET /v1/outgoing", "/v1/outgoing?withdrawals=x", "", 400)
 	do("GET /v1/indicators", "/v1/indicators?limit=1", "", 200)
 	do("GET /v1/indicators", "/v1/indicators?limit=x", "", 400)
 	do("GET /v1/indicators/{indicator}", "/v1/indicators/85.10.0.7", "", 200)

@@ -149,6 +149,10 @@ things need a decision:
 
 ### Delivery once a peer is reachable
 
+*Amended by [ADR 0049](0049-paced-persistent-sending.md): every event of the
+node goes through a queue on disk, sent at a pace and withdrawals first. The
+rest of this section describes the version before.*
+
 - `gossip.Publish` stores the node's own event first, as before. If no peer
   is on the topic, it **holds** the event instead of publishing it to
   nobody; while events are held, later ones wait behind them, so none

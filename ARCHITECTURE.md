@@ -277,12 +277,12 @@ Only the packages that exist today are listed in detail; the remaining
   that order; invalid events are rejected (and penalise the forwarder
   through peer scoring), duplicates and rate-limited events are ignored,
   accepted ones are stored and relayed. `Mesh.Publish` stores an event of
-  the node first, then publishes it; while no peer is on the topic it holds
-  the event instead (at most 10,000, in memory), and later events wait
-  behind held ones; once a peer is on the topic it sends them in order, 16
-  every 2 seconds (below GossipSub's per-peer queue and the default
-  publisher rate limit), dropping those about to expire
-  (`Mesh.Held`, `Mesh.Backlog`, `Mesh.TopicPeers`; ADR 0026). Outcomes are counted in
+  the node with `store.PutOutgoing`, which also queues it on disk; the node
+  sends the queue at the pace of `mesh.send_limit` (below what peers accept
+  and GossipSub's per-peer queue), withdrawals before verdicts, while a peer
+  is on the topic, and leaves out what is about to expire (`Mesh.Held`,
+  `Mesh.Backlog`, `Mesh.TopicPeers`; ADR 0049). Never publish past the queue:
+  peers ignore for good what comes too fast. Outcomes are counted in
   `obie_events_received_total` and reported through the `gossip.Metrics`
   interface (ADR 0009).
 - **Decision.** The `decision` subsystem (registered right after `store`)

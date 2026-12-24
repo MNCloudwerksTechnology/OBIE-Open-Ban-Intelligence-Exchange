@@ -60,6 +60,8 @@ var settings = []Setting{
 	{"mesh.rate_limit.publisher.burst", "Events one publisher may send at once.", OnRestart, false},
 	{"mesh.rate_limit.peer.events_per_second", "Events accepted per second, on average, forwarded by one connected peer.", OnRestart, false},
 	{"mesh.rate_limit.peer.burst", "Events one connected peer may forward at once.", OnRestart, false},
+	{"mesh.send_limit.events_per_second", "Events of this node sent per second, on average; more wait, withdrawals first.", OnRestart, false},
+	{"mesh.send_limit.burst", "Events of this node sent at once.", OnRestart, false},
 	{"mesh.trace_path", "File that gets a JSON line per copy of an event received or published, for simulations; empty is off.", OnRestart, false},
 
 	{"store.max_indicators", "Most verdicts the store holds; beyond it the verdict that expires first makes room.", OnRestart, false},

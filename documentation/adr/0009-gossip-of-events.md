@@ -78,6 +78,8 @@ is throttled without starving the others.
   that have refilled are forgotten, so memory follows the active keys.
   A rate-limited event is remembered by GossipSub like any other and is
   not accepted from another peer while that lasts.
+  *Amended by [ADR 0049](0049-paced-persistent-sending.md): a node therefore
+  paces its own events.*
 - **Validation queue:** received messages wait in GossipSub's validation
   queue before any bucket sees them, and a full queue drops the messages of
   every peer alike. The queue holds four full peer bursts (1000 messages

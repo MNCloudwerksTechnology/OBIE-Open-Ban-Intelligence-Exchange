@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -179,16 +178,15 @@ func TestCheckRelaysOnAFullDisk(t *testing.T) {
 // unsyncedStore stores events, but cannot bring them onto the disk.
 type unsyncedStore struct{ store.Store }
 
-func (s unsyncedStore) Put(ev *obieproto.Event) (bool, error) {
-	ok, err := s.Store.Put(ev)
+func (s unsyncedStore) PutOutgoing(ev *obieproto.Event) (bool, error) {
+	ok, err := s.Store.PutOutgoing(ev)
 	return ok, errors.Join(err, store.ErrNotSynced)
 }
 
 // TestPublishSendsWhatWasNotSynced: an event that took effect here goes to
 // the peers, although the caller learns that it may not survive a power loss.
 func TestPublishSendsWhatWasNotSynced(t *testing.T) {
-	n := newClockedNode(t, new(atomic.Int64))
-	n.gossip.store = unsyncedStore{n.store}
+	n := newNode(t, func(_ *node, o *Options) { o.Store = unsyncedStore{o.Store} })
 	ev := n.verdict(t, time.Now(), 3600)
 	if err := n.gossip.Publish(context.Background(), ev); !errors.Is(err, store.ErrNotSynced) {
 		t.Errorf("Publish = %v, want ErrNotSynced", err)
