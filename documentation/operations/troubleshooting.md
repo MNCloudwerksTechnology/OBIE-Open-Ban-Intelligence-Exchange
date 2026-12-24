@@ -165,7 +165,7 @@ sudo obiectl explain 85.10.0.7
 | `No active verdicts.` | The verdict never arrived: the publisher restarted before it had a peer to send it to, or it was dropped (see [no peers](#no-peers) and the event outcomes below). |
 | `Decision: allowed` | The allow-list or a force-allow (`obiectl overrides`) covers the address. |
 | `Decision: block…`, but `status` says `Mode: OBSERVE` | Observe mode never blocks. Set `node.mode: enforce` and reload. |
-| `enforce … enforcing via dryrun` in `status` | The `dryrun` backend only logs. Set `enforce.backend: nftables` and **restart**. |
+| `Mode: ENFORCE, but nothing is blocked` in `status` | The `dryrun` backend only logs, and it is the default: the section `enforce:` of `/etc/obie/obie.yaml` has no line `backend: nftables`. Set it [as the guide shows](../guides/switch-enforcement.md#steps) and **restart**. |
 | `enforce … N skipped over enforce.max_entries` | More blocks than `enforce.max_entries`; raise it. |
 | `enforce` not ready, `nftables access denied: obied needs CAP_NET_ADMIN` | `obied` runs without the capability. Use the shipped unit, or grant `CAP_NET_ADMIN`. |
 
