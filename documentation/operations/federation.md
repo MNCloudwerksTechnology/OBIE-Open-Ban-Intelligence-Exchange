@@ -83,7 +83,8 @@ trust:
 
 - `mesh.bootstrap` makes your node dial the peer and keep the connection, redialling with a backoff of up to five minutes. It is enough
   if one side lists the other, but list each other so either can restart.
-  The IPs of bootstrap peers are never blocked.
+  The addresses you name here are never blocked. If the peer also has
+  others, such as an IPv6 address, add those to `allowlist.cidrs`.
 - `trust.publishers` is what makes the friend's verdicts count. Its
   `peer_id` must be exactly the one you exchanged.
 

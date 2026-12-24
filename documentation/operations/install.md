@@ -21,8 +21,8 @@ Every `v*` tag publishes, for linux/amd64 and linux/arm64:
 
 - `obie-<version>-linux-<arch>.tar.gz` — static `bin/obied` and
   `bin/obiectl`, `install.sh`, `etc/obie.yaml` (the example
-  configuration), `systemd/obied.service`, `fail2ban/action.d/obie.conf`,
-  the manual pages and the bash, zsh and fish completions of both tools
+  configuration), `systemd/obied.service`, `systemd/obied-restore.service`,
+  `fail2ban/action.d/obie.conf`, the manual pages and the bash, zsh and fish completions of both tools
   below `share/`, `LICENSE.md`, `README.md`;
 - `obie-<version>-linux-<arch>.obied.cdx.json` and `….obiectl.cdx.json` —
   CycloneDX SBOMs of the two binaries;
@@ -50,7 +50,7 @@ sudo ./install.sh
 1. creates the system group and user `obie` (home `/var/lib/obie`, no
    login shell);
 2. installs `obied` and `obiectl` into `/usr/local/bin` (`PREFIX=/opt/obie
-   ./install.sh` for another prefix; the unit is adjusted to match), and
+   ./install.sh` for another prefix; the units are adjusted to match), and
    their manual pages and shell completions below `/usr/local/share`, where
    `man`, bash, zsh and fish find them: `man obiectl`, and Tab completes
    commands and flags (the [command-line reference](cli.md) has the same
@@ -58,8 +58,9 @@ sudo ./install.sh
 3. installs `/etc/obie/obie.yaml` (mode 0640, group `obie`) **only if there
    is none**, and always the current example as
    `/etc/obie/obie.yaml.example`;
-4. installs `/etc/systemd/system/obied.service` and runs `systemctl
-   daemon-reload`;
+4. installs `obied.service` and `obied-restore.service` into
+   `/etc/systemd/system`, runs `systemctl daemon-reload` and, if obied is
+   enabled already and the unit is new, enables `obied-restore.service`;
 5. installs the Fail2Ban action as `/etc/fail2ban/action.d/obie.conf` if
    Fail2Ban is installed (see the [Fail2Ban guide](../guides/fail2ban.md)).
 
@@ -89,7 +90,7 @@ capability (needed by the nftables backend) and these directories:
 | Directory | Setting | Contents |
 |-----------|---------|----------|
 | `/etc/obie` | `ConfigurationDirectory=obie` | `obie.yaml`, [allow-list](../glossary.md#allow-list) files (read-only for obied) |
-| `/var/lib/obie` | `StateDirectory=obie` (0700) | `FORMAT`, `node.key`, `db/`, `blocking.json`; `stop-blocking` if you [stopped blocking with the file](stop-blocking.md#the-stop-file) |
+| `/var/lib/obie` | `StateDirectory=obie` (0700) | `FORMAT`, `node.key`, `db/`, `addresses.json`, `blocking.json`; `stop-blocking` if you [stopped blocking with the file](stop-blocking.md#the-stop-file) |
 | `/run/obie` | `RuntimeDirectory=obie` (0750) | admin socket `obie.sock` |
 | `/var/log/obie` | `LogsDirectory=obie` (0750) | audit log, if configured |
 
@@ -127,6 +128,17 @@ start with `chgrp admin socket … operation not permitted`.
 
 Customize with `systemctl edit obied` (a drop-in survives upgrades) rather
 than editing the unit; `make check-unit` shows what a change costs.
+
+### The boot step
+
+`obied-restore.service` puts the stored blocks into the firewall before the
+network starts, and then exits
+([what happens at boot](troubleshooting.md#what-happens-at-boot)). It is
+enabled and disabled together with `obied`, runs as the same user in the same
+sandbox, without network sockets, and does nothing in
+[observe mode](../glossary.md#observe-mode). If a
+drop-in for `obied` changes the user, the path of the configuration or, with
+`ReadWritePaths=`, that of `node.state_dir`, give `obied-restore` one too.
 
 ## Run the container image
 
@@ -187,7 +199,8 @@ So back up `/var/lib/obie` before an upgrade if you may need to roll back.
 ```sh
 sudo systemctl disable --now obied
 sudo obied teardown-firewall            # removes the table inet obie, if any
-sudo rm /etc/systemd/system/obied.service /usr/local/bin/obied /usr/local/bin/obiectl
+sudo rm /etc/systemd/system/obied.service /etc/systemd/system/obied-restore.service
+sudo rm /usr/local/bin/obied /usr/local/bin/obiectl
 sudo rm -f /etc/fail2ban/action.d/obie.conf
 cd /usr/local/share && sudo rm -f man/man1/obied.1 man/man1/obiectl.1 \
   bash-completion/completions/obied bash-completion/completions/obiectl \

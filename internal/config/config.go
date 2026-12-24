@@ -158,6 +158,18 @@ type Trust struct {
 	LocalWeight   float64     `yaml:"local_weight"`
 }
 
+// Trusted returns the peer IDs of the publishers whose verdicts count
+// because the operator listed them: those with a weight above 0.
+func (t Trust) Trusted() []string {
+	var out []string
+	for _, p := range t.Publishers {
+		if p.Weight > 0 {
+			out = append(out, p.PeerID)
+		}
+	}
+	return out
+}
+
 // Publisher is a remote node whose verdicts are trusted with Weight.
 type Publisher struct {
 	PeerID string  `yaml:"peer_id,required"`

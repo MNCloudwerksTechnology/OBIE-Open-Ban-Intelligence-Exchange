@@ -101,7 +101,7 @@ func newTestingNode(t *testing.T, testing Testing) *node {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := &node{publisher: p, host: newHost(t, key), store: newStore(t), metrics: &countingMetrics{}}
+	n := &node{publisher: p, host: newHost(t, key), store: newStore(t, p.peerID), metrics: &countingMetrics{}}
 	n.gossip, err = New(n.host, Options{Store: n.store, Metrics: n.metrics, Testing: testing}, discardLogger())
 	if err != nil {
 		t.Fatal(err)

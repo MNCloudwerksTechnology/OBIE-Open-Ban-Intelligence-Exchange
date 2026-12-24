@@ -32,7 +32,7 @@ them in its own nftables table inet obie.
 
 Its other commands work without a running node: they write the
 configuration, check the node and this server, show or create the node's
-identity key and remove OBIE's firewall table. obiectl controls the
+identity key and restore or remove OBIE's firewall table. obiectl controls the
 running node.`,
 		start: `Start here: sudo obied setup writes the configuration after a few questions;
 then sudo systemctl enable --now obied starts the node, and sudo obied
@@ -159,6 +159,29 @@ since then does not keep the blocks; without a record the file decides.`,
 				{"Lift every OBIE block at once:", "sudo systemctl stop obied && sudo obied teardown-firewall"},
 			},
 		}, run: offline(runTeardownFirewall)},
+		{commandHelp: commandHelp{
+			name: "restore-firewall", group: groupManage,
+			summary: "put the stored blocks into the firewall before the node starts",
+			usage:   []string{"[--config <file>]"},
+			description: `Puts the blocks the stopped node has stored into the nftables table inet
+obie, once, and exits. The unit obied-restore.service runs it at boot
+before the network starts, so that blocked addresses stay blocked until
+obied itself runs; journalctl -b -u obied-restore shows what it did. You
+need it by hand only to test that.
+
+It decides as the node would, with your overrides and allow-list, and
+never blocks a protected address: what it cannot look up without a
+network, it takes from the node's last start. If an address is missing
+there, it restores nothing and says so. In observe mode, and while blocking
+is stopped (obiectl stop-blocking), it does nothing.
+It refuses to run while the node does, which keeps the blocks itself.`,
+			examples: []example{
+				{"Restore the blocks by hand, with the node stopped and the rights of its service:",
+					"sudo systemd-run --pipe --wait -p User=obie -p AmbientCapabilities=CAP_NET_ADMIN obied restore-firewall"},
+			},
+		}, run: func(ctx context.Context, _ <-chan struct{}, args []string, stdout, stderr io.Writer) int {
+			return runRestoreFirewall(ctx, args, stdout, stderr)
+		}},
 		{commandHelp: completionHelp(daemonName), run: offline(func(args []string, stdout, stderr io.Writer) int {
 			return runCompletion(daemonName, args, stdout, stderr)
 		})},

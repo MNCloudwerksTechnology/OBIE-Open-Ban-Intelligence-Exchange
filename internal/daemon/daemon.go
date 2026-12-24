@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -155,12 +154,9 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		return fmt.Errorf("allow-list: %w", err)
 	}
 	log.Info("allow-list loaded", "entries", len(allow.Entries()))
+	saveLearned(cfg.Node.StateDir, allow, log)
 
-	db := store.New(filepath.Join(cfg.Node.StateDir, store.DirName), logs.Logger(store.Name), store.Options{
-		MaxIndicators:  cfg.Store.MaxIndicators,
-		EndedRetention: cfg.Store.EndedRetention.Std(),
-		Self:           id.PeerID(),
-	})
+	db := nodeStore(cfg, id.PeerID(), logs)
 	if opts.Testing.Store != nil {
 		opts.Testing.Store(db)
 	}
@@ -338,7 +334,8 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	}
 
 	rl := &reloader{running: running, self: id.PeerID(), load: opts.LoadConfig, env: env,
-		engine: engine, blocking: control, mesh: m, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
+		engine: engine, blocking: control, mesh: m, store: db, audit: auditLog, loads: loads, log: logs.Logger(reloadComponent),
+		learned: func(allow *sovereignty.Allowlist) { saveLearned(cfg.Node.StateDir, allow, log) },
 		console: func(c config.Console) { con.Apply(consoleConfig(c, opts.Testing)) }}
 	waitForShutdown(ctx, opts.Reload, rl)
 	log.Info("shutdown requested", "timeout", cfg.Node.ShutdownTimeout.String())

@@ -85,6 +85,18 @@ All notable changes to OBIE are recorded in this file. The format follows
   every record is on a line of its own.
 - **`teardown_on_stop`** follows the setting the node was started with, also
   when the configuration file is invalid by the time it stops.
+- **Own addresses.** Every address of the server's interfaces is protected,
+  also when `mesh.listen` names particular addresses. The documentation now
+  says that an address added later is protected after a reload, and that of a
+  peer only the addresses in `mesh.bootstrap` or a roster file are
+  ([ADR 0042](documentation/adr/0042-protected-addresses-strangers-and-boot.md)).
+- **Event store.** What publishers without a trust weight can leave in it is
+  bounded for all of them together, also withdrawals of verdicts the node has
+  not seen (`obie_store_early_revocations`); trusted publishers have room of
+  their own.
+- **Reboot.** Stored blocks are in the firewall before the network starts:
+  the new unit `obied-restore.service` runs `obied restore-firewall`.
+  An upgrade with `install.sh` enables it on nodes where `obied` is enabled.
 
 ## [0.1.0] - 2026-10-01
 

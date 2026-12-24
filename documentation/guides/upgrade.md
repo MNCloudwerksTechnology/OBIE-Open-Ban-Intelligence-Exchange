@@ -59,6 +59,7 @@ sudo ./obie-0.1.1-linux-amd64/install.sh
 install.sh: installed obied and obiectl into /usr/local/bin
 install.sh: installed the manual pages and bash, zsh and fish completions below /usr/local/share
 install.sh: kept /etc/obie/obie.yaml; the current example is /etc/obie/obie.yaml.example
+install.sh: installed /etc/systemd/system/obied-restore.service
 install.sh: installed /etc/systemd/system/obied.service
 install.sh: installed the Fail2Ban action /etc/fail2ban/action.d/obie.conf (override it in obie.local)
 install.sh: done. Next steps:
@@ -130,6 +131,10 @@ Mode:     OBSERVE (decisions are logged, nothing is blocked)
 Version:  0.1.0
 …
 ```
+
+If the older release has no `systemd/obied-restore.service`, its `obied`
+cannot run that boot step: switch it off with
+`sudo systemctl disable obied-restore`.
 
 What the node learned since the backup is lost: the
 [verdicts](../glossary.md#verdict) it received, and the

@@ -584,9 +584,9 @@ would do for a few days before you let it block (enforce mode).`)
 
 func (a *assistant) askAllow(answers *setup.Answers) error {
 	explanation := `
-Private networks, this server's own addresses and its peers are always
-protected. Add the addresses or networks you administer this server from,
-so that OBIE can never lock you out.`
+Private networks, this server's own addresses and the peer addresses you
+entered are always protected. Add the addresses or networks you administer
+this server from, so that OBIE can never lock you out.`
 	def := "none"
 	if addr, ok := a.env.session(); ok {
 		if answers.Protects(addr) {

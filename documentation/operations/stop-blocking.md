@@ -47,7 +47,8 @@ sudo touch /var/lib/obie/stop-blocking
 ```
 
 A running node notices it within a second or two and removes its blocks; a
-node that is not running starts without blocking. Removing the file, or
+node that is not running starts without blocking, and no blocks are restored at
+boot. Removing the file, or
 `sudo obiectl release-blocking`, which removes it as well, releases the
 stop. The content is optional:
 

@@ -214,7 +214,7 @@ func testAllowlist() Allowlist {
 				Rejected: []RejectedLine{{Line: 2, Text: "185.0.5.0/33", Err: "invalid CIDR"}, {Line: 3, Text: "nope", Err: "invalid address"}}},
 		},
 		Warnings: []AllowWarning{{Source: "bootstrap", Subject: "/dns4/gone.example/tcp/4001/p2p/12D3", Err: "no such host"},
-			{Source: "self", Subject: "/ip6/::/tcp/4001", Err: "permission denied"}},
+			{Source: "self", Err: "permission denied"}},
 	}
 }
 
@@ -273,7 +273,7 @@ func TestBuildAllowlist(t *testing.T) {
 		t.Errorf("file with rejected lines = %+v", partners)
 	}
 	if len(p.Warnings) != 2 || !strings.HasPrefix(p.Warnings[0], "The bootstrap peer /dns4/gone.example/tcp/4001/p2p/12D3 did not resolve: no such host.") ||
-		!strings.Contains(p.Warnings[1], "/ip6/::/tcp/4001 could not be listed: permission denied") {
+		!strings.Contains(p.Warnings[1], "network interfaces could not be listed: permission denied") {
 		t.Errorf("warnings = %q", p.Warnings)
 	}
 }

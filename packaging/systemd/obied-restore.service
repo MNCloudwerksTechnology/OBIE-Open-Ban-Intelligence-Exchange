@@ -1,0 +1,71 @@
+# OBIE boot step — /etc/systemd/system/obied-restore.service
+#
+# Puts the blocks the node has stored back into the firewall at boot, before
+# the network starts. obied itself waits for the network, so without this
+# unit blocked addresses could connect until obied runs. Enabled and disabled
+# together with obied.service; see documentation/operations/install.md.
+#
+# If you change User, the configuration path or node.state_dir for obied,
+# change them here too: `systemctl edit obied-restore`.
+
+[Unit]
+Description=OBIE stored blocks, before the network starts
+Documentation=https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange
+# Early boot, like nftables.service: some systems bring up the network before
+# basic.target. nftables.service first, because it may flush all tables.
+DefaultDependencies=no
+After=local-fs.target systemd-sysusers.service nftables.service
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+ConditionPathExists=/etc/obie/obie.yaml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=obie
+Group=obie
+ExecStart=/usr/local/bin/obied restore-firewall --config /etc/obie/obie.yaml
+# The network waits for this step, but not longer than that: opening the
+# store does not stop on SIGTERM, so SIGKILL follows soon.
+TimeoutStartSec=60s
+TimeoutStopSec=10s
+UMask=0027
+
+# The same sandbox as obied.service. No StateDirectory and no PrivateTmp:
+# they would order this unit after the mount of /var, which may need the
+# network.
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/obie
+InaccessiblePaths=-/tmp -/var/tmp
+ProtectHome=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+KeyringMode=private
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @mount @obsolete @debug @cpu-emulation
+SystemCallErrorNumber=EPERM
+LimitNOFILE=65536
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

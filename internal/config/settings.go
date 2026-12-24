@@ -49,7 +49,7 @@ var settings = []Setting{
 	{"admin.socket_group", "Group whose members may use obiectl and this console, besides root and obied's own user.", OnRestart, false},
 
 	{"mesh.listen", "Addresses the mesh listens on for other nodes, as libp2p multiaddrs.", OnRestart, false},
-	{"mesh.bootstrap", "Peers the node connects to and keeps connected; their addresses are never blocked.", OnReload, false},
+	{"mesh.bootstrap", "Peers the node connects to and keeps connected; the addresses named here are never blocked.", OnReload, false},
 	{"mesh.membership", "open lets any node that reaches this one take part; closed only the peers listed here or in a roster file.", OnReload, false},
 	{"mesh.rate_limit.publisher.events_per_second", "Events accepted per second, on average, signed by one publisher.", OnRestart, false},
 	{"mesh.rate_limit.publisher.burst", "Events one publisher may send at once.", OnRestart, false},

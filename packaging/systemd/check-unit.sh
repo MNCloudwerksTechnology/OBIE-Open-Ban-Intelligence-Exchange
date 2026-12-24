@@ -1,18 +1,19 @@
 #!/bin/sh
-# Checks packaging/systemd/obied.service with systemd-analyze: `verify` must
+# Checks the units in packaging/systemd with systemd-analyze: `verify` must
 # pass without a single warning, and the offline `security` exposure score
-# must not exceed MAX_EXPOSURE (default 3.0).
+# of each must not exceed MAX_EXPOSURE (default 3.0).
 #
 # Usage: check-unit.sh <bin-dir>
 #
 # <bin-dir> holds a built obied: verify requires the unit's executables to
-# exist, so the check runs on a copy of the unit whose /usr/local/bin paths
+# exist, so the check runs on copies of the units whose /usr/local/bin paths
 # point there.
 set -eu
 
 bin_dir=${1:?usage: check-unit.sh <bin-dir>}
 max_exposure=${MAX_EXPOSURE:-3.0}
-unit="$(dirname "$0")/obied.service"
+dir=$(dirname "$0")
+units="obied.service obied-restore.service"
 
 if ! command -v systemd-analyze >/dev/null 2>&1; then
 	echo "check-unit: systemd-analyze not found; it ships with systemd" >&2
@@ -26,13 +27,18 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 bin_abs=$(cd "$bin_dir" && pwd)
-sed "s#/usr/local/bin/#$bin_abs/#g" "$unit" >"$tmp/obied.service"
+paths=
+for unit in $units; do
+	sed "s#/usr/local/bin/#$bin_abs/#g" "$dir/$unit" >"$tmp/$unit"
+	paths="$paths $tmp/$unit"
+done
 
 # verify reports unknown or invalid settings as warnings with exit code 0,
 # so any output is a failure. verify also loads units of the host that ours
 # refers to; a warning that names a line in one of those files is about the
 # host and only shown.
-out=$(systemd-analyze verify "$tmp/obied.service" 2>&1) || {
+# shellcheck disable=SC2086 # one word per unit
+out=$(systemd-analyze verify $paths 2>&1) || {
 	echo "$out" >&2
 	echo "check-unit: systemd-analyze verify failed" >&2
 	exit 1
@@ -49,9 +55,11 @@ echo "check-unit: systemd-analyze verify passed"
 
 # --threshold is the exposure times 10.
 threshold=$(echo "$max_exposure" | awk '{ printf "%d", $1 * 10 }')
-out=$(systemd-analyze security --offline=yes --threshold="$threshold" "$tmp/obied.service" 2>&1) || {
-	echo "$out" >&2
-	echo "check-unit: exposure above $max_exposure" >&2
-	exit 1
-}
-echo "$out" | grep 'Overall exposure level'
+for unit in $units; do
+	out=$(systemd-analyze security --offline=yes --threshold="$threshold" "$tmp/$unit" 2>&1) || {
+		echo "$out" >&2
+		echo "check-unit: exposure of $unit above $max_exposure" >&2
+		exit 1
+	}
+	echo "$out" | grep 'Overall exposure level'
+done

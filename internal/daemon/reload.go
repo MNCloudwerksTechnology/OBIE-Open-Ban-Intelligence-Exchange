@@ -41,11 +41,16 @@ type reloader struct {
 	engine   *decision.Engine
 	blocking *blocking.Control
 	mesh     peerSetter
+	// store is told whom the operator trusts; nil without store.
+	store interface{ SetTrusted(peerIDs []string) }
 	// audit is reopened on every reload and records reloads and mode
 	// changes; nil records nothing.
 	audit *audit.Log
 	// console applies the console settings; nil without console.
 	console func(config.Console)
+	// learned keeps what building an allow-list found out; nil keeps
+	// nothing.
+	learned func(*sovereignty.Allowlist)
 	// loads records the outcome of every reload; nil records nothing.
 	loads *configLoads
 	log   *slog.Logger
@@ -73,6 +78,12 @@ func (r *reloader) reload(ctx context.Context) error {
 	// SetPeers is the only step that can fail; it comes first.
 	if err := r.mesh.SetPeers(peeringOf(next)); err != nil {
 		return r.reject(err)
+	}
+	if r.store != nil {
+		r.store.SetTrusted(next.Trust.Trusted())
+	}
+	if r.learned != nil {
+		r.learned(allow)
 	}
 	r.engine.Reload(decision.NewPolicy(r.self, next.Trust, next.Decision), allow)
 	if mode := r.blocking.Configured(); mode != next.Node.Mode {

@@ -18,6 +18,7 @@ const (
 	resultInvalidRevoke
 	resultFull
 	resultRefused
+	resultRevokeFull
 	numResults
 )
 
@@ -30,6 +31,7 @@ var resultNames = [numResults]string{
 	resultInvalidRevoke: "invalid_revoke",
 	resultFull:          "full",
 	resultRefused:       "refused",
+	resultRevokeFull:    "revoke_full",
 }
 
 var eventsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -60,6 +62,13 @@ var endedGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 	Help:      "Verdicts the store keeps for store.ended_retention after they ended, by how they ended; of other publishers at most a tenth of store.max_indicators each.",
 }, []string{"state"})
 
+var earlyGauge = prometheus.NewGauge(prometheus.GaugeOpts{
+	Namespace: "obie",
+	Subsystem: "store",
+	Name:      "early_revocations",
+	Help:      "Withdrawals the store keeps of verdicts it had not seen; of all publishers without trust together, and of each trusted one, at most a tenth of store.max_indicators.",
+})
+
 var writableGauge = prometheus.NewGauge(prometheus.GaugeOpts{
 	Namespace: "obie",
 	Subsystem: "store",
@@ -88,7 +97,7 @@ func init() {
 	for _, state := range EndedStates {
 		endedGauge.WithLabelValues(string(state))
 	}
-	prometheus.MustRegister(eventsTotal, evictionsTotal, verdictsGauge, endedGauge, writableGauge, diskFreeGauge, diskReserveGauge)
+	prometheus.MustRegister(eventsTotal, evictionsTotal, verdictsGauge, endedGauge, earlyGauge, writableGauge, diskFreeGauge, diskReserveGauge)
 }
 
 // counters holds the per-database Put outcomes behind Stats.
@@ -121,6 +130,7 @@ func (c *counters) stats() Stats {
 		InvalidRevoke: r[resultInvalidRevoke].Load(),
 		Full:          r[resultFull].Load(),
 		Refused:       r[resultRefused].Load(),
+		RevokeFull:    r[resultRevokeFull].Load(),
 		Evicted:       c.evicted.Load(),
 	}
 }

@@ -164,6 +164,7 @@ func StartNode(ctx context.Context, self string, cfg *config.Config, start time.
 		MaxIndicators:  cfg.Store.MaxIndicators,
 		EndedRetention: cfg.Store.EndedRetention.Std(),
 		Self:           self,
+		Trusted:        cfg.Trust.Trusted(),
 	})
 	if err := st.Start(ctx); err != nil {
 		return nil, fmt.Errorf("store: %w", err)
