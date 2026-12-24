@@ -16,6 +16,9 @@ GOLANGCI_LINT_VERSION   := v2.14.0
 GOVULNCHECK_VERSION     := v1.8.0
 ACTIONLINT_VERSION      := v1.7.12
 CYCLONEDX_GOMOD_VERSION := v1.12.0
+OSV_SCANNER_VERSION     := v2.6.0
+CRANE_VERSION           := v0.22.1
+COSIGN_VERSION          := v3.1.7
 # markdownlint-cli2 is an npm package; it needs Node.js and npm.
 MARKDOWNLINT_VERSION    := 0.23.3
 
@@ -23,13 +26,16 @@ GOLANGCI_LINT   := $(TOOLS_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-
 GOVULNCHECK     := $(TOOLS_DIR)/govulncheck-$(GOVULNCHECK_VERSION)/govulncheck
 ACTIONLINT      := $(TOOLS_DIR)/actionlint-$(ACTIONLINT_VERSION)/actionlint
 CYCLONEDX_GOMOD := $(TOOLS_DIR)/cyclonedx-gomod-$(CYCLONEDX_GOMOD_VERSION)/cyclonedx-gomod
+OSV_SCANNER     := $(TOOLS_DIR)/osv-scanner-$(OSV_SCANNER_VERSION)/osv-scanner
+CRANE           := $(TOOLS_DIR)/crane-$(CRANE_VERSION)/crane
+COSIGN          := $(TOOLS_DIR)/cosign-$(COSIGN_VERSION)/cosign
 MARKDOWNLINT    := $(TOOLS_DIR)/markdownlint-cli2-$(MARKDOWNLINT_VERSION)/node_modules/.bin/markdownlint-cli2
 
 # Release artefacts (make release VERSION=x.y.z).
 RELEASE_DIR := $(CURDIR)/dist/release
 
 # The Gitea workflows are the source; the GitHub mirrors must be byte-identical.
-WORKFLOWS := ci.yml release.yml website-release.yml
+WORKFLOWS := ci.yml release.yml vulnerability-watch.yml website-release.yml
 
 .DEFAULT_GOAL := build
 
@@ -91,6 +97,22 @@ lint: $(GOLANGCI_LINT) ## Run golangci-lint (pinned version, .golangci.yml)
 vuln: $(GOVULNCHECK) ## Scan for known vulnerabilities with govulncheck
 	$(GOVULNCHECK) ./...
 
+# VULNWATCH_FLAGS are more flags for the scan, such as -issues.
+VULNWATCH_FLAGS ?=
+
+.PHONY: vuln-watch
+vuln-watch: $(GOVULNCHECK) $(OSV_SCANNER) $(CRANE) ## Scan the published releases and images of every supported version for known vulnerabilities (ADR 0053)
+	$(GO) run ./packaging/vulnwatch scan -govulncheck $(GOVULNCHECK) -osv-scanner $(OSV_SCANNER) -crane $(CRANE) $(VULNWATCH_FLAGS)
+
+.PHONY: vuln-watch-status
+vuln-watch-status: ## Fail if the scheduled scan of the releases on GitHub stopped running
+	$(GO) run ./packaging/vulnwatch schedule
+
+.PHONY: vuln-watch-check
+vuln-watch-check: $(GOVULNCHECK) $(OSV_SCANNER) $(CRANE) ## Check that the scan reports a release with a known vulnerable module (network)
+	GOVULNCHECK=$(GOVULNCHECK) OSV_SCANNER=$(OSV_SCANNER) CRANE=$(CRANE) \
+		$(GO) test -tags vulnwatch -run '^TestScanReportsKnownVulnerableModule$$' -count=1 -v -timeout 10m ./packaging/vulnwatch
+
 .PHONY: lint-workflows
 lint-workflows: $(ACTIONLINT) ## Validate the CI workflows with actionlint and check they are identical
 	$(ACTIONLINT) $(foreach w,$(WORKFLOWS),.gitea/workflows/$(w) .github/workflows/$(w))
@@ -108,6 +130,21 @@ lint-md: $(MARKDOWNLINT) ## Lint the Markdown files with markdownlint-cli2 (.mar
 .PHONY: release
 release: $(CYCLONEDX_GOMOD) ## Build reproducible release tarballs, SBOMs and SHA256SUMS (VERSION=x.y.z)
 	VERSION='$(VERSION)' GO='$(GO)' CYCLONEDX_GOMOD='$(CYCLONEDX_GOMOD)' packaging/release.sh $(RELEASE_DIR)
+
+# The maintainer's part of a signed release (ADR 0052); the step in between,
+# packaging/sign-release.sh sign, runs where the key is.
+.PHONY: sign-prepare
+sign-prepare: $(CYCLONEDX_GOMOD) $(CRANE) $(COSIGN) ## Check the draft release VERSION against this checkout and write what is to be signed (never in CI)
+	@CRANE=$(CRANE) COSIGN=$(COSIGN) TOKEN="$${TOKEN:-$$(gh auth token)}" packaging/sign-release.sh prepare '$(VERSION)'
+
+.PHONY: sign-attach
+sign-attach: $(CRANE) $(COSIGN) ## Attach the signatures to the release VERSION and its image, and publish it (never in CI)
+	@CRANE=$(CRANE) COSIGN=$(COSIGN) TOKEN="$${TOKEN:-$$(gh auth token)}" packaging/sign-release.sh attach '$(VERSION)'
+
+.PHONY: signing-check
+signing-check: $(CYCLONEDX_GOMOD) $(CRANE) $(COSIGN) ## Take a release through signing with a throw-away key: tampered files and unsigned images must fail (docker)
+	CRANE=$(CRANE) COSIGN=$(COSIGN) \
+		$(GO) test -tags signing -run '^TestSignedRelease$$' -count=1 -v -timeout 25m ./packaging
 
 .PHONY: image
 image: ## Build the container image obie:$(VERSION) (docker)
@@ -242,6 +279,15 @@ $(ACTIONLINT):
 $(MARKDOWNLINT):
 	npm install --prefix $(TOOLS_DIR)/markdownlint-cli2-$(MARKDOWNLINT_VERSION) --no-audit --no-fund \
 		markdownlint-cli2@$(MARKDOWNLINT_VERSION)
+
+$(OSV_SCANNER):
+	GOBIN=$(dir $@) $(GO) install github.com/google/osv-scanner/v2/cmd/osv-scanner@$(OSV_SCANNER_VERSION)
+
+$(CRANE):
+	GOBIN=$(dir $@) $(GO) install github.com/google/go-containerregistry/cmd/crane@$(CRANE_VERSION)
+
+$(COSIGN):
+	GOBIN=$(dir $@) $(GO) install github.com/sigstore/cosign/v3/cmd/cosign@$(COSIGN_VERSION)
 
 $(CYCLONEDX_GOMOD):
 	GOBIN=$(dir $@) $(GO) install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@$(CYCLONEDX_GOMOD_VERSION)

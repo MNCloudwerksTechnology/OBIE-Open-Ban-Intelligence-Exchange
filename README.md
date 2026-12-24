@@ -104,6 +104,10 @@ tar -xzf obie-0.1.0-linux-amd64.tar.gz
 sudo ./obie-0.1.0-linux-amd64/install.sh
 ```
 
+The checksums show that the download is complete. **No release is signed
+yet**; once one is, [check its
+signature](documentation/operations/verify.md) first.
+
 The node is installed but not started, in observe mode. Answer a few
 questions to write its configuration, start it and let it check itself:
 

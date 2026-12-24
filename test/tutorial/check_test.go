@@ -39,6 +39,9 @@ const (
 	// serves the release it built at downloads instead.
 	releases  = "https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/releases/download/v"
 	downloads = "http://127.0.0.1:8000/"
+	// releaseKey is where a page downloads the public release key from; the
+	// check serves the throw-away key it signed its releases with instead.
+	releaseKey = "https://raw.githubusercontent.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange/main/security/release-key.pub"
 	// attackSection is the step before which the attack happens.
 	attackSection = "7. See the first verdict"
 	// wayBack is the part of step 10 that shows how to stop blocking.
@@ -79,6 +82,7 @@ type check struct {
 	name    string
 	version string // the release the tutorial installs
 	release string // the directory of the releases built for the check, one directory per version
+	key     string // the throw-away private key the releases are signed with
 	host    string // the server's container
 	peerID  string // the peer ID of the peer's node
 	// links are the server's sides of the /24s that failLogins set up.
@@ -303,6 +307,7 @@ func (c *check) onServer(cmd string) (string, error) {
 		_, _ = c.command(stepBound, "docker", "exec", c.host, "systemctl", "reset-failed", "obied.service")
 	}
 	cmd = pageRelease.ReplaceAllString(cmd, downloads+"$1/")
+	cmd = strings.ReplaceAll(cmd, releaseKey, downloads+"release-key.pub")
 	if c.peerID != "" {
 		cmd = peerID.ReplaceAllString(cmd, c.peerID)
 	}
@@ -373,6 +378,18 @@ func (c *check) buildRelease(version string) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		c.t.Fatalf("packaging/release.sh: %v\n%s", err, out)
 	}
+	c.signRelease(filepath.Join(c.release, version, "SHA256SUMS"))
+}
+
+// signRelease signs the checksums of a release as packaging/sign-release.sh
+// does, with a throw-away key made for this run.
+func (c *check) signRelease(sums string) {
+	if c.key == "" {
+		c.key = filepath.Join(c.t.TempDir(), "key.pem")
+		c.must(time.Minute, "openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", c.key)
+		c.must(time.Minute, "openssl", "pkey", "-in", c.key, "-pubout", "-out", filepath.Join(c.release, "release-key.pub"))
+	}
+	c.must(time.Minute, "openssl", "dgst", "-sha256", "-sign", c.key, "-out", sums+".sig", sums)
 }
 
 // buildHostImage builds the server's image. Its label tells later runs

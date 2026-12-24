@@ -26,6 +26,9 @@ first — it is the binding technical baseline.
 | `make fmt-check`       | Fails if any Go file is not `gofmt`-formatted                    |
 | `make lint`            | golangci-lint with the committed `.golangci.yml`                 |
 | `make vuln`            | govulncheck against the Go vulnerability database                |
+| `make vuln-watch`      | Scans the published releases and images; see [Vulnerabilities in released versions](security/README.md#vulnerabilities-in-released-versions) |
+| `make vuln-watch-check` | Checks that this scan reports a release with a known vulnerable module |
+| `make signing-check`   | Takes a release through signing with a throw-away key (Docker)   |
 | `make lint-workflows`  | actionlint on the CI workflows; checks both copies are identical |
 | `make lint-md`         | markdownlint-cli2 on every Markdown file (`.markdownlint-cli2.yaml`) |
 | `make test-privileged` | The packages with tests behind the `privileged` build tag; see [Privileged tests](#privileged-tests) |
@@ -89,6 +92,14 @@ is a byte-identical copy for the public GitHub mirror — change both together;
   (builds the website image and checks it in its production compose stack;
   nothing is pushed); its steps are skipped when nothing under `website/`
   changed.
+- **release signing and vulnerability scan** — `make signing-check`: a release
+  goes through [signing](#sign-the-release) with a throw-away key on registries
+  of its own; a tampered file and an unsigned image must fail. And `make
+  vuln-watch-check`: the scan of the releases must report one with a known
+  vulnerable module.
+- **vulnerability watch still runs** — `make vuln-watch-status`, not on pull
+  requests: fails if the scheduled scan on GitHub stopped
+  ([what to do](security/README.md#if-the-scan-stops)).
 - **privileged tests** — `make test-privileged`: the tests behind the
   `privileged` build tag against a real nftables firewall, among them that
   access returns after an emergency stop and after a trial (see
@@ -97,8 +108,15 @@ is a byte-identical copy for the public GitHub mirror — change both together;
 `.gitea/workflows/release.yml` (again with a byte-identical GitHub copy)
 runs only when a `v*` tag is pushed: it runs `make ci`, builds the release,
 pushes the multi-arch image and then attaches the tarballs, SBOMs and
-`SHA256SUMS` to the forge's release. How to release is described under
+`SHA256SUMS` to the forge's release. Once the repository holds a public release
+key, that release stays a draft until the maintainer signs it. How to release is described under
 [Releasing](#releasing).
+
+`.gitea/workflows/vulnerability-watch.yml` (byte-identical GitHub copy) runs
+twice a day and scans what was released, whether or not the repository changed
+([ADR 0053](documentation/adr/0053-vulnerability-watch-of-released-versions.md)).
+A forge runs a schedule only from its default branch, so a change to it takes
+effect with the next release to `main`.
 
 `.gitea/workflows/website-release.yml` (byte-identical GitHub copy) runs
 only when a `website-v*` tag is pushed: it runs `make -C website ci` and the
@@ -473,6 +491,49 @@ Then tag the merged commit on `main`
 (`git tag -a v0.1.0 -m "OBIE 0.1.0" && git push origin v0.1.0`); the
 release workflow builds and publishes it (see
 [ADR 0017](documentation/adr/0017-packaging-and-state-format.md)).
+
+### Sign the release
+
+While the repository holds no `security/release-key.pub`, the workflow publishes
+the release at once, moves the image's tag `latest` for a final version, and
+says in the text of the release that it is **not signed**. There is nothing
+more to do.
+
+With the key, the workflow leaves a draft and does not move `latest`
+([ADR 0052](documentation/adr/0052-releases-signed-outside-ci.md)). Do not
+press "Publish" on the draft: that would publish it without a signature. The
+maintainer signs it, outside CI:
+
+1. In a clean checkout of the tag, on a machine with Docker's login for the
+   registry (`docker login ghcr.io`, a token that may write packages) and `gh`:
+
+   ```sh
+   make sign-prepare VERSION=0.1.0
+   ```
+
+   It builds the release again, compares it with the draft and with the image,
+   and writes the few files to sign into `dist/sign/0.1.0`. If it finds a
+   difference, do not sign; find out where it comes from.
+2. Carry that directory to the machine that holds the private key. It needs
+   openssl, and no network:
+
+   ```sh
+   ./sign-release.sh sign . /path/to/obie-release-key.pem
+   ```
+
+   It shows what it signs and asks for the passphrase.
+3. Carry the directory back to `dist/sign/0.1.0`, and publish:
+
+   ```sh
+   make sign-attach VERSION=0.1.0
+   ```
+
+   It checks every signature, attaches them to the image and the release,
+   publishes the release and moves `latest`, unless a higher version is
+   published. It can be repeated.
+
+Nothing is sent to a public transparency log. How the key is made, published
+and replaced is in [security/README.md](security/README.md#the-release-key).
 
 ## Documentation
 
