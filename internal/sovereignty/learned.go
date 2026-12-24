@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sync"
 )
 
 // LearnedFile is the file in node.state_dir that keeps what the node last
@@ -28,34 +27,21 @@ type Learned struct {
 	// Interfaces are the interface addresses; nil if they are unknown.
 	Interfaces []netip.Addr `json:"interfaces"`
 	// Names holds the addresses by lookup network and name, e.g. "ip4
-	// seed.example.org"; nil for a name that did not resolve.
+	// seed.example.org"; nil for a name that never resolved.
 	Names map[string][]netip.Addr `json:"names"`
 }
 
 func nameKey(network, host string) string { return network + " " + host }
 
-// recording returns env with its answers recorded in l.
+// recording returns env with its answer about the interfaces recorded in l.
 func (l *Learned) recording(env Env) Env {
-	l.Names = map[string][]netip.Addr{}
-	ifaces, lookup := env.InterfaceAddrs, env.LookupIP
-	var mu sync.Mutex // Build resolves names at the same time
+	ifaces := env.InterfaceAddrs
 	env.InterfaceAddrs = func() ([]netip.Addr, error) {
 		addrs, err := ifaces()
 		if err == nil {
 			l.Interfaces = append([]netip.Addr{}, addrs...)
 		}
 		return addrs, err
-	}
-	env.LookupIP = func(ctx context.Context, network, host string) ([]netip.Addr, error) {
-		addrs, err := lookup(ctx, network, host)
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			l.Names[nameKey(network, host)] = nil
-			return nil, err
-		}
-		l.Names[nameKey(network, host)] = append([]netip.Addr{}, addrs...)
-		return addrs, nil
 	}
 	return env
 }

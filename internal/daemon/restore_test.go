@@ -343,7 +343,7 @@ func TestRestoreLeavesAnothersStoreAlone(t *testing.T) {
 
 type trustRecorder struct{ trusted []string }
 
-func (r *trustRecorder) SetTrusted(peerIDs []string) { r.trusted = peerIDs }
+func (r *trustRecorder) SetTrusted(peerIDs []string, _ store.Agreement) { r.trusted = peerIDs }
 
 // TestReloadTellsTheStoreAndRecordsAddresses: a reload gives newly trusted
 // publishers their room in the store and records the protected addresses for

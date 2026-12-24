@@ -59,6 +59,8 @@ state when a newer version is rolled back.
   if there is none (the current example always goes to
   `obie.yaml.example`), the unit and, if Fail2Ban is installed, its action.
   It is idempotent, so a second run is the upgrade; it never starts obied.
+  Each file is synced to disk under a temporary name before it replaces the
+  old one, and everything is synced before the script reports success.
   `DESTDIR` stages it for packaging and tests.
 - **Container image.** A multi-stage `Dockerfile` cross-compiles on the
   build platform and copies the binaries into

@@ -70,7 +70,7 @@ var settings = []Setting{
 	{"mesh.send_limit.burst", "Events of this node sent at once.", OnRestart, false},
 	{"mesh.trace_path", "File that gets a JSON line per copy of an event received or published, for simulations; empty is off.", OnRestart, false},
 
-	{"store.max_indicators", "Most verdicts the store holds; beyond it the verdict that expires first makes room.", OnRestart, false},
+	{"store.max_indicators", "Most verdicts the store holds; beyond it one that matters less makes room, but no block in place ends.", OnRestart, false},
 	{"store.ended_retention", "How long revoked and expired verdicts are kept after their expiry, so that blocks can be traced back to them.", OnRestart, false},
 
 	{"roster.files", "Files that list peers with their name, trust weight and addresses, read again on every reload.", OnReload, false},

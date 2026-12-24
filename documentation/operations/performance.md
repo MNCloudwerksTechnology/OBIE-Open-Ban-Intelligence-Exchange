@@ -58,7 +58,7 @@ Each limit is verified by a test that runs in `make ci`.
 |---|---|---|
 | GossipSub RPC size | 64 KiB (16 × `MaxEventSize`) | `internal/gossip` integration tests |
 | Events per publisher / per peer | `mesh.rate_limit`, default 10/s (burst 50) / 50/s (burst 250) | `internal/gossip` validate and integration tests |
-| Stored verdicts | `store.max_indicators`, default 1,000,000; the verdict expiring first is evicted, never this node's own; `obie_store_evictions_total` | `TestCapBoundsFloodFromTrustedPeer` and the other `TestCap…` in `internal/store` |
+| Stored verdicts | `store.max_indicators`, default 1,000,000; one that matters less is evicted, never this node's own ([a full store](#a-full-store)); `obie_store_evictions_total`, `obie_store_trusted_losses_total` | `TestCapBoundsFloodFromTrustedPeer` and the other `TestCap…`, `TestFullStoreMakesRoom` in `internal/store`; `TestFullStoreKeepsAgreedBlocks` in `internal/daemon` |
 | Verdicts kept after they ended | of other publishers a tenth of `store.max_indicators` (at least 1,000) revoked and as many expired ones, for `store.ended_retention` (default 30 days) after their expiry; beyond it only this node's own are kept; `obie_store_ended_verdicts` | `TestEndedVerdictsAreCapped` in `internal/store` |
 | Admin request bodies | 1 MiB (reports, revocations), 16 KiB (overrides); 413 beyond | `internal/admin` |
 | HTTP timeouts and headers | read header 5 s, read 10 s, write 30 s, idle 60 s, headers 16 KiB, on every server | `internal/httpserver` |
@@ -267,8 +267,8 @@ under 1 % of a core and 1 MiB of disk; with 10,000 verdicts and 5,000 blocks,
   other, so in the end the node no longer held both verdicts on an address
   at the same time, and it blocked nothing: up to about 12,000 blocks before,
   none at the end. A flood from a trusted peer can do that on a server of any
-  size; a lower limit makes it sooner. Alert on
-  `obie_store_evictions_total`.
+  size; a lower limit makes it sooner. *Changed since:* such blocks
+  [stay now](#a-full-store). Alert on `obie_store_trusted_losses_total`.
 - **Reports of peers without trust** cost about the same. On the 1 GB server,
   96,000 verdicts of two peers with weight 0 in under 5 minutes took the node
   to 313 MiB at the most (32 %), ended no process and left every WordPress
@@ -297,6 +297,32 @@ Adding the counts up takes `obied` 15 ms per pass over 100,000 entries, of
 which every tenth dropped something, and about 180 bytes of memory per entry.
 Saving 100,000 new blocks at once takes 0.2 s. `go test -bench . -run '^$'
 ./internal/tally` measures these.
+
+## A full store
+
+A store that holds `store.max_indicators` verdicts keeps those that blocks
+need and takes a new one only in place of one that matters less
+([ADR 0054](../adr/0054-what-a-full-store-keeps.md)). Measured on the test
+machine above on 2026-12-24 with 1,000,000 verdicts on disk, half of them two
+each on an address and half alone:
+
+| Step | Cost |
+|---|---:|
+| Storing a verdict that replaces another | 50 µs |
+| Refusing one for which there is no room | 21 µs |
+| Memory of the index that finds the one to replace | 179 MiB |
+| Reading the index at the start | 5.6 s |
+| Ranking all verdicts anew after a reload | 0.3 s |
+
+With 100,000 verdicts a node took as much memory as before the index, within
+the spread of the measurement (426 and 422 MiB at rest, `make resources`).
+On a mesh of real nodes with `store.max_indicators: 400`, two peers reported
+the same 250 addresses, one at more than twice the speed of the other and 300
+more. Before, the blocks rose to about 130 and fell to none; now they rise to
+200, which is what 400 verdicts can hold, and stay.
+
+`go test -bench FullStore -benchtime 20000x -run '^$' ./internal/store`
+measures these.
 
 ## Console
 

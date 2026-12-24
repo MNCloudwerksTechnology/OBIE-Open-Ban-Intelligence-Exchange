@@ -47,9 +47,10 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_admin_requests_total` | counter | `endpoint`, `code` | Admin API requests by endpoint pattern (e.g. `POST /v1/reports`; `unmatched` for none) and HTTP status. |
 | `obie_allowlist_hosts` | gauge | `state` (`ok`, `unresolved`) | Host names in `allowlist.hosts`; the last known addresses of an unresolved one stay protected. |
 | `obie_allowlist_sets` | gauge | `state` (`ok`, `stale`, `unreadable`) | [Provider sets](configuration.md#provider-sets) in `allowlist.sets`; the networks last read stay protected in every state. |
-| `obie_store_events_total` | counter | `result` | Events passed to the store, by outcome; `full` counts verdicts refused because the store was full and they would have expired first, `refused` events refused because the disk was full or read-only, `revoke_full` [revocations](../glossary.md#revocation) of verdicts the node had not seen, not kept because it holds the most of them (`obie_store_early_revocations`). |
-| `obie_store_verdict_records` | gauge | | Verdicts the store holds (active, revoked or expired but not yet swept), bounded by `store.max_indicators`. |
-| `obie_store_evictions_total` | counter | | Stored verdicts evicted, the one expiring first each, to keep the store within `store.max_indicators`. |
+| `obie_store_events_total` | counter | `result` | Events passed to the store, by outcome; `full` counts verdicts refused because the store was full of verdicts that matter more, `refused` events refused because the disk was full or read-only, `revoke_full` [revocations](../glossary.md#revocation) of verdicts the node had not seen, not kept because it holds the most of them (`obie_store_early_revocations`). |
+| `obie_store_verdict_records` | gauge | | Verdicts the store holds (active, revoked or expired but not yet swept), bounded by `store.max_indicators`; only this node's own can exceed it. |
+| `obie_store_evictions_total` | counter | | Stored verdicts evicted, the one that matters least each, to keep the store within `store.max_indicators`. |
+| `obie_store_trusted_losses_total` | counter | `how` (`evicted`, `refused`) | Verdicts of trusted publishers that were removed or not taken because the store is full: some addresses may not be blocked. Addresses that enough of them agree on stay blocked. |
 | `obie_store_early_revocations` | gauge | | Revocations the store keeps of verdicts it had not seen, in case these still arrive: at most a tenth of `store.max_indicators` (at least 1,000) of all untrusted publishers together, and of each trusted one. |
 | `obie_store_waiting_events` | gauge | `type` (`verdict`, `revoke`) | Events of this node that [wait to be sent](#events-waiting-to-be-sent) to its peers. |
 | `obie_store_writable` | gauge | | 1 while the store takes new events, 0 while its disk is full or read-only. |
@@ -78,6 +79,7 @@ rate(obie_events_received_total{outcome=~"invalid_.*"}[5m])  # peers sending gar
 rate(obie_enforcer_apply_total{result="error"}[5m]) > 0      # enforcement failing
 histogram_quantile(0.95, sum by (le) (rate(obie_propagation_delay_seconds_bucket[15m])))
 rate(obie_store_evictions_total[15m]) > 0                    # store full: a flood, or max_indicators too low
+increase(obie_store_trusted_losses_total[15m]) > 0           # store full, and trusted verdicts are lost
 obie_store_writable == 0                                     # disk full or read-only: no new verdicts
 obie_allowlist_sets{state!="ok"} > 0 or obie_allowlist_hosts{state="unresolved"} > 0  # look at the allow-list
 obie_store_disk_free_bytes < 2 * obie_store_disk_reserve_bytes  # soon

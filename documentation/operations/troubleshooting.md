@@ -220,7 +220,8 @@ degraded: 0 peers connected`.
   'mesh listening'` shows the addresses. Behind NAT, forward port 4001 and
   give peers the public address.
 - **Is the address resolvable?** A `/dns4/` name is resolved at every
-  dial; check it with `getent hosts obie.friend.example`.
+  dial; check it with `getent hosts obie.friend.example`. Meanwhile the
+  address it last resolved to stays protected from blocking.
 
 After a failed dial the node retries with a backoff of up to five minutes,
 so a fixed problem can take that long to heal; `sudo systemctl restart

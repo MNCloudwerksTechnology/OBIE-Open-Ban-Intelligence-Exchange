@@ -30,9 +30,11 @@ blocks that are valid at that moment, not those from before the stop.
 
 ### If the node does not answer
 
-`obiectl stop-blocking` waits 3 seconds for the node. Without an answer,
+`obiectl stop-blocking` waits 4 seconds for the node. Without an answer,
 and as root, it does both parts itself: it creates the stop file, then
-removes the table `inet obie`. It finds the state directory in
+removes the table `inet obie`. Neither the node nor `obiectl` waits for a disk
+that does not answer: the blocks go first, and a warning says that a restart
+would lose the stop. It finds the state directory in
 `/etc/obie/obie.yaml`, even if the file is invalid otherwise; name another
 one with `--state-dir`.
 

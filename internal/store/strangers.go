@@ -148,9 +148,18 @@ func (g *guests) full() bool {
 	return false
 }
 
-// SetTrusted replaces the publishers the operator trusts
-// (Options.Trusted), e.g. after a reload.
-func (s *DB) SetTrusted(peerIDs []string) { s.guests.setTrusted(peerIDs) }
+// SetTrusted replaces the publishers the operator trusts (Options.Trusted)
+// and what they must agree on (Options.Agreement), e.g. after a reload.
+func (s *DB) SetTrusted(peerIDs []string, agree Agreement) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.guests.setTrusted(peerIDs)
+	trusted := make(map[string]bool, len(peerIDs))
+	for _, id := range peerIDs {
+		trusted[id] = true
+	}
+	s.room.setPolicy(trusted, agree, s.opts.Now())
+}
 
 // countGuests counts the early revocations by publisher and the seen
 // markers, by their keys alone.

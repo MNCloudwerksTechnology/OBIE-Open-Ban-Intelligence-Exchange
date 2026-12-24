@@ -158,3 +158,74 @@ func TestRefreshSchedule(t *testing.T) {
 		t.Errorf("hosts = %+v", e)
 	}
 }
+
+// TestUnresolvedPeerStaysProtected: name resolution fails at a restart or at
+// a reload; the peer's last known address stays protected, whatever trusted
+// publishers report, and the node resolves the name again by itself
+// (WP-4191).
+func TestUnresolvedPeerStaysProtected(t *testing.T) {
+	const peer = "/dns4/peer.example.org/tcp/4001/p2p/" + publisherB
+	for _, restart := range []bool{true, false} {
+		t.Run(fmt.Sprintf("restart=%v", restart), func(t *testing.T) {
+			dir := t.TempDir()
+			newNode := func(lookup error) *reloadFixture {
+				f := newReloadFixture(t)
+				f.rl.env.Named = sovereignty.NewNamed(dir, f.rl.log)
+				f.rl.learned = func(a *sovereignty.Allowlist) { saveLearned(dir, a, f.rl.log) }
+				f.resolve(cdnAddr, lookup)
+				f.next.Mesh.Bootstrap = []string{peer}
+				f.next.Trust.Publishers = []config.Publisher{{PeerID: publisherA, Name: "a", Weight: 1}, {PeerID: publisherB, Name: "b", Weight: 1}}
+				if err := f.rl.reload(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				return f
+			}
+			f := newNode(nil)
+			if _, ok := f.rl.refreshAfter(); ok {
+				t.Error("a node whose peers resolve refreshes")
+			}
+			failure := context.DeadlineExceeded
+			if restart {
+				f = newNode(failure)
+			} else {
+				f.resolve("", failure)
+				if err := f.rl.reload(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, addr := range []string{cdnAddr, paymentAddr} {
+				f.putAs(t, fmt.Sprintf("01900000-0000-7000-8000-0000000000a%d", i), addr, publisherA)
+				f.putAs(t, fmt.Sprintf("01900000-0000-7000-8000-0000000000b%d", i), addr, publisherB)
+			}
+			wantState(t, f, cdnAddr, decision.StateAllowed)
+			wantState(t, f, paymentAddr, decision.StateBlock)
+			if !strings.Contains(f.logs.String(), "its last known addresses stay protected") {
+				t.Errorf("no warning:\n%s", f.logs)
+			}
+			if wait, ok := f.rl.refreshAfter(); !ok || wait != allowRetry.Std() {
+				t.Errorf("next try in %v, %v", wait, ok)
+			}
+
+			f.resolve(paymentAddr, nil) // the peer has moved
+			f.rl.refreshAllowlist(context.Background())
+			wantState(t, f, cdnAddr, decision.StateBlock)
+			wantState(t, f, paymentAddr, decision.StateAllowed)
+			if _, ok := f.rl.refreshAfter(); ok {
+				t.Error("still refreshing")
+			}
+			if l, err := sovereignty.LoadLearned(dir); err != nil || fmt.Sprint(l.Names["ip4 peer.example.org"]) != "["+paymentAddr+"]" {
+				t.Errorf("recorded %+v, %v", l, err)
+			}
+		})
+	}
+}
+
+// resolve makes every name resolve to addr, or fail with err.
+func (f *reloadFixture) resolve(addr string, err error) {
+	f.rl.env.LookupIP = func(context.Context, string, string) ([]netip.Addr, error) {
+		if err != nil {
+			return nil, err
+		}
+		return []netip.Addr{netip.MustParseAddr(addr)}, nil
+	}
+}

@@ -68,9 +68,9 @@ func (s *DB) erase(match func(string) bool) (out Erased, changes []Change, err e
 		var part Erased
 		var changed []Change
 		var requeued []*queued
-		verdicts := 0
+		var verdicts [][]byte
 		err := s.update(func(txn *badger.Txn) error {
-			part, changed, requeued, verdicts = Erased{}, nil, nil, 0
+			part, changed, requeued, verdicts = Erased{}, nil, nil, nil
 			for _, key := range batch {
 				if err := s.eraseEntry(txn, key, now, &part, &changed, &requeued, &verdicts); err != nil {
 					return err
@@ -81,7 +81,7 @@ func (s *DB) erase(match func(string) bool) (out Erased, changes []Change, err e
 		if err != nil {
 			return out, changes, err
 		}
-		s.addVerdicts(verdicts)
+		s.dropVerdicts(verdicts, now)
 		for _, q := range requeued {
 			q.Erase = true
 		}
@@ -162,18 +162,21 @@ func (s *DB) findErasable(match func(string) bool) ([][]byte, error) {
 
 // eraseEntry removes the entry at key and counts it.
 func (s *DB) eraseEntry(txn *badger.Txn, key []byte, now time.Time, out *Erased, changed *[]Change,
-	requeued *[]*queued, verdicts *int) error {
+	requeued *[]*queued, verdicts *[][]byte) error {
 	switch {
 	case hasPrefix(key, prefixVerdict):
 		rec, err := getRecord(txn, key)
 		if err != nil {
 			return ignoreNotFound(err)
 		}
-		removed, err := deleteIndex(txn, expiryKey(s.expiry(rec.Event), key))
+		index := expiryKey(s.expiry(rec.Event), key)
+		removed, err := deleteIndex(txn, index)
 		if err != nil {
 			return err
 		}
-		*verdicts -= removed
+		if removed > 0 {
+			*verdicts = append(*verdicts, index)
+		}
 		out.Verdicts++
 		if s.active(rec, now) {
 			*changed = append(*changed, Change{Key: rec.Event.Key(), Reason: ReasonRevoke})

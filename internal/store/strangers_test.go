@@ -133,7 +133,7 @@ func TestSetTrustedMovesEarlyRevocations(t *testing.T) {
 		early(t, db, clk, stranger(n), n, true)
 	}
 	early(t, db, clk, stranger(0), 10, false)
-	db.SetTrusted([]string{stranger(0)})
+	db.SetTrusted([]string{stranger(0)}, nil)
 	early(t, db, clk, stranger(0), 11, true)
 	early(t, db, clk, stranger(3), 12, true) // two strangers' are left
 	early(t, db, clk, pubB, 13, false)

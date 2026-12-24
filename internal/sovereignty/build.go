@@ -37,9 +37,9 @@ type Env struct {
 	// built-in entries, so that multi-node tests can block documentation
 	// addresses. Production nodes never set it.
 	OmitDocumentationRanges bool
-	// Named remembers the last known addresses of allowlist.hosts and
-	// allowlist.sets from one Build or Refresh to the next; nil remembers
-	// nothing.
+	// Named remembers the last known addresses of allowlist.hosts,
+	// allowlist.sets and the bootstrap peers' names from one Build or
+	// Refresh to the next; nil remembers nothing.
 	Named *Named
 }
 
@@ -78,14 +78,13 @@ func interfaceAddrs() ([]netip.Addr, error) {
 // those with an address in a roster file — the entries of allowlist.files,
 // and those of allowlist.hosts and allowlist.sets. An allow-list file that
 // cannot be read or holds an invalid line is an error; a host name that does
-// not resolve and a provider set that cannot be used keep what env.Named
-// knows of them. Interface addresses
-// and bootstrap names that cannot be determined are logged, skipped and
+// not resolve, a bootstrap peer's included, and a provider set that cannot be
+// used keep what env.Named knows of them. Interface addresses that cannot be
+// determined, and names and sets of which nothing is known, are logged and
 // kept as the allow-list's Warnings.
 func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (*Allowlist, error) {
 	var learned Learned
-	host := env.withDefaults() // Named keeps its own record
-	env = learned.recording(host)
+	env = learned.recording(env.withDefaults())
 	entries := Builtin()
 	if env.OmitDocumentationRanges {
 		entries = slices.Clone(builtin)
@@ -107,11 +106,13 @@ func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (
 		files = append(files, load)
 	}
 	self, selfWarnings := selfEntries(cfg.Mesh.Listen, env, log)
-	bootstrap, bootstrapWarnings := bootstrapEntries(ctx, cfg.Mesh.Bootstrap, env, log)
-	found := env.Named.load(ctx, cfg.Allowlist, host)
+	peers := env.Named.resolvePeers(ctx, cfg.Mesh.Bootstrap, env)
+	bootstrap, bootstrapWarnings := bootstrapEntries(peers)
+	learned.Names = peerNames(peers)
+	found := env.Named.load(ctx, cfg.Allowlist, env)
 	a := NewAllowlist(slices.Concat(entries, self, bootstrap, found.entries)...)
 	a.files, a.warnings, a.learned = files, slices.Concat(selfWarnings, bootstrapWarnings, found.warnings), learned
-	a.hosts, a.sets = found.hosts, found.sets
+	a.hosts, a.sets, a.peers = found.hosts, found.sets, peers
 	return a, nil
 }
 
@@ -321,40 +322,6 @@ func lookupAll(ctx context.Context, env Env, names [][2]string) map[[2]string]*l
 	}
 	wg.Wait()
 	return answers
-}
-
-// bootstrapEntries returns the IPs of the bootstrap peers, resolving DNS
-// names, and a warning for every name that did not resolve.
-func bootstrapEntries(ctx context.Context, bootstrap []string, env Env, log *slog.Logger) ([]Entry, []Warning) {
-	var names [][2]string
-	for _, s := range bootstrap {
-		if network, host, ok := multiaddrDNS(s); ok {
-			names = append(names, [2]string{network, host})
-		}
-	}
-	lookups := lookupAll(ctx, env, names)
-
-	var out []Entry
-	var warnings []Warning
-	for _, s := range bootstrap {
-		for _, addr := range multiaddrIPs(s) {
-			out = append(out, hostEntry(addr, SourceBootstrap, s))
-		}
-		network, host, ok := multiaddrDNS(s)
-		if !ok {
-			continue
-		}
-		l := lookups[[2]string{network, host}]
-		if l.err != nil {
-			log.Warn("cannot resolve a bootstrap peer for the allow-list; it stays unprotected until the next reload", "address", s, "error", l.err)
-			warnings = append(warnings, Warning{Source: SourceBootstrap, Subject: s, Err: l.err})
-			continue
-		}
-		for _, a := range l.addrs {
-			out = append(out, hostEntry(a.Unmap(), SourceBootstrap, s))
-		}
-	}
-	return out, warnings
 }
 
 func hostEntry(addr netip.Addr, src Source, label string) Entry {
