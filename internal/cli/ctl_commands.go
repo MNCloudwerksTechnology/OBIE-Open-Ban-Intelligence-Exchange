@@ -118,7 +118,8 @@ score against the threshold, the number of publishers against the quorum,
 whether local autoblock, the allow-list or an override applies, and one row
 per publisher with its trust weight, confidence and share of the score.
 Publishers of one group count once; it says how each group counts, and
-whether that prevented a block. The address may also be written as an
+whether that prevented a block. For a block it shows who reported the
+address first and what the firewall dropped. The address may also be written as an
 indicator key, such as ipv4:203.0.113.7.`,
 			examples: []example{
 				{"Ask why an address is blocked, or why not:", "sudo obiectl explain 203.0.113.7"},
@@ -165,12 +166,33 @@ ends and the note you gave it.`,
 			usage:   []string{"[--limit <n>] [--json]"},
 			description: `Lists the addresses and ranges the enforcement backend applies, with when
 each block ends: first how many there are, then at most --limit of them.
+With enforce.backend: nftables it also shows how many packets each one
+dropped, and whether this node or another one reported the address first.
 In observe mode the list is empty. sudo nft list table inet obie shows
 what the kernel holds.`,
 			examples: []example{
 				{"See what the firewall blocks right now:", "sudo obiectl enforced"},
 			},
 		}, run: runEnforced},
+		{commandHelp: commandHelp{
+			name: "summary", group: groupLook,
+			summary: "sum up what the blocks did in a period, without naming anyone",
+			usage:   []string{"[--from <day>] [--to <day>] [--json]"},
+			description: `Counts, for a period of whole days (UTC), the addresses and ranges the
+firewall blocked, how many of them sent packets while they were blocked, and
+how many another node had reported first; and the packets dropped. It names
+no address, peer or group, so that you can pass it on. The default is the
+last 30 days with today.
+
+Ended blocks are kept for store.ended_retention (30 days by default); set it
+to 62d to sum up any whole month. It tells when the counts begin, and when
+packets may be missing from them. It needs enforce.backend: nftables.`,
+			examples: []example{
+				{"Sum up the last 30 days:", "sudo obiectl summary"},
+				{"Sum up one month:", "sudo obiectl summary --from 2026-11-01 --to 2026-11-30"},
+				{"The same for a report:", "sudo obiectl summary --from 2026-11-01 --to 2026-11-30 --json"},
+			},
+		}, run: runSummary},
 		{commandHelp: commandHelp{
 			name: "allow", group: groupDecide, operand: "address or range",
 			summary: "always allow an address or range: never block it",

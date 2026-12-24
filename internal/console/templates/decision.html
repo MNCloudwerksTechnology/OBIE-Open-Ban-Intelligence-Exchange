@@ -118,6 +118,14 @@
     <dt>Entry</dt>
     <dd>{{if $.Firewall.Href}}<a class="mono" href="{{$.Firewall.Href}}">{{.}}</a>{{else}}<span class="mono">{{.}}</span>{{end}}{{with $.Firewall.Expires.Text}}, until <time datetime="{{$.Firewall.Expires.ISO}}">{{.}}</time>{{end}}</dd>
     {{- end}}
+    {{- with .Firewall.First}}
+    <dt>First report</dt>
+    <dd>{{.}}</dd>
+    {{- end}}
+    {{- with .Firewall.Dropped}}
+    <dt>Dropped</dt>
+    <dd>{{.}}</dd>
+    {{- end}}
     {{- with .Firewall.Pass}}
     <dt>Last pass</dt>
     <dd>{{.}} <a href="/enforcement">What the firewall applies</a></dd>

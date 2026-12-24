@@ -77,6 +77,12 @@ func TestFirewallSummary(t *testing.T) {
 		"Entries applied=12 Decided blocks=14 Covered=2 Refused=1 Left out=0 Waiting=1" {
 		t.Errorf("facts = %s", got)
 	}
+	fine.Dropped = &DroppedFacts{IPv4: 1234, IPv6: 1, Since: decisionsNow}
+	all := buildFirewallSummary(decisionsNow, "enforce", &fine).Facts
+	if got := fmt.Sprint(all[len(all)-2:]); got != "[{Dropped, IPv4 1,234 packets since 2026-09-28 12:00:00 UTC } "+
+		"{Dropped, IPv6 1 packet since 2026-09-28 12:00:00 UTC }]" {
+		t.Errorf("dropped = %s", got)
+	}
 	observe := Firewall{Pass: &FirewallPass{Mode: "observe", At: decisionsNow}}
 	if n := len(buildFirewallSummary(decisionsNow, "observe", &observe).Facts); n != 4 {
 		t.Errorf("observe mode shows %d facts, want the settings and the pass", n)

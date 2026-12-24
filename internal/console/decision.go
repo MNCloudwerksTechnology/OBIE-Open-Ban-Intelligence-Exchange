@@ -116,6 +116,8 @@ type firewallView struct {
 	// that entry ends; Href links to the explanation of a wider one.
 	Entry, Href string
 	Expires     timestamp
+	// First says who reported it first, Dropped what the entry dropped.
+	First, Dropped string
 	// Pass says when the last enforcement pass ran, and in which mode.
 	Pass string
 }
@@ -335,7 +337,7 @@ func sourceText(source string) string {
 // in the node mode mode.
 func newFirewallView(ex *Explanation, fw *Firewall, mode string, now time.Time) firewallView {
 	cov, block := &ex.Firewall, ex.State == StateBlock
-	var v firewallView
+	v := firewallView{First: firstReportText(ex.First), Dropped: droppedText(ex.Block)}
 	if pass := fw.Pass; pass != nil {
 		v.Pass = fmt.Sprintf("Last enforcement pass: %s, in %s mode.", stamp(pass.At).Text, pass.Mode)
 		if fw.Facts.Failures > 0 {

@@ -53,6 +53,12 @@ type DecisionResponse struct {
 	// indicator is not blocked only because a group counts once (ADR 0039).
 	Groups               []GroupResponse `json:"groups,omitempty"`
 	GroupsPreventedBlock bool            `json:"groups_prevented_block,omitempty"`
+	// FirstReport is the first report that counts; omitted without one, and
+	// in GET /v1/decisions for what is not blocked.
+	FirstReport *FirstReport `json:"first_report,omitempty"`
+	// Entry is the firewall's entry that holds the indicator, its own or a
+	// wider one; only in an explanation.
+	Entry *EnforcedEntry `json:"entry,omitempty"`
 	// Sovereignty reports the effect of the allow-list and overrides.
 	Sovereignty *SovereigntyResponse `json:"sovereignty,omitempty"`
 }

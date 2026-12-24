@@ -38,6 +38,28 @@ PREFIX           EXPIRES               REMAINING
 		!strings.HasSuffix(out.String(), "1h30m0s\n\nShowing 1 of 3 entries. See them all with --limit 0, or use --json.\n") {
 		t.Errorf("limited table =\n%s, %v", out.String(), err)
 	}
+	// A backend that drops packets counts them.
+	out.Reset()
+	first := now.Add(-time.Hour)
+	counted := &admin.EnforcedResponse{Mode: "enforce", Dropped: &admin.DroppedResponse{Since: now, IPv4: admin.CountResponse{Packets: 9}},
+		Entries: []admin.EnforcedEntry{
+			{Prefix: "198.51.100.7/32", ExpiresAt: now.Add(time.Minute), Dropped: &admin.CountResponse{Packets: 7, Bytes: 420},
+				FirstReport: &admin.FirstReport{By: admin.ReportedByPeer, At: &first}},
+			{Prefix: "198.51.100.8/32", ExpiresAt: now.Add(time.Minute), FirstReport: &admin.FirstReport{By: admin.ReportedByOperator}},
+		}}
+	if err := writeEnforcedTable(&out, counted, now, 0); err != nil {
+		t.Fatal(err)
+	}
+	want = `Entries applied: 2
+Packets dropped since 2026-09-28T12:00:00Z: 9 IPv4, 0 IPv6
+
+PREFIX           EXPIRES               REMAINING  DROPPED  FIRST REPORT
+198.51.100.7/32  2026-09-28T12:01:00Z  1m0s       7        another node, 2026-09-28T11:00:00Z
+198.51.100.8/32  2026-09-28T12:01:00Z  1m0s       -        operator
+`
+	if out.String() != want {
+		t.Errorf("table with counts =\n%s\nwant\n%s", out.String(), want)
+	}
 	for mode, want := range map[string]string{
 		"enforce": "No entries applied.\n",
 		"observe": "No entries applied: the node is in observe mode.\n",

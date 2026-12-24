@@ -92,6 +92,12 @@ func writeExplanation(w io.Writer, d *admin.DecisionResponse) error {
 			_, _ = fmt.Fprintf(tw, "Override note:\t%s\n", s.OverrideNote)
 		}
 	}
+	if d.FirstReport != nil {
+		_, _ = fmt.Fprintf(tw, "First report:\t%s\n", firstReportText(d.FirstReport))
+	}
+	if e := d.Entry; e != nil {
+		_, _ = fmt.Fprintf(tw, "Firewall entry:\t%s\n", entryText(e))
+	}
 	_, _ = fmt.Fprintf(tw, "Evaluated:\t%s\n", formatTime(d.EvaluatedAt))
 	if err := tw.Flush(); err != nil {
 		return err
@@ -120,6 +126,25 @@ func writeExplanation(w io.Writer, d *admin.DecisionResponse) error {
 			orDash(p.Protocol), orDash(p.Reason), formatTime(p.IssuedAt), formatTime(p.ExpiresAt))
 	}
 	return tw.Flush()
+}
+
+// entryText says what the firewall entry e holds and did.
+func entryText(e *admin.EnforcedEntry) string {
+	s := e.Prefix
+	if e.BlockedSince != nil {
+		s += ", blocked since " + formatTime(*e.BlockedSince)
+	}
+	switch {
+	case e.Dropped == nil:
+	case e.Dropped.Packets == 0:
+		s += ", no packets dropped"
+	default:
+		s += fmt.Sprintf(", %d packets dropped", e.Dropped.Packets)
+		if e.LastDroppedAt != nil {
+			s += ", the last by " + formatTime(*e.LastDroppedAt)
+		}
+	}
+	return s
 }
 
 // groupText says how a group of publishers counts.

@@ -29,6 +29,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/statedir"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
+	"github.com/MNCloudwerksTechnology/obie/internal/tally"
 	"github.com/MNCloudwerksTechnology/obie/internal/verdicts"
 	"github.com/MNCloudwerksTechnology/obie/internal/version"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
@@ -228,6 +229,13 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	if err != nil {
 		return err
 	}
+	// What the blocks drop is counted where the backend counts (ADR 0040).
+	counts := &blockCounts{}
+	var tallySink enforce.Tally
+	if _, ok := backend.(enforce.Meter); ok {
+		counts.tally = tally.New(db, tally.Options{Retention: cfg.Store.EndedRetention.Std()}, logs.Logger(tally.Name))
+		tallySink = counts.tally
+	}
 	var reconciler *enforce.Reconciler
 	gate = enforce.NewGate(cfg.Node.Mode, func() { reconciler.Trigger() }, logs.Logger(enforceComponent))
 	reconciler = enforce.NewReconciler(gate, backend, enforce.Options{
@@ -235,11 +243,13 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		MaxEntries: cfg.Enforce.MaxEntries,
 		Interval:   cfg.Enforce.ReconcileInterval.Std(),
 		Allowlist:  engine.Allowlist,
+		Tally:      tallySink,
 	}, logs.Logger(enforceComponent))
+	counts.reconciler = reconciler
 	engine.Subscribe(gate.Handle)
 	facts = &consoleFacts{mesh: m, engine: engine, reconciler: reconciler, store: db, loads: loads, enforce: cfg.Enforce, now: time.Now}
 	peers = &consolePeers{mesh: m, engine: engine, store: db, now: time.Now}
-	decisions.engine, decisions.reconciler = engine, reconciler
+	decisions.engine, decisions.reconciler, decisions.counts = engine, reconciler, counts
 	verdictSource.engine, rules.engine = engine, engine
 	// The audit log opens before the engine starts and closes after
 	// everything that writes to it has stopped.
@@ -248,6 +258,10 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	}
 	subscribeAudit(engine, auditLog)
 	mgr.Register(engine)
+	// The reconciler reads the last counts when it stops.
+	if counts.tally != nil {
+		mgr.Register(counts.tally)
+	}
 	mgr.Register(reconciler)
 	metricsListen := cfg.Metrics.Listen
 	if opts.Testing.MetricsListen != "" {
@@ -287,7 +301,9 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 			if err != nil {
 				return admin.DecisionResponse{}, err
 			}
-			return explanationResponse(d), nil
+			resp := explanationResponse(d)
+			counts.explain(&d, &resp)
+			return resp, nil
 		},
 		Decisions: func(state string) []admin.DecisionResponse {
 			ds := engine.Decisions(decision.State(state))
@@ -298,11 +314,10 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 			return out
 		},
 		Overrides: overrides,
-		Enforced: func(ctx context.Context) ([]admin.EnforcedEntry, error) {
-			return enforcedEntries(ctx, reconciler)
-		},
-		Verdicts: audited,
-		Console:  consoleService{console: con},
+		Enforced:  counts.enforced,
+		Summary:   counts.summarize(),
+		Verdicts:  audited,
+		Console:   consoleService{console: con},
 	}, logs.Logger(admin.Name)))
 
 	if err := mgr.Start(ctx); err != nil {
@@ -378,20 +393,6 @@ func newEnforcer(cfg config.Enforce, netns int, log *slog.Logger) (enforce.Enfor
 	}
 }
 
-// enforcedEntries lists the entries the backend applies as admin API wire
-// types.
-func enforcedEntries(ctx context.Context, rec *enforce.Reconciler) ([]admin.EnforcedEntry, error) {
-	entries, err := rec.Entries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]admin.EnforcedEntry, len(entries))
-	for i, e := range entries {
-		out[i] = admin.EnforcedEntry{Prefix: e.Prefix.String(), ExpiresAt: e.Expires.UTC()}
-	}
-	return out, nil
-}
-
 // multiaddrStrings returns the text form of addrs.
 func multiaddrStrings(addrs []ma.Multiaddr) []string {
 	out := make([]string, len(addrs))
@@ -465,6 +466,7 @@ func decisionResponse(d *decision.Decision) admin.DecisionResponse {
 		EvaluatedAt:    d.EvaluatedAt.UTC(),
 
 		GroupsPreventedBlock: d.GroupsPrevented,
+		FirstReport:          firstReportResponse(d.First),
 	}
 	if !d.ExpiresAt.IsZero() {
 		expires := d.ExpiresAt.UTC()
