@@ -30,7 +30,7 @@ inside() {
 	fi
 	version=$(fail2ban-client --version 2>&1 | sed -n 's/^Fail2Ban v\{0,1\}//p' | head -n 1)
 	cd /obie
-	OBIE_REQUIRE_FAIL2BAN=1 /check/action.test -test.v -test.run '^(TestActionWithRealFail2Ban|TestFail2BanAcceptsAction|TestWebFilters|TestWebFiltersLongLine|TestWebJails)$'
+	OBIE_REQUIRE_FAIL2BAN=1 /check/action.test -test.v -test.run '^(TestActionWithRealFail2Ban|TestFail2BanAcceptsAction|TestWebFilters|TestWebFiltersUnknownValue|TestWebFiltersLongLine|TestWebJails)$'
 	echo "Fail2Ban $version: ok"
 }
 

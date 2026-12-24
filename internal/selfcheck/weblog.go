@@ -2,6 +2,7 @@ package selfcheck
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,7 @@ const (
 	nextWebLogFormat = "log in Caddy's default form, JSON with the time as a number and the request headers (" + webGuide + "#let-caddy-write-an-access-log), " +
 		"then test the filter: sudo fail2ban-regex %s obie-caddy-scan"
 	nextWebLogEmpty   = "open the website, then run the self-check again; if the log stays empty, Caddy logs elsewhere: set logpath in the jail (" + webGuide + ")"
+	nextFilterValue   = "correct the jail's filter: proxy is none, chain or left out, page is xmlrpc or left out (" + webGuide + "#say-what-is-in-front-of-caddy); then restart Fail2Ban"
 	nextTrustProxy    = "name the proxy in trusted_proxies in the Caddyfile and reload Caddy (" + webGuide + "#behind-a-proxy)"
 	nextTrustOrDirect = "if %s is a proxy or a content delivery network, name it in trusted_proxies in the Caddyfile and on the allow-list; " +
 		"if nothing is in front of Caddy, a client forges the header: set proxy=none in the jail's filter (" + webGuide + "#say-what-is-in-front-of-caddy)"
@@ -48,10 +50,16 @@ type webJail struct {
 	// skipsUntrusted and skipsInvented say what the filter leaves out, by its
 	// parameter proxy: undeclared both, chain the first, none neither.
 	skipsUntrusted, skipsInvented bool
+	// unknown is a parameter of the filter with a value it does not know.
+	unknown string
 }
 
 // jailSetting matches a setting of a jail in the dump of fail2ban-client -d.
 var jailSetting = regexp.MustCompile(`^\['(?:multi-)?set', '([^']+)', '(addfailregex|addignoreregex|addlogpath)', (.*)\]$`)
+
+// unknownValue matches what Fail2Ban leaves of a filter's parameter whose
+// value the filter does not know.
+var unknownValue = regexp.MustCompile(`<_(?:known|(page))_([^<>]*)>`)
 
 // webJails returns the jails among names whose filter reads Caddy's access
 // log, from the dump of fail2ban-client -d.
@@ -70,6 +78,9 @@ func webJails(dump string, names []string) []webJail {
 		switch m[2] {
 		case "addfailregex":
 			web[i] = web[i] || strings.Contains(m[3], `"logger":"http\\.log\\.access`)
+			if u := unknownValue.FindStringSubmatch(m[3]); u != nil {
+				jails[i].unknown = cmp.Or(u[1], "proxy") + "=" + u[2]
+			}
 		case "addignoreregex":
 			jails[i].skipsUntrusted = jails[i].skipsUntrusted || strings.Contains(m[3], "(?P<peer>")
 			jails[i].skipsInvented = jails[i].skipsInvented || strings.Contains(m[3], "(?P<client>")
@@ -92,9 +103,14 @@ func webJails(dump string, names []string) []webJail {
 // webFindings say whether the web jails can tell the visitors apart in the
 // logs they read.
 func (r *run) webFindings(jails []webJail) []finding {
+	var findings []finding
 	// Jails share a log; what one of them leaves out is worth a warning.
 	logs := map[string]webJail{}
 	for _, jail := range jails {
+		if jail.unknown != "" {
+			findings = append(findings, problem(fmt.Sprintf("the jail %s detects nothing: its filter does not know %s", jail.name, jail.unknown), nextFilterValue))
+			continue
+		}
 		for _, path := range jail.logs {
 			l := logs[path]
 			l.skipsUntrusted = l.skipsUntrusted || jail.skipsUntrusted
@@ -102,7 +118,6 @@ func (r *run) webFindings(jails []webJail) []finding {
 			logs[path] = l
 		}
 	}
-	var findings []finding
 	for _, path := range slices.Sorted(maps.Keys(logs)) {
 		findings = append(findings, r.webLogFindings(path, logs[path])...)
 	}

@@ -86,6 +86,8 @@ in front of Caddy, so tell the jails with the filter's parameter `proxy`:
 | not set | one proxy or content delivery network is in front, [set up as below](#behind-a-proxy) | The client that Caddy names counts. A request does not count if the proxy may not be trusted yet, or if the client may have chosen the address itself. |
 | `chain` | several proxies in a row are in front, all in `trusted_proxies` with `trusted_proxies_strict` | As above, but the client may be further back in the chain. |
 
+With any other value, the jail finds nothing, and the self-check says so.
+
 Without the parameter, an attacker who connects to Caddy directly can avoid
 the jails by adding such a header. So set `none` if nothing is in front, and
 otherwise let the server accept web traffic only from the proxy.

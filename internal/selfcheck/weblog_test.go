@@ -113,6 +113,22 @@ func TestCheckFail2BanWebLog(t *testing.T) {
 	}
 }
 
+// TestCheckFail2BanUnknownFilterValue: with a value the filter does not know,
+// Fail2Ban starts, and the jail matches nothing.
+func TestCheckFail2BanUnknownFilterValue(t *testing.T) {
+	for tag, text := range map[string]string{"<_known_direct>": "proxy=direct", "<_page_login>": "page=login"} {
+		h := newTestHost(t, "")
+		h.installFail2Ban(t, true)
+		dump := strings.Replace(webDump("none", h.dir), `'^\\s*"logger"`, `'`+tag+`^\\s*"logger"`, 1)
+		h.commands["fail2ban-client"] = func([]string) ([]byte, error) { return []byte(dump), nil }
+		h.commands["journalctl"] = func([]string) ([]byte, error) {
+			return []byte("reported 85.10.0.7 of jail obie-caddy-login to OBIE\n"), nil
+		}
+		h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
+		assertCheck(t, h.run(t, "fail2ban"), Problem, "the jail obie-caddy-login detects nothing: its filter does not know "+text, "correct the jail's filter")
+	}
+}
+
 func TestCheckFail2BanUnreadableWebLog(t *testing.T) {
 	h := newTestHost(t, "")
 	h.installFail2Ban(t, true)

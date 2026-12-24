@@ -96,6 +96,21 @@ func TestWebFilters(t *testing.T) {
 	}
 }
 
+// TestWebFiltersUnknownValue: a typing error in proxy must not switch off
+// the rules that keep a proxy from being reported.
+func TestWebFiltersUnknownValue(t *testing.T) {
+	conf := webConfig(t)
+	var log strings.Builder
+	for _, s := range webSamples(t) {
+		log.WriteString(s.line + "\n")
+	}
+	for _, filter := range []string{"obie-caddy-login[proxy=direct]", "obie-caddy-scan[proxy=caddy]", "obie-caddy-login[page=login]"} {
+		if got := matches(t, conf, filter, log.String()); len(got) != 0 {
+			t.Errorf("%s: found %d lines, want none", filter, len(got))
+		}
+	}
+}
+
 // TestWebFiltersLongLine: a client can send almost 1 MB of headers, which
 // must not occupy Fail2Ban for long.
 func TestWebFiltersLongLine(t *testing.T) {

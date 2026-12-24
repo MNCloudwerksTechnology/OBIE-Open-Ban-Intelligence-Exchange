@@ -68,9 +68,12 @@ a proxy missing in the configuration, or an attacker who added the header.
 - An operator who sets `proxy=none` although a proxy is in front, and does
   not list it, has it reported. The self-check warns once most requests
   carry a forwarding header.
-- A public proxy that adds no header, and is neither trusted by Caddy nor on
-  the allow-list, looks like a visitor and would be reported. The guide asks
-  to put every proxy on the allow-list.
+- A public proxy that adds no header and is not on the allow-list looks like
+  a visitor and would be reported, even if Caddy trusts it. The guide asks to
+  put every proxy on the allow-list.
+- With an unknown value of `proxy`, such as a typing error, a filter matches
+  nothing, and the self-check reports a problem: Fail2Ban itself would accept
+  the value and drop the rules that protect proxies.
 - Behind a content delivery network the verdict is right, but no packet
   carries the address: only the network itself can block it there.
 - A web page can make its visitors' browsers send requests to another site.
