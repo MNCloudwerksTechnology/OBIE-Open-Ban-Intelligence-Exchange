@@ -23,6 +23,18 @@ func newAccessPolicy(group string, log *slog.Logger) peercred.Policy {
 	return p
 }
 
+// newReadPolicy returns the policy that admits the members of
+// admin.read_only_group.
+func newReadPolicy(group string, log *slog.Logger) peercred.Policy {
+	p, err := peercred.NewPolicy(group)
+	if err != nil {
+		log.Warn("read-only group not found; nobody has read-only access to the admin API", "group", group, "error", err,
+			"next", "create the group, sudo groupadd --system "+group+
+				", or set admin.read_only_group to an existing one; then restart the node: sudo systemctl restart obied")
+	}
+	return p
+}
+
 // credKey is the context key of a connection's peer credentials.
 type credKey struct{}
 
@@ -52,8 +64,9 @@ func withOrigin(r *http.Request) context.Context {
 
 // authorize answers 403 to requests whose peer the policy does not allow,
 // and to requests whose peer credentials are unknown, unless the platform
-// cannot report them.
-func authorize(p peercred.Policy, next http.Handler, log *slog.Logger) http.Handler {
+// cannot report them. A peer that only readers allows gets the calls of the
+// class AccessRead: the router refuses it the others.
+func authorize(p, readers peercred.Policy, next http.Handler, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		res, ok := r.Context().Value(credKey{}).(credResult)
 		switch {
@@ -62,13 +75,15 @@ func authorize(p peercred.Policy, next http.Handler, log *slog.Logger) http.Hand
 		case !ok || res.err != nil:
 			log.Warn("refusing an admin API request with unknown peer credentials", "error", res.err)
 			http.Error(w, "forbidden: cannot verify the peer credentials of this connection", http.StatusForbidden)
-		case !p.Allows(res.cred, log):
+		case p.Allows(res.cred, log):
+			next.ServeHTTP(w, r)
+		case readers.GID >= 0 && readers.Allows(res.cred, log):
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), readOnlyKey{}, readers.Group)))
+		default:
 			log.Warn("refusing an admin API request", "uid", res.cred.UID, "gid", res.cred.GID, "pid", res.cred.PID,
 				"method", r.Method, "path", r.URL.Path)
 			http.Error(w, fmt.Sprintf("forbidden: uid %d is neither root nor a member of group %q; run obiectl as root or as a member of that group",
 				res.cred.UID, p.Group), http.StatusForbidden)
-		default:
-			next.ServeHTTP(w, r)
 		}
 	})
 }

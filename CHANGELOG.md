@@ -8,6 +8,26 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Added
 
+- **Nothing you withdraw gets lost in a burst.** The node sends its own
+  events no faster than peers accept them, 8 a second by default
+  (`mesh.send_limit`), withdrawals before reports. What waits is on disk and
+  survives a restart; `obiectl status`, `GET /v1/outgoing` and
+  `obie_store_waiting_events` say how much that is. Until now peers ignored
+  part of a large burst for good and kept verdicts that had been withdrawn
+  ([ADR 0050](documentation/adr/0050-paced-persistent-sending.md)).
+- **One limit for how long addresses stay.** `node.retention` limits the age
+  of every stored address: verdicts, withdrawals, ended verdicts and blocks,
+  expired overrides and the audit log, which the node then rotates itself. The
+  default `none` keeps everything as before
+  ([ADR 0051](documentation/adr/0051-retention-limit-and-erasure.md)).
+- **Erase an address.** `obiectl erase <address>` withdraws this node's verdict
+  and removes the address from the database, the firewall and the audit log. It
+  prints what was removed and records the erasure without the address.
+- **A clean exit.** `obiectl revoke --all` withdraws everything the node
+  published, waits until it was sent and lists what was not.
+- **[Privacy page](documentation/operations/privacy.md).** Every place that
+  stores addresses, with its purpose, duration and recipients, and what other
+  nodes keep.
 - **Emergency stop.** `obiectl stop-blocking` removes every block within
   seconds and keeps the node from blocking until
   `obiectl release-blocking` or an optional time limit; restarts, reboots
@@ -72,7 +92,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   keeps and accepts, also per address, and `mesh.relay_peers` how many get
   every event at once; before, both were fixed at a few dozen
   ([Size a hub](documentation/operations/federation.md#size-a-hub),
-  [ADR 0050](documentation/adr/0050-hub-capacity.md)). The defaults are
+  [ADR 0052](documentation/adr/0052-hub-capacity.md)). The defaults are
   unchanged. `obie_peers_refused_total` counts refusals by every limit;
   `obie_peers_trimmed_total` and `obie_gossip_unsent_total` are new.
 
@@ -82,6 +102,29 @@ All notable changes to OBIE are recorded in this file. The format follows
   `obiectl explain`, the console and `obie_enforcer_dropped_packets_total` show
   it; `obiectl summary` sums up a period without naming anyone
   ([ADR 0044](documentation/adr/0044-counting-what-blocks-drop.md)).
+- **A stable interface for programs.** The calls of the admin API are now
+  stable and described for machines
+  (`documentation/spec/admin-api-1.openapi.json`). `obiectl reload --json` and
+  the call behind it answer with what applies, what waits for a restart and a
+  digest of the configuration, or with every problem of the configuration,
+  roster and allow-list files. The status has that digest, when the
+  configuration was loaded, the last rejected reload and the settings that
+  wait for a restart; `obie_config_last_reload_success` and
+  `obie_config_last_reload_timestamp_seconds` show the last reload
+  ([Automation](documentation/operations/automation.md),
+  [ADR 0048](documentation/adr/0048-stable-admin-api-and-read-only-access.md)).
+- **Read-only access.** Members of the optional `admin.read_only_group` can
+  read everything through the admin socket but the web console's token, and
+  change nothing. The rights of `admin.socket_group` are unchanged.
+
+- **Attacks on WordPress behind Caddy.** The release brings Fail2Ban filters
+  and jails for password guessing (`obie-caddy-login`, `obie-caddy-xmlrpc`)
+  and vulnerability scans (`obie-caddy-scan`), each with a reason and MITRE
+  ID of its own. `install.sh` installs them switched off. They do not count
+  requests of a proxy that Caddy does not trust, and `obied self-check` names
+  that proxy, or a log the jails cannot read
+  ([guide](documentation/guides/web-attacks.md),
+  [ADR 0049](documentation/adr/0049-web-jails-and-client-addresses.md)).
 
 ### Changed
 
@@ -92,6 +135,12 @@ All notable changes to OBIE are recorded in this file. The format follows
   the table `inet obie` once, in one step.
 - A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones
   and protects the new addresses from blocking, without a restart.
+
+- The tests of the firewall, the emergency stop, blocking on trial and full
+  disks run on every pull request, and fail there instead of being skipped
+  where the machine does not allow them
+  ([Tests that need rights](CONTRIBUTING.md#tests-that-need-rights)). Several
+  runs of `make guides-check` and `make tutorial-check` can share a machine.
 
 ### Fixed
 

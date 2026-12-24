@@ -48,7 +48,7 @@ const (
 // each GiB it may use, and scales streams, protocols and services with the
 // same GiB. So for a set number of inbound connections, the limits are
 // those of the memory that belongs to it, whatever memory the server or its
-// container has (ADR 0050). auto are go-libp2p's own limits for this server.
+// container has (ADR 0052). auto are go-libp2p's own limits for this server.
 func resourceLimits(c config.Connections, auto rcmgr.ConcreteLimitConfig) rcmgr.ConcreteLimitConfig {
 	system := auto.ToPartialLimitConfig().System
 

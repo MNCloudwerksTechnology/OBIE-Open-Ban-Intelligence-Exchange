@@ -126,9 +126,34 @@ func runReport(ctx context.Context, client *admin.Client, args []string, stdout,
 func runRevoke(ctx context.Context, client *admin.Client, args []string, stdout, stderr io.Writer) int {
 	const program = "obiectl revoke"
 	fs := newFlagSet(program)
-	reason := fs.String("reason", "false_positive", "why the verdict is withdrawn, e.g. false_positive")
+	reason := fs.String("reason", "false_positive", "why the verdict is withdrawn; "+leavingReason+" if omitted with --all")
+	all := fs.Bool("all", false, "withdraw every active verdict of this node, and wait until the peers were told")
+	wait := fs.String("wait", "", "with --all, give up after this `duration` in which nothing was sent (default 1m)")
 	asJSON := fs.Bool("json", false, "print the revocations as JSON, for scripts")
-	target, code, done := parseOneArg(fs, args, "event ID, address or range", stdout, stderr)
+	positional, code, done := parseFlags(fs, args, stdout, stderr)
+	if done {
+		return code
+	}
+	if *all {
+		if len(positional) > 0 {
+			usageProblem(program, "give either --all or a single verdict, not both").write(stderr, program)
+			return ExitUsage
+		}
+		d, err := parseWait(*wait)
+		if err != nil {
+			usageProblem(program, "--wait: "+err.Error()).write(stderr, program)
+			return ExitUsage
+		}
+		if !flagSet(fs, "reason") {
+			*reason = leavingReason
+		}
+		return revokeAll(ctx, client, *reason, d, *asJSON, stdout, stderr)
+	}
+	if *wait != "" {
+		usageProblem(program, "--wait needs --all").write(stderr, program)
+		return ExitUsage
+	}
+	target, code, done := oneArg(program, positional, "event ID, address or range", stderr)
 	if done {
 		return code
 	}

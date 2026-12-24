@@ -228,7 +228,7 @@ func TestAuditedOverrides(t *testing.T) {
 func TestNewAuditLog(t *testing.T) {
 	gate := newReloadFixture(t).gate
 	mode := func() config.Mode { return gate.Mode() }
-	l := newAuditLog("", mode, slog.New(slog.DiscardHandler))
+	l := newAuditLog("", 0, mode, slog.New(slog.DiscardHandler))
 	if l == nil || l.Path() != "" {
 		t.Fatalf("newAuditLog without path = %v", l)
 	}
@@ -236,7 +236,7 @@ func TestNewAuditLog(t *testing.T) {
 	if r := l.Since(0, 10, func(*audit.Entry) bool { return true }); len(r.Entries) != 1 || r.Entries[0].Obie.Mode != "observe" {
 		t.Errorf("memory = %+v", r.Entries)
 	}
-	if l := newAuditLog("/var/log/obie/audit.jsonl", mode, slog.New(slog.DiscardHandler)); l.Path() != "/var/log/obie/audit.jsonl" {
+	if l := newAuditLog("/var/log/obie/audit.jsonl", 0, mode, slog.New(slog.DiscardHandler)); l.Path() != "/var/log/obie/audit.jsonl" {
 		t.Errorf("newAuditLog with path = %q", l.Path())
 	}
 }

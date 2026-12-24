@@ -70,7 +70,7 @@ func peerScoreParams(perAddress int) *pubsub.PeerScoreParams {
 // from the gossip of three heartbeats, each sent to a quarter of them, so a
 // hub whose peers have no other neighbors loses events. With more
 // relayPeers, the node takes every peer into its mesh up to that number
-// (ADR 0050).
+// (ADR 0052).
 func meshParams(relayPeers int) pubsub.GossipSubParams {
 	p := pubsub.DefaultGossipSubParams()
 	if relayPeers > p.Dhi {

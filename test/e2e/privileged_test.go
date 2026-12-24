@@ -4,7 +4,7 @@
 // test binary under `unshare -rn` (or `unshare -n` as root), so the host's
 // firewall and loopback are never touched; inside, every node programs a
 // network namespace of its own. If no namespace can be created, the
-// nftables test is skipped. See CONTRIBUTING.md.
+// nftables tests are skipped, or fail in CI. See CONTRIBUTING.md.
 package e2e
 
 import (
@@ -22,6 +22,7 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
+	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
 )
 
 // netnsEnv marks the re-executed test binary running in its own namespace.
@@ -74,7 +75,7 @@ func reexecIsolated() (code int, ok bool) {
 // and pass again after A revokes its verdict.
 func TestSignalToEnforcementNFTables(t *testing.T) {
 	if !isolated {
-		t.Skip("cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
+		testrights.Missing(t, "cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")
 	}
 	start := time.Now()
 	names := []string{"A", "B", "C"}

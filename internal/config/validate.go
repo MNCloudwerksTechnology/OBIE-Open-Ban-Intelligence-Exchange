@@ -50,9 +50,15 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 	if l := c.Node.MemoryLimit; l != 0 && l < MinMemoryLimit {
 		v.addf("node.memory_limit", "must be none or at least %s, got %s", MinMemoryLimit, l)
 	}
+	if r := c.Node.Retention; r != 0 && (r < MinRetention || r > MaxRetention) {
+		v.addf("node.retention", "must be none or lie between 1h and %s, got %s", MaxRetention, r)
+	}
 
 	v.absPath("admin.socket", c.Admin.Socket, false)
 	v.nonEmpty("admin.socket_group", c.Admin.SocketGroup)
+	if c.Admin.ReadOnlyGroup != "" && c.Admin.ReadOnlyGroup == c.Admin.SocketGroup {
+		v.addf("admin.read_only_group", "must differ from admin.socket_group (%s), whose members may change everything", c.Admin.SocketGroup)
+	}
 
 	for i, addr := range c.Mesh.Listen {
 		v.listenAddr(fmt.Sprintf("mesh.listen[%d]", i), addr)
@@ -65,6 +71,7 @@ func (c *Config) validate(lines lineMap, decodeProblems problems) error {
 	v.tokenBucket("mesh.rate_limit.peer", c.Mesh.RateLimit.Peer)
 	v.connections(c.Mesh.Connections)
 	v.between("mesh.relay_peers", c.Mesh.RelayPeers, DefaultRelayPeers, MaxConnections)
+	v.tokenBucket("mesh.send_limit", c.Mesh.SendLimit)
 	v.absPath("mesh.trace_path", c.Mesh.TracePath, true)
 
 	if c.Store.MaxIndicators < 1 {

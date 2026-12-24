@@ -162,7 +162,7 @@ func (s *DB) writable() error {
 	}
 	now := s.opts.Now()
 	for _, key := range slices.Sorted(maps.Keys(pending)) {
-		err := s.update(func(txn *badger.Txn) error { return replaceOverride(txn, key, pending[key], now) })
+		err := s.update(func(txn *badger.Txn) error { return s.replaceOverride(txn, key, pending[key], now) })
 		if err != nil {
 			return fmt.Errorf("store the override on %s set while the disk was full: %w", key, err)
 		}
@@ -200,7 +200,7 @@ func (s *DB) journalOverride(full error, key string, o *Override) error {
 // replaceOverride makes o the override on the indicator key, or removes it
 // if o is nil. An override that expired before now and is replaced is kept
 // as expired.
-func replaceOverride(txn *badger.Txn, indicator string, o *Override, now time.Time) error {
+func (s *DB) replaceOverride(txn *badger.Txn, indicator string, o *Override, now time.Time) error {
 	key := overrideKey(indicator)
 	old, err := deleteOverride(txn, key)
 	switch {
@@ -208,7 +208,7 @@ func replaceOverride(txn *badger.Txn, indicator string, o *Override, now time.Ti
 	case err != nil:
 		return err
 	case !old.Active(now):
-		if err := archiveOverride(txn, &old); err != nil {
+		if err := s.archiveOverride(txn, &old); err != nil {
 			return err
 		}
 	}
@@ -223,7 +223,7 @@ func replaceOverride(txn *badger.Txn, indicator string, o *Override, now time.Ti
 	if o.ExpiresAt.IsZero() {
 		return txn.SetEntry(e)
 	}
-	e.ExpiresAt = badgerExpiry(o.ExpiresAt.Add(OverrideRetention))
+	e.ExpiresAt = badgerExpiry(s.overrideExpiry(o))
 	if err := txn.SetEntry(e); err != nil {
 		return err
 	}

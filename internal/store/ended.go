@@ -257,6 +257,9 @@ func categoryOf(ev *obieproto.Event) string {
 // (ADR 0023).
 func (s *DB) archive(txn *badger.Txn, rec *record, state EndedState, rev *Revocation, kept *[]keptEnded) error {
 	ev := rec.Event
+	if !s.opts.Now().Before(s.endedExpiry(ev)) {
+		return nil // past Options.MaxAge
+	}
 	publisher := ev.Publisher.PeerID
 	key := endedKey(state, ev.Key(), publisher, categoryOf(ev))
 	_, err := txn.Get(key)
@@ -274,7 +277,7 @@ func (s *DB) archive(txn *badger.Txn, rec *record, state EndedState, rev *Revoca
 		return err
 	}
 	e := badger.NewEntry(key, data)
-	e.ExpiresAt = badgerExpiry(ev.ExpiresAt().Add(s.opts.EndedRetention))
+	e.ExpiresAt = badgerExpiry(s.endedExpiry(ev))
 	if err := txn.SetEntry(e); err != nil {
 		return err
 	}
@@ -300,7 +303,7 @@ func pendingOthers(kept []keptEnded, self string, state EndedState) int {
 // it reached its expiry at now unrevoked; a revoked one was kept when it
 // was revoked.
 func (s *DB) archiveExpired(txn *badger.Txn, rec *record, now time.Time, kept *[]keptEnded) error {
-	if rec.Revoked || !rec.Event.Expired(now) {
+	if rec.Revoked || !s.expired(rec.Event, now) {
 		return nil
 	}
 	return s.archive(txn, rec, EndedExpired, nil, kept)

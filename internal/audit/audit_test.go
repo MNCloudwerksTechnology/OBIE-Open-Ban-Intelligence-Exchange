@@ -133,6 +133,7 @@ func goldenRecords() []Record {
 			t0.Add(10*time.Minute), false),
 		Blocking(ActionBlockingTrialConfirmed, Origin{Via: OriginAdminAPI, UserID: "0", UserName: "root"}, "", time.Time{}, false),
 		Blocking(ActionBlockingTrialEnded, Origin{Via: "time-limit"}, "first time", time.Time{}, true),
+		AddressErased(map[string]int{"verdicts": 2, "audit_records": 7}, Origin{Via: OriginAdminAPI, UserID: "0", UserName: "root"}),
 	}
 }
 
@@ -140,7 +141,7 @@ func goldenRecords() []Record {
 // and so carry obie.indicator and rule.name.
 func aboutAddress(action Action) bool {
 	switch action {
-	case ActionPeerConnected, ActionPeerDisconnected, ActionConfigReloaded, ActionModeChanged,
+	case ActionAddressErased, ActionPeerConnected, ActionPeerDisconnected, ActionConfigReloaded, ActionModeChanged,
 		ActionBlockingStopped, ActionBlockingReleased, ActionBlockingTrialStarted, ActionBlockingTrialConfirmed, ActionBlockingTrialEnded:
 		return false
 	default:

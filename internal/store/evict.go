@@ -34,7 +34,7 @@ func (s *DB) makeRoom(txn *badger.Txn, ev *obieproto.Event, now time.Time, out *
 		switch {
 		case !ok:
 			return own || out.evicted > 0, nil
-		case !own && !at.Before(ev.ExpiresAt()):
+		case !own && !at.Before(s.expiry(ev)):
 			return out.evicted > 0, nil
 		}
 		change, err := s.evict(txn, index, now, out)
@@ -101,7 +101,7 @@ func (s *DB) evict(txn *badger.Txn, index []byte, now time.Time, out *outcome) (
 		return Change{}, txn.Delete(key)
 	case err != nil:
 		return Change{}, err
-	case rec.Event.ExpiresAt().Unix() != at.Unix():
+	case s.expiry(rec.Event).Unix() != at.Unix():
 		return Change{}, nil // stale index entry; the record has its own
 	}
 	if err := txn.Delete(key); err != nil {
@@ -114,8 +114,8 @@ func (s *DB) evict(txn *badger.Txn, index []byte, now time.Time, out *outcome) (
 		return Change{}, err
 	}
 	s.log.Debug("evicted verdict", "event", rec.Event.ID, "indicator", rec.Event.Key(),
-		"publisher", rec.Event.Publisher.PeerID, "expires_at", rec.Event.ExpiresAt())
-	if !rec.active(now) {
+		"publisher", rec.Event.Publisher.PeerID, "expires_at", s.expiry(rec.Event))
+	if !s.active(rec, now) {
 		// Revoked, or expired before the sweep came.
 		return Change{}, s.archiveExpired(txn, rec, now, &out.ended)
 	}

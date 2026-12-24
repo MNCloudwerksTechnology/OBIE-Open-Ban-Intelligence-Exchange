@@ -142,6 +142,7 @@ install.sh: installed /etc/obie/obie.yaml
 install.sh: installed /etc/systemd/system/obied-restore.service
 install.sh: installed /etc/systemd/system/obied.service
 install.sh: installed the Fail2Ban action /etc/fail2ban/action.d/obie.conf (override it in obie.local)
+install.sh: installed Fail2Ban jails for websites, switched off: /etc/fail2ban/jail.d/obie-web.conf
 install.sh: done. Next steps:
   1. Answer a few questions to write /etc/obie/obie.yaml:
        /usr/local/bin/obied setup
@@ -159,7 +160,7 @@ OBIE is now installed, and nothing runs yet. The installer created the
 user `obie` that the node will run as. It put the two programs into
 `/usr/local/bin`: `obied` is the node, `obiectl` is how you talk to it.
 It also installed an example configuration, the service and, as Fail2Ban
-is installed, OBIE's Fail2Ban action
+is installed, OBIE's Fail2Ban action and its jails for websites
 ([what it does in detail](operations/install.md#install-on-a-host-with-systemd)).
 
 If `curl` fails with `404`, check the version and the processor in the
@@ -880,6 +881,7 @@ sudo ./obie-0.1.0-linux-amd64/install.sh
 ```text
 …
 install.sh: installed the Fail2Ban action /etc/fail2ban/action.d/obie.conf (override it in obie.local)
+install.sh: installed Fail2Ban jails for websites, switched off: /etc/fail2ban/jail.d/obie-web.conf
 …
 ```
 

@@ -42,7 +42,7 @@ case "$status" in
 404)
 	body=$(jq -n --arg tag "$TAG" --argjson pre "$prerelease" '{
 		tag_name: $tag, name: ("OBIE " + $tag), prerelease: $pre,
-		body: "Static linux/amd64 and linux/arm64 builds of obied and obiectl with install.sh, the systemd unit, the example configuration and the Fail2Ban action; a CycloneDX SBOM per binary. Verify the downloads with `sha256sum -c SHA256SUMS`. See documentation/operations/install.md."
+		body: "Static linux/amd64 and linux/arm64 builds of obied and obiectl with install.sh, the systemd unit, the example configuration and the Fail2Ban action, filters and jails; a CycloneDX SBOM per binary. Verify the downloads with `sha256sum -c SHA256SUMS`. See documentation/operations/install.md."
 	}')
 	release=$(request POST "$api/repos/$REPO/releases" -H "Content-Type: application/json" -d "$body")
 	echo "publish-release: created release $TAG"

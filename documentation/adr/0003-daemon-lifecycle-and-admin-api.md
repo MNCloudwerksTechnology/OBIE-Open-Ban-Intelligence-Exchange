@@ -60,5 +60,7 @@ the start/stop contract has to exist before those subsystems do.
   when it is ready.*
 - Admin API types are internal; they may change together with `obiectl`
   until a later ADR declares them stable.
+- *Amended by [ADR 0048](0048-stable-admin-api-and-read-only-access.md)
+  (2026-12-24): the calls are stable, and an optional group may read only.*
 - `client_golang` pulls in `prometheus/common`, `procfs` and protobuf;
   govulncheck in `make ci` covers them.

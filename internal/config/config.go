@@ -8,6 +8,8 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -92,12 +94,18 @@ type Node struct {
 	// MemoryLimit is the memory the node should stay within; 0 for no
 	// limit (ADR 0047).
 	MemoryLimit Size `yaml:"memory_limit"`
+	// Retention is the most time the node keeps an address; 0 for no limit
+	// (ADR 0051).
+	Retention Retention `yaml:"retention"`
 }
 
 // Admin configures the local admin API used by obiectl.
 type Admin struct {
 	Socket      string `yaml:"socket"`
 	SocketGroup string `yaml:"socket_group"`
+	// ReadOnlyGroup is the group whose members may read through the admin
+	// API but change nothing; empty for none (ADR 0048).
+	ReadOnlyGroup string `yaml:"read_only_group"`
 }
 
 // Mesh configures the libp2p mesh.
@@ -111,19 +119,21 @@ type Mesh struct {
 	Membership Membership `yaml:"membership"`
 	// RateLimit bounds the events the node accepts from the mesh.
 	RateLimit RateLimit `yaml:"rate_limit"`
-	// Connections bounds the peers the node is connected to (ADR 0050).
+	// Connections bounds the peers the node is connected to (ADR 0052).
 	Connections Connections `yaml:"connections"`
 	// RelayPeers is the most peers the node passes every event on to at
 	// once. Peers beyond it learn of an event from the periodic gossip, and
-	// some never do; a hub sets it to the peers it serves (ADR 0050).
+	// some never do; a hub sets it to the peers it serves (ADR 0052).
 	RelayPeers int `yaml:"relay_peers"`
+	// SendLimit paces the node's own events; see gossip.SendLimit.
+	SendLimit TokenBucket `yaml:"send_limit"`
 	// TracePath is the file the node appends a line to for every copy of
 	// an event it receives and every event it publishes; empty for none
 	// (ADR 0032).
 	TracePath string `yaml:"trace_path"`
 }
 
-// Connections bounds the connections of the mesh (ADR 0050).
+// Connections bounds the connections of the mesh (ADR 0052).
 type Connections struct {
 	// Low and High are the marks of the connection manager: at High
 	// connected peers the node disconnects peers that the configuration does
@@ -318,6 +328,7 @@ func Default() Config {
 			},
 			Bootstrap:  []string{},
 			Membership: MembershipOpen,
+			SendLimit:  TokenBucket{EventsPerSecond: 8, Burst: 16},
 			RateLimit: RateLimit{
 				Publisher: TokenBucket{EventsPerSecond: 10, Burst: 50},
 				// A peer relays the events of many publishers.
@@ -376,16 +387,37 @@ func (f *File) Sets(key string) bool {
 // LoadFile reads, decodes and validates the file at path like Load, and
 // also returns which keys it sets, with the roster files it names. A
 // roster file that cannot be read is a *RosterError; its mistakes are
-// returned as *Error, like those of the file itself.
+// returned as *Error, like those of the file itself. If several files have
+// problems, one *Error lists them all.
 func LoadFile(path string) (*File, error) {
-	f, err := loadMain(path)
+	f, err := CheckFile(path)
 	if err != nil {
 		return nil, err
 	}
-	if f.rosters, err = readRosters(f.Config.Roster.Files); err != nil {
+	return f, nil
+}
+
+// CheckFile is LoadFile for a caller that also checks the other files the
+// configuration names: with an error it still returns what could be decoded,
+// nil if nothing could. Such a File must not be run.
+func CheckFile(path string) (*File, error) {
+	f, err := loadMain(path)
+	if f == nil {
 		return nil, err
 	}
-	return f, nil
+	paths := f.Config.Roster.Files
+	if err != nil { // a path that is no absolute one is already among the problems
+		paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !filepath.IsAbs(p) })
+	}
+	rosters, rosterErr := readRosters(paths)
+	f.rosters = rosters
+	switch {
+	case err == nil:
+		return f, rosterErr
+	case rosterErr == nil:
+		return f, err
+	}
+	return f, &Error{Problems: append(ProblemsOf(err), ProblemsOf(rosterErr)...)}
 }
 
 // NewFile returns cfg, which was not read from a file, with the roster
@@ -398,27 +430,31 @@ func NewFile(cfg *Config) (*File, error) {
 	return &File{Config: cfg, rosters: rosters}, nil
 }
 
-// loadMain reads the file at path without its roster files.
+// loadMain reads the file at path without its roster files. If it is only
+// invalid, the File holds what was decoded.
 func loadMain(path string) (*File, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- the operator chooses the config path.
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 	cfg, lines, err := parse(data)
-	if err != nil {
+	if cfg == nil {
 		return nil, err
 	}
-	return &File{Path: path, Config: cfg, set: lines}, nil
+	return &File{Path: path, Config: cfg, set: lines}, err
 }
 
 // Parse decodes YAML data over Default and validates the result.
 func Parse(data []byte) (*Config, error) {
 	cfg, _, err := parse(data)
-	return cfg, err
+	if err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 // parse is Parse, also returning the file line of every key path the data
-// sets.
+// sets. With an *Error of the values it returns what was decoded.
 func parse(data []byte) (*Config, lineMap, error) {
 	cfg := Default()
 	lines, decodeProblems, err := decode(data, &cfg)
@@ -427,8 +463,5 @@ func parse(data []byte) (*Config, lineMap, error) {
 	}
 	// Values that failed to decode keep their defaults, so validation still
 	// runs and every problem is reported in one pass.
-	if err := cfg.validate(lines, decodeProblems); err != nil {
-		return nil, nil, err
-	}
-	return &cfg, lines, nil
+	return &cfg, lines, cfg.validate(lines, decodeProblems)
 }

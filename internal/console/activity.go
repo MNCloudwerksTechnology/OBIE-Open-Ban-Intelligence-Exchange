@@ -43,6 +43,7 @@ var activityKinds = []activityKind{
 	{"overrides", "Overrides set or removed", []string{actionOverrideSet, actionOverrideRemoved}},
 	{"reports", "Reports of this node", []string{actionLocalReport}},
 	{"revocations", "Revocations of this node", []string{actionRevocation}},
+	{"erasures", "Addresses erased", []string{actionErased}},
 	{"peers", "Peers connecting or disconnecting", []string{actionPeerConnected, actionPeerDisconnected}},
 	{"reloads", "Configuration reloads", []string{actionConfigReloaded}},
 	{"mode", "Mode changes, stops and trials", []string{actionModeChanged, actionBlockingStopped, actionBlockingReleased,
@@ -60,6 +61,7 @@ const (
 	actionOverrideRemoved  = "override-removed"
 	actionLocalReport      = "local-report"
 	actionRevocation       = "revocation"
+	actionErased           = "address-erased"
 	actionPeerConnected    = "peer-connected"
 	actionPeerDisconnected = "peer-disconnected"
 	actionConfigReloaded   = "config-reloaded"
@@ -83,6 +85,7 @@ var actionNames = map[string]struct{ kind, one, many string }{
 	actionOverrideRemoved:  {"overrides", "Override removed", "overrides removed"},
 	actionLocalReport:      {"reports", "Reported by this node", "reports of this node"},
 	actionRevocation:       {"revocations", "Verdict revoked", "verdicts revoked"},
+	actionErased:           {"erasures", "Address erased", "addresses erased"},
 	actionPeerConnected:    {"peers", "Peer connected", "peers connected"},
 	actionPeerDisconnected: {"peers", "Peer disconnected", "peers disconnected"},
 	actionConfigReloaded:   {"reloads", "Configuration reloaded", "configuration reloads"},

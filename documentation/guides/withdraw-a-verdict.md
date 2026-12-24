@@ -71,6 +71,10 @@ Revoked verdict 01a0ef55-20f8-7627-97e6-0a7cd4dd1560 on ipv4:85.10.0.19 (revocat
 To withdraw a single verdict and keep your others on the same address,
 revoke it by its event ID, which `sudo obiectl show 85.10.0.19` lists.
 
+To withdraw everything your node published, for example before you remove
+it, use `sudo obiectl revoke --all`; the
+[uninstall guide](uninstall.md) shows it.
+
 ## Check that it worked
 
 The verdict is gone from your node's list:

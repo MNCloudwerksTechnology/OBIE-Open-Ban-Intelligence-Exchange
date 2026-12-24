@@ -201,7 +201,7 @@ func (s *DB) setSeen(txn *badger.Txn, ev *obieproto.Event, out *outcome) error {
 		return nil
 	}
 	seen := badger.NewEntry(seenKey(ev.ID), nil)
-	seen.ExpiresAt = badgerExpiry(ev.ExpiresAt())
+	seen.ExpiresAt = badgerExpiry(s.expiry(ev))
 	out.seen++
 	return txn.SetEntry(seen)
 }
@@ -212,5 +212,5 @@ func (s *DB) setEffect(txn *badger.Txn, ev *obieproto.Event, out *outcome) error
 	if s.guests.stranger(ev.Publisher.PeerID) {
 		return s.setSeen(txn, ev, out)
 	}
-	return setEvent(txn, ev)
+	return setEvent(txn, ev, s.expiry(ev))
 }

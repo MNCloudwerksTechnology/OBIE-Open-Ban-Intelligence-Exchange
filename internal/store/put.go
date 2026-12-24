@@ -35,9 +35,9 @@ func (r *record) first() time.Time {
 	return r.Event.IssuedAt.Time
 }
 
-// active reports whether the verdict counts at now.
-func (r *record) active(now time.Time) bool {
-	return !r.Revoked && !r.Event.Expired(now)
+// active reports whether the verdict of r counts at now.
+func (s *DB) active(r *record, now time.Time) bool {
+	return !r.Revoked && !s.expired(r.Event, now)
 }
 
 // outcome is what a Put changed.
@@ -59,15 +59,21 @@ type outcome struct {
 	// seen the number of seen markers written (ADR 0042).
 	early string
 	seen  int
+	// queue brings the outgoing queue in line with what was written; nil
+	// if nothing waits to be sent.
+	queue func()
 }
 
 // Put stores ev; see Store.
-func (s *DB) Put(ev *obieproto.Event) (bool, error) {
+func (s *DB) Put(ev *obieproto.Event) (bool, error) { return s.store(ev, false) }
+
+// store is Put and, if send is set, PutOutgoing.
+func (s *DB) store(ev *obieproto.Event, send bool) (bool, error) {
 	if err := checkEvent(ev); err != nil {
 		return false, err
 	}
 	now := s.opts.Now()
-	if ev.Expired(now) {
+	if s.expired(ev, now) {
 		s.counters.add(resultExpired)
 		return false, nil
 	}
@@ -82,7 +88,7 @@ func (s *DB) Put(ev *obieproto.Event) (bool, error) {
 	var syncErr error
 	err := s.update(func(txn *badger.Txn) error {
 		var err error
-		out, err = s.put(txn, ev, now)
+		out, err = s.put(txn, ev, now, send)
 		return err
 	})
 	if err == nil {
@@ -91,6 +97,9 @@ func (s *DB) Put(ev *obieproto.Event) (bool, error) {
 		s.guests.add(out.early, out.seen)
 		if out.evictedIndex != nil {
 			s.evictFrom = out.evictedIndex
+		}
+		if out.queue != nil {
+			out.queue()
 		}
 		// The operator, or Fail2Ban, is told that it took effect: a power
 		// loss must not undo that. Peers send their verdicts again.
@@ -138,7 +147,7 @@ func checkEvent(ev *obieproto.Event) error {
 	return nil
 }
 
-func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time) (outcome, error) {
+func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time, send bool) (outcome, error) {
 	for _, key := range [][]byte{eventKey(ev.ID), seenKey(ev.ID)} {
 		_, err := txn.Get(key)
 		switch {
@@ -152,8 +161,21 @@ func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time) (outcome, 
 	if ev.Type == obieproto.TypeRevoke {
 		apply = s.putRevoke
 	}
+	var own *record
+	if send {
+		var err error
+		if own, err = getRecord(txn, verdictKey(ev.Key(), ev.Publisher.PeerID)); err != nil && !errors.Is(err, ErrNotFound) {
+			return outcome{}, err
+		}
+	}
 	out, err := apply(txn, ev, now)
-	if err != nil || out.result == resultAccepted {
+	if err != nil {
+		return out, err
+	}
+	if out.result == resultAccepted {
+		if send {
+			err = s.enqueue(txn, ev, own, now, &out)
+		}
 		return out, err
 	}
 	// Remember the ignored event's ID until it expires, so replays are
@@ -172,7 +194,7 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 	}
 	// A record past its expiry is kept for Options.EndedRetention, but no
 	// verdict supersedes an ended one (ADR 0023).
-	if cur != nil && !cur.Event.Expired(now) && !newer(ev, cur.Event) {
+	if cur != nil && !s.expired(cur.Event, now) && !newer(ev, cur.Event) {
 		return outcome{result: resultStale}, nil
 	}
 	var out outcome
@@ -185,7 +207,7 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 	}
 
 	rec := record{Event: ev}
-	if cur != nil && cur.active(now) {
+	if cur != nil && s.active(cur, now) {
 		if first := cur.first(); first.Before(ev.IssuedAt.Time) {
 			rec.First = &first
 		}
@@ -195,14 +217,14 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 	if err != nil {
 		return outcome{}, err
 	}
-	if err := setEvent(txn, ev); err != nil {
+	if err := setEvent(txn, ev, s.expiry(ev)); err != nil {
 		return outcome{}, err
 	}
 	if cur != nil {
 		if err := s.archiveExpired(txn, cur, now, &out.ended); err != nil {
 			return outcome{}, err
 		}
-		removed, err := deleteIndex(txn, expiryKey(cur.Event.ExpiresAt(), key))
+		removed, err := deleteIndex(txn, expiryKey(s.expiry(cur.Event), key))
 		if err != nil {
 			return outcome{}, err
 		}
@@ -223,7 +245,7 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 	}
 
 	out.result = resultAccepted
-	if !rec.Revoked || (cur != nil && cur.active(now)) {
+	if !rec.Revoked || (cur != nil && s.active(cur, now)) {
 		out.changes = append(out.changes, Change{Key: ev.Key(), Reason: ReasonVerdict})
 	}
 	return out, nil
@@ -272,7 +294,7 @@ func earlyRevocations(txn *badger.Txn, ev *obieproto.Event) (revoked bool, rev *
 // over must not leave an event each time. The events of trusted publishers
 // stay until they expire.
 func (s *DB) forgetSuperseded(txn *badger.Txn, ev *obieproto.Event, now time.Time, out *outcome) error {
-	if !s.guests.stranger(ev.Publisher.PeerID) || ev.Expired(now) {
+	if !s.guests.stranger(ev.Publisher.PeerID) || s.expired(ev, now) {
 		return nil
 	}
 	if err := txn.Delete(eventKey(ev.ID)); err != nil {
@@ -298,6 +320,15 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 	target, err := getEvent(txn, ev.Revokes)
 	if errors.Is(err, ErrNotFound) {
 		var out outcome
+		// Seen but not stored: the verdict was ignored, replaced or erased,
+		// and will not be stored any more. What it was about is not either.
+		switch _, err := txn.Get(seenKey(ev.Revokes)); {
+		case err == nil:
+			out.result = resultAccepted
+			return out, s.setSeen(txn, ev, &out)
+		case !errors.Is(err, badger.ErrKeyNotFound):
+			return outcome{}, err
+		}
 		switch _, err := txn.Get(revokeKey(ev.Revokes, ev.Publisher.PeerID)); {
 		case err == nil: // it replaces an earlier one
 		case !errors.Is(err, badger.ErrKeyNotFound):
@@ -308,7 +339,7 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 			out.early = ev.Publisher.PeerID
 		}
 		mark := badger.NewEntry(revokeKey(ev.Revokes, ev.Publisher.PeerID), []byte(ev.Key()))
-		mark.ExpiresAt = badgerExpiry(ev.ExpiresAt())
+		mark.ExpiresAt = badgerExpiry(s.expiry(ev))
 		if err := txn.SetEntry(mark); err != nil {
 			return outcome{}, err
 		}
@@ -355,7 +386,7 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 		// Superseded by a newer verdict or already revoked: nothing active changes.
 		return out, nil
 	}
-	wasActive := cur.active(now)
+	wasActive := s.active(cur, now)
 	cur.Revoked = true
 	if out.verdicts, err = s.setRecord(txn, key, cur); err != nil {
 		return outcome{}, err
@@ -369,20 +400,19 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 	return out, nil
 }
 
-// setEvent stores ev under its ID until it expires.
-func setEvent(txn *badger.Txn, ev *obieproto.Event) error {
+// setEvent stores ev under its ID until expires.
+func setEvent(txn *badger.Txn, ev *obieproto.Event, expires time.Time) error {
 	data, err := json.Marshal(ev)
 	if err != nil {
 		return err
 	}
 	e := badger.NewEntry(eventKey(ev.ID), data)
-	e.ExpiresAt = badgerExpiry(ev.ExpiresAt())
+	e.ExpiresAt = badgerExpiry(expires)
 	return txn.SetEntry(e)
 }
 
-// setRecord stores rec under key until Options.EndedRetention after its
-// verdict expires, so the sweep can still archive it after a downtime
-// (ADR 0023), and enters it into the expiry index, revoked or not: the
+// setRecord stores rec under key until endedExpiry, so the sweep can still
+// archive it after a downtime (ADR 0023), and enters it into the expiry index, revoked or not: the
 // index holds exactly one entry per verdict record, which the sweep and
 // the eviction rely on. It returns 1 if the index entry is new, else 0.
 // Callers hold writeMu.
@@ -391,9 +421,9 @@ func (s *DB) setRecord(txn *badger.Txn, key []byte, rec *record) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	expires := rec.Event.ExpiresAt()
+	expires := s.expiry(rec.Event)
 	e := badger.NewEntry(key, data)
-	e.ExpiresAt = badgerExpiry(expires.Add(s.opts.EndedRetention))
+	e.ExpiresAt = badgerExpiry(s.endedExpiry(rec.Event))
 	if err := txn.SetEntry(e); err != nil {
 		return 0, err
 	}

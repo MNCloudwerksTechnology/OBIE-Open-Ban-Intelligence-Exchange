@@ -206,7 +206,7 @@ func TestConsoleActionsEndToEnd(t *testing.T) {
 	wantIn("the verdicts view", get("/verdicts?from=mine", http.StatusOK),
 		`<a class="row-action" href="/actions/revoke?address=85.10.30.3&amp;return=%2Fverdicts%3Ffrom%3Dmine">Revoke`)
 	wantIn("the verdicts after the revocation", act("/actions/revoke?address=85.10.30.3&return=%2Fverdicts%3Ffrom%3Dmine"),
-		"Your verdict on 85.10.30.3 is revoked on this node.")
+		"Your verdict on 85.10.30.3 was revoked before it was sent to any peer.")
 	if err := json.Unmarshal([]byte(ctl("show", "--json", "85.10.30.3")), &show); err != nil || len(show.Verdicts) != 0 {
 		t.Errorf("obiectl show after the revocation = %+v, %v", show, err)
 	}

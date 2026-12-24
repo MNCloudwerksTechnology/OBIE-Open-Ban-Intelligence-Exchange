@@ -76,7 +76,8 @@ sudo systemctl restart obied    # everything else
 `systemctl reload` fails if the node rejects the file, and the node keeps
 running with its previous configuration. To see the outcome, use
 `sudo obiectl reload` instead: it reloads as well and prints what changed,
-which keys wait for a restart, or every problem.
+which keys wait for a restart, or every problem. For a program that manages
+nodes, see [Automation](automation.md).
 
 Each command returns when it is done, so a script can go on at once and can
 rely on the exit status: after a start or restart the node is ready, after a
@@ -190,16 +191,18 @@ sudo obiectl identity
 
 First delete the `obie` lines from your Fail2Ban jails' `action` options
 and run `sudo systemctl restart fail2ban`: a reload does not change the
-actions of a running jail. Then stop the node, remove its firewall table
-and its files
+actions of a running jail. Then withdraw what the node published, stop it,
+remove its firewall table and its files
 ([step by step](../guides/uninstall.md)):
 
 ```sh
+sudo obiectl revoke --all
 sudo systemctl disable --now obied
 sudo obied teardown-firewall
 sudo rm /etc/systemd/system/obied.service /etc/systemd/system/obied-restore.service
 sudo rm /usr/local/bin/obied /usr/local/bin/obiectl
-sudo rm -f /etc/fail2ban/action.d/obie.conf
+sudo rm -f /etc/fail2ban/action.d/obie.conf /etc/fail2ban/jail.d/obie-web.conf \
+  /etc/fail2ban/filter.d/obie-caddy-*.conf
 cd /usr/local/share && sudo rm -f man/man1/obied.1 man/man1/obiectl.1 \
   bash-completion/completions/obied bash-completion/completions/obiectl \
   zsh/site-functions/_obied zsh/site-functions/_obiectl \

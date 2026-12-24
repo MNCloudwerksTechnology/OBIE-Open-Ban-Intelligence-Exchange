@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/MNCloudwerksTechnology/obie/internal/testrights"
 )
 
 func record(reason string) Record {
@@ -40,7 +42,7 @@ func TestFailedWritesAreCounted(t *testing.T) {
 	var logs bytes.Buffer
 	l := New("/dev/full", Options{Mode: func() string { return "enforce" }}, slog.New(slog.NewJSONHandler(&logs, nil)))
 	if err := l.Start(context.Background()); err != nil {
-		t.Skip(err)
+		testrights.Missing(t, "%v", err)
 	}
 	defer func() { _ = l.Stop(context.Background()) }()
 	if err := l.Ready(); err != nil {

@@ -43,6 +43,12 @@ type StatusResponse struct {
 	// Blocking is the emergency stop and the trial, which stand above
 	// node.mode; Mode is the mode in effect. Omitted by nodes without it.
 	Blocking *blocking.Status `json:"blocking,omitempty"`
+	// Configuration is the running configuration and what became of the
+	// reloads. Omitted by nodes without it.
+	Configuration *ConfigurationStatus `json:"configuration,omitempty"`
+	// Outgoing counts this node's events that wait to be sent to its peers.
+	// Omitted by nodes without it.
+	Outgoing *OutgoingStatus `json:"outgoing,omitempty"`
 }
 
 // Uptime returns the uptime as a duration.
@@ -160,9 +166,20 @@ type Info struct {
 	// Console reports the web console and replaces its token; the console
 	// endpoints answer 503 when nil.
 	Console ConsoleService
-	// Reload reloads the configuration and returns once it applies, or an
-	// ErrReloadRejected; the endpoint answers 503 when nil.
+	// Reload reloads the configuration and returns once it applies, or a
+	// *RejectedReload; the endpoint answers 503 when nil.
 	Reload func(context.Context) (ReloadResponse, error)
+	// Configuration describes the running configuration and the reloads;
+	// the status leaves it out when nil.
+	Configuration func() ConfigurationStatus
+	// Outgoing tells what waits to be sent; the status leaves it out and its
+	// endpoint answers 503 when nil.
+	Outgoing Outgoing
+	// Eraser erases an address; its endpoint answers 503 when nil.
+	Eraser Eraser
+	// ReadOnlyGroup is admin.read_only_group, whose members may make only
+	// the calls of the class AccessRead; empty for none.
+	ReadOnlyGroup string
 	// Now returns the current time; time.Now when nil.
 	Now func() time.Time
 }
@@ -171,14 +188,21 @@ type Info struct {
 // owned by group if that group exists (see ListenUnix). Beyond the socket's
 // file mode, every request is checked against the connecting process's
 // credentials (SO_PEERCRED): only root, the user obied runs as and members
-// of group are served; others get 403. Every request is counted in
+// of group are served, and members of info.ReadOnlyGroup may read (ADR 0048);
+// others get 403. Every request is counted in
 // obie_admin_requests_total.
 func New(path, group string, info Info, log *slog.Logger) *httpserver.Server {
 	return newServer(path, group, newAccessPolicy(group, log), info, log)
 }
 
 func newServer(path, group string, policy peercred.Policy, info Info, log *slog.Logger) *httpserver.Server {
-	return httpserver.New(Name, ListenUnix(path, group, log), countRequests(authorize(policy, Handler(info, log), log)), log,
+	listen := ListenUnix(path, group, log)
+	readers := peercred.Policy{GID: -1}
+	if info.ReadOnlyGroup != "" {
+		readers = newReadPolicy(info.ReadOnlyGroup, log)
+		listen = admitReaders(listen, path, readers, log)
+	}
+	return httpserver.New(Name, listen, countRequests(authorize(policy, readers, Handler(info, log), log)), log,
 		httpserver.ConnContext(withPeerCred))
 }
 
@@ -188,7 +212,7 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	if now == nil {
 		now = time.Now
 	}
-	mux := http.NewServeMux()
+	mux := router{http.NewServeMux(), log}
 	mux.HandleFunc("GET "+StatusPath, func(w http.ResponseWriter, _ *http.Request) {
 		statuses := info.Status()
 		resp := StatusResponse{
@@ -206,6 +230,14 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 			s := info.Blocking.Status()
 			resp.Blocking = &s
 		}
+		if info.Configuration != nil {
+			c := info.Configuration()
+			resp.Configuration = &c
+		}
+		if info.Outgoing != nil {
+			o := info.Outgoing.Status()
+			resp.Outgoing = &o
+		}
 		writeJSON(w, resp, log)
 	})
 	mux.HandleFunc("GET "+IdentityPath, func(w http.ResponseWriter, _ *http.Request) {
@@ -222,6 +254,8 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	handleOverrides(mux, info, log)
 	handleBlocking(mux, info, log)
 	handleVerdicts(mux, info, log)
+	handleOutgoing(mux, info, log)
+	handleErasures(mux, info, log)
 	handleEnforced(mux, info, log)
 	handleSummary(mux, info, now, log)
 	handleConsole(mux, info, log)

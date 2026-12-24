@@ -13,7 +13,7 @@ import (
 
 func TestAuthorizeMiddleware(t *testing.T) {
 	p := peercred.Policy{SelfUID: 997, Group: "obie", GID: -1}
-	h := authorize(p, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }), discardLogger())
+	h := authorize(p, peercred.Policy{GID: -1}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }), discardLogger())
 	for name, tc := range map[string]struct {
 		ctx  context.Context
 		code int

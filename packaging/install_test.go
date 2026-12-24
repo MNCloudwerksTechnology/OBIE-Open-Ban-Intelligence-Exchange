@@ -64,6 +64,11 @@ var tarballFiles = map[string]string{
 	"systemd/obied.service":         "systemd/obied.service",
 	"systemd/obied-restore.service": "systemd/obied-restore.service",
 	"fail2ban/action.d/obie.conf":   "../contrib/fail2ban/action.d/obie.conf",
+
+	"fail2ban/filter.d/obie-caddy-common.conf": "../contrib/fail2ban/filter.d/obie-caddy-common.conf",
+	"fail2ban/filter.d/obie-caddy-login.conf":  "../contrib/fail2ban/filter.d/obie-caddy-login.conf",
+	"fail2ban/filter.d/obie-caddy-scan.conf":   "../contrib/fail2ban/filter.d/obie-caddy-scan.conf",
+	"fail2ban/jail.d/obie-web.conf":            "../contrib/fail2ban/jail.d/obie-web.conf",
 }
 
 // units are the systemd units install.sh installs.
@@ -152,6 +157,23 @@ func TestInstallIsIdempotent(t *testing.T) {
 		"etc/fail2ban/action.d/obie.conf":          0o644,
 	} {
 		assertMode(t, filepath.Join(root, path), mode)
+	}
+	// Every Fail2Ban file of the repository is installed, unchanged.
+	installed := shareFiles(t, filepath.Join(root, "etc/fail2ban"))
+	var f2b []string
+	for _, dir := range []string{"action.d", "filter.d", "jail.d"} {
+		for _, f := range shareFiles(t, filepath.Join("../contrib/fail2ban", dir)) {
+			f2b = append(f2b, dir+"/"+f)
+		}
+	}
+	if strings.Join(installed, " ") != strings.Join(f2b, " ") {
+		t.Errorf("installed below etc/fail2ban:\n%v\nwant the files of contrib/fail2ban:\n%v", installed, f2b)
+	}
+	for _, f := range f2b {
+		assertMode(t, filepath.Join(root, "etc/fail2ban", f), 0o644)
+		if readFile(t, filepath.Join(root, "etc/fail2ban", f)) != readFile(t, filepath.Join("../contrib/fail2ban", f)) {
+			t.Errorf("etc/fail2ban/%s differs from contrib/fail2ban", f)
+		}
 	}
 	example := readFile(t, "../documentation/examples/obie.yaml")
 	if got := readFile(t, filepath.Join(root, "etc/obie/obie.yaml")); got != example {

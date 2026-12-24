@@ -378,6 +378,35 @@ func TestCheckAdmin(t *testing.T) {
 	assertCheck(t, h.run(t, "admin"), Problem, "the group obie-test (admin.socket_group) does not exist", "sudo groupadd --system obie-test")
 }
 
+// TestCheckAdminReadOnlyGroup: a read-only group is named with what it may
+// do, and a missing one is a warning.
+func TestCheckAdminReadOnlyGroup(t *testing.T) {
+	h := newTestHost(t, "")
+	content := fmt.Sprintf("node:\n  state_dir: %s\nadmin:\n  socket: %s\n  socket_group: obie-test\n  read_only_group: obie-read\n", h.stateDir, h.socket)
+	if err := os.WriteFile(h.config, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lookup := h.env.LookupGroup
+	h.env.LookupGroup = func(name string) (*user.Group, error) {
+		if name == "obie-read" {
+			return &user.Group{Name: name, Gid: "4711"}, nil
+		}
+		return lookup(name)
+	}
+	c := h.run(t, "admin")
+	assertCheck(t, c, OK, "the group obie-test and, to look but not change, the group obie-read may use it")
+	if !strings.Contains(strings.Join(c.Details, "\n"), "members of the group obie-read may use obiectl to look, but change nothing") {
+		t.Errorf("details = %q", c.Details)
+	}
+	h.env.LookupGroup = func(name string) (*user.Group, error) {
+		if name == "obie-read" {
+			return nil, errors.New("unknown group")
+		}
+		return lookup(name)
+	}
+	assertCheck(t, h.run(t, "admin"), Warning, "the group obie-read (admin.read_only_group) does not exist", "sudo groupadd --system obie-read")
+}
+
 // TestCheckConfigMemory: limits that do not fit the server are a warning
 // that names fitting ones, and limits that do are not mentioned.
 func TestCheckConfigMemory(t *testing.T) {

@@ -416,7 +416,7 @@ func TestReloadRecordsLoads(t *testing.T) {
 	if got := f.rl.loads.record(); !got.LoadedAt.IsZero() {
 		t.Errorf("record of no configLoads = %+v", got)
 	}
-	f.rl.loads.reloaded(f.rl.running, nil) // a nil configLoads records nothing
+	f.rl.loads.reloaded(f.rl.running, "", nil) // a nil configLoads records nothing
 	started := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
 	clock := started
 	atStart := f.rl.running

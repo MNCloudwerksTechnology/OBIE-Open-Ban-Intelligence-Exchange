@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"html"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,11 +13,11 @@ import (
 	"time"
 )
 
-// guidesName names the guides' check, its server and its image, so that
-// it runs next to the tutorial's check.
+// guidesName starts the names of the guides' check, its server and its
+// image, so that it runs next to the tutorial's check.
 const guidesName = "obie-guides-check"
 
-var keep = flag.Bool("guides.keep", false, "leave the server of the last guide and its image, to look at it (docker exec -it "+guidesName+" bash); the next run removes the server")
+var keep = flag.Bool("guides.keep", false, "leave the server of the last guide and its image, to look at it (the check prints how); the next run removes both")
 
 // scenarios are what the reader of a guide brings along beyond the
 // tutorial's steps, played by the check before the guide runs. The guides'
@@ -78,17 +77,12 @@ func TestGuides(t *testing.T) {
 	if *cyclonedx == "" {
 		t.Fatal("-tutorial.cyclonedx is not set; run the check with make guides-check")
 	}
-	root, err := filepath.Abs(repoRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &check{t: t, root: root, name: guidesName, version: releaseOf(t, tutorial), host: guidesName}
+	c := newCheck(t, guidesName, releaseOf(t, tutorial))
 	t.Cleanup(func() {
 		if !*keep {
 			c.remove()
 		}
 	})
-	c.removeContainers() // what an interrupted run left
 	c.release = t.TempDir()
 	for _, v := range versionsOf(tutorial, guides) {
 		c.buildRelease(v)

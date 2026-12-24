@@ -192,6 +192,7 @@ func (c *cluster) writeConfig(t *testing.T, n *node, bootstrap []*node) {
 	if rl := c.opts.rateLimit; rl != (config.RateLimit{}) {
 		fmt.Fprintf(&b, "  rate_limit:\n    publisher: {events_per_second: %g, burst: %d}\n    peer: {events_per_second: %g, burst: %d}\n",
 			rl.Publisher.EventsPerSecond, rl.Publisher.Burst, rl.Peer.EventsPerSecond, rl.Peer.Burst)
+		fmt.Fprintf(&b, "  send_limit: {events_per_second: %g, burst: %d}\n", rl.Publisher.EventsPerSecond, rl.Publisher.Burst)
 	}
 	b.WriteString("trust:\n  default_weight: 0\n  local_weight: 1.0\n  publishers:\n")
 	if trusts := c.trustedNames(); slices.Contains(trusts, n.name) {

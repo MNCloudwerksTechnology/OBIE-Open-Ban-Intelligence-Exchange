@@ -27,7 +27,8 @@ It shows what the node knows and decides, lets you overrule it for single
 addresses and ranges, and reports attacks to your peers as signed verdicts.
 
 It needs a running node, and root or membership in the group that owns the
-admin socket (admin.socket_group, obie by default).`,
+admin socket (admin.socket_group, obie by default). Members of
+admin.read_only_group, if the node has one, may use what changes nothing.`,
 		start: `Start here: sudo obiectl status shows whether the node runs and whether it
 blocks (enforce mode) or only observes. Then sudo obiectl decisions --state block
 lists what it blocks, or would block in observe mode.
@@ -56,7 +57,10 @@ func ctlCommands() []command {
 			description: `Shows the node's mode first: OBSERVE (it decides but blocks nothing) or
 ENFORCE (it blocks through the firewall). Then its version, how long it has
 been running, whether it is ready, and one row per subsystem with its
-state and any error. Run it first when something seems wrong.`,
+state and any error. If the last reload was rejected, a setting waits for a
+restart or events wait to be sent to the peers, it says so. Run it first
+when something seems wrong. --json also has the digest of the running
+configuration and when it was loaded.`,
 			examples: []example{
 				{"See whether the node runs and whether it blocks:", "sudo obiectl status"},
 				{"The same for a monitoring script:", "sudo obiectl status --json"},
@@ -260,31 +264,62 @@ next refresh of the verdict; later reports refresh it.`,
 		}, run: runReport},
 		{commandHelp: commandHelp{
 			name: "revoke", group: groupReport, operand: "event ID, address or range",
-			summary: "withdraw a verdict this node published",
-			usage:   []string{"[--reason <reason>] [--json] <event ID | address | range>"},
+			summary: "withdraw a verdict this node published, or all of them",
+			usage: []string{"[--reason <reason>] [--json] <event ID | address | range>",
+				"--all [--reason <reason>] [--wait <duration>] [--json]"},
 			description: `Revokes this node's own active verdict with that event ID, or its verdicts
 on that address or range, and tells the peers. Only the publisher of a
-verdict can revoke it. obiectl show lists the event IDs.`,
+verdict can revoke it. obiectl show lists the event IDs.
+
+--all revokes every active verdict of this node, for example before you
+remove it, and waits until the withdrawals were sent to a peer. Peers accept
+only so many a second, so many verdicts take a while. If none can be sent
+for as long as --wait, it lists those that were not and exits with status 1;
+they are sent later if the node keeps running. Stop what reports attacks
+first, such as Fail2Ban, or there will be new verdicts.`,
 			examples: []example{
 				{"Withdraw a report that was a false alarm:", "sudo obiectl revoke 203.0.113.7"},
 				{"Withdraw one verdict by its event ID:",
 					"sudo obiectl revoke --reason incident_closed 1b4e28ba-2fa1-41d2-883f-0016d3cca427"},
+				{"Withdraw everything before you remove the node:", "sudo obiectl revoke --all"},
 			},
 		}, run: runRevoke},
 		{commandHelp: commandHelp{
+			name: "erase", group: groupManage, operand: "address or range",
+			summary: "erase everything this node stores about an address or range",
+			usage:   []string{"[--json] <address | range>"},
+			description: `Withdraws this node's own verdicts on the address, then removes everything
+the node stores about it: the verdicts of every publisher, active and ended,
+their signed events, overrides, the counts of its blocks and its records in
+the audit log and the files that was rotated to. It prints what was removed.
+The audit log records that an address was erased, but not which. An erased
+verdict does not return; a new report stores the address again.
+
+A range, of /24 or /48 at the widest, is erased with every address in it. A
+wider range that covers the address is not touched, nor is the allow-list.
+Other nodes keep their copies until they expire, and the system journal and
+your backups are not searched.`,
+			examples: []example{
+				{"Erase an address on request:", "sudo obiectl erase 203.0.113.7"},
+			},
+		}, run: runErase},
+		{commandHelp: commandHelp{
 			name: "reload", group: groupManage,
 			summary: "reload the configuration and say whether the node accepted it",
-			usage:   []string{""},
+			usage:   []string{"[--json]"},
 			description: `Lets the node read its configuration file again, with the roster and
 allow-list files it names, and returns once the new settings apply, also in
 the firewall. It then lists the settings that changed, and those that need a
 restart. If a file has a mistake, the node keeps the configuration it runs
-with; the command lists every problem and exits with status 1.
+with; the command lists every problem and exits with status 1. --json prints
+the outcome for a script: applied, restart_required and the digest of the
+configuration, or error and problems.
 
 sudo systemctl reload obied runs this command. SIGHUP reloads too, but gives
 no answer.`,
 			examples: []example{
 				{"Apply a changed configuration:", "sudo obiectl reload"},
+				{"See which settings wait for a restart, from a script:", "sudo obiectl reload --json | jq .restart_required"},
 			},
 		}, run: runReload},
 		{commandHelp: commandHelp{

@@ -119,10 +119,13 @@ type ReportResponse struct {
 }
 
 // RevocationRequest is the JSON body of POST /v1/revocations: exactly one
-// of EventID and Indicator (an address, CIDR range or indicator key).
+// of EventID, Indicator (an address, CIDR range or indicator key) and All.
 type RevocationRequest struct {
 	EventID   string `json:"event_id,omitempty"`
 	Indicator string `json:"indicator,omitempty"`
+	// All withdraws every active verdict of this node, up to 100 per call:
+	// repeat the call until it withdraws none.
+	All bool `json:"all,omitempty"`
 	// Reason explains the revocation, e.g. "false_positive".
 	Reason string `json:"reason"`
 }
@@ -166,7 +169,7 @@ type IndicatorsQuery struct {
 }
 
 // handleVerdicts registers the verdict endpoints on mux.
-func handleVerdicts(mux *http.ServeMux, info Info, log *slog.Logger) {
+func handleVerdicts(mux router, info Info, log *slog.Logger) {
 	svc := info.Verdicts
 	available := func(w http.ResponseWriter) bool {
 		if svc == nil {
@@ -351,12 +354,14 @@ func reportIndicator(ip, cidr string) (obieproto.Indicator, error) {
 // console do before revoking.
 func (req *RevocationRequest) Check() (verdicts.Revocation, error) {
 	switch {
-	case (req.EventID == "") == (req.Indicator == ""):
+	case req.All && (req.EventID != "" || req.Indicator != ""):
+		return verdicts.Revocation{}, errors.New("all: leave it out to withdraw a single verdict")
+	case !req.All && (req.EventID == "") == (req.Indicator == ""):
 		return verdicts.Revocation{}, errors.New("event_id or indicator: give exactly one of them")
 	case req.Reason == "":
 		return verdicts.Revocation{}, errors.New("reason: missing, e.g. \"false_positive\"")
 	}
-	rev := verdicts.Revocation{EventID: req.EventID, Reason: req.Reason}
+	rev := verdicts.Revocation{EventID: req.EventID, All: req.All, Reason: req.Reason}
 	if req.Indicator != "" {
 		ind, err := ParseIndicator(req.Indicator)
 		if err != nil {

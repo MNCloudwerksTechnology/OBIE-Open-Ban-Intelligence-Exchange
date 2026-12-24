@@ -23,6 +23,8 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 |---|---|---|---|
 | `obie_build_info` | gauge | `version` | Always 1; the build version. |
 | `obie_node_mode` | gauge | `mode` (`observe`, `enforce`) | 1 for the mode in effect: `node.mode`, or the one an emergency stop or a trial replaces it with. |
+| `obie_config_last_reload_success` | gauge | | 1 if the last reload of the configuration was accepted, 0 if it was rejected; 1 before the first. |
+| `obie_config_last_reload_timestamp_seconds` | gauge | | When that reload was; before the first, the time of the start. `obiectl status --json` has [the details](automation.md#see-which-configuration-runs). |
 | `obie_blocking_state` | gauge | `state` (`normal`, `stopped`, `trial`) | 1 for whether `node.mode` decides, blocking is stopped or it is [on trial](stop-blocking.md). |
 | `obie_blocking_last_change_timestamp_seconds` | gauge | `action` (the audit action, e.g. `blocking-stopped`), `origin` (`admin-api`, `stop-file`, `time-limit`, `trial`, `restart`, `reload`, `state-file`) | When a stop, release, trial or confirmation last happened this way; no series before the first. The note is in `obiectl status` and the audit log. |
 | `obie_peers_connected` | gauge | | Connected mesh peers. |
@@ -49,6 +51,7 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_store_verdict_records` | gauge | | Verdicts the store holds (active, revoked or expired but not yet swept), bounded by `store.max_indicators`. |
 | `obie_store_evictions_total` | counter | | Stored verdicts evicted, the one expiring first each, to keep the store within `store.max_indicators`. |
 | `obie_store_early_revocations` | gauge | | Revocations the store keeps of verdicts it had not seen, in case these still arrive: at most a tenth of `store.max_indicators` (at least 1,000) of all untrusted publishers together, and of each trusted one. |
+| `obie_store_waiting_events` | gauge | `type` (`verdict`, `revoke`) | Events of this node that [wait to be sent](#events-waiting-to-be-sent) to its peers. |
 | `obie_store_writable` | gauge | | 1 while the store takes new events, 0 while its disk is full or read-only. |
 | `obie_store_disk_free_bytes` / `obie_store_disk_reserve_bytes` | gauge | | Free space of the file system the store is on, and how much of it the store leaves free; below that it takes no new events. |
 | `obie_audit_failing` | gauge | | 1 while the last audit record could not be written, else 0. |
@@ -70,6 +73,7 @@ Useful queries:
 
 ```promql
 obie_peers_connected == 0                                    # isolated node
+obie_config_last_reload_success == 0                         # the changed configuration is not in effect
 rate(obie_events_received_total{outcome=~"invalid_.*"}[5m])  # peers sending garbage
 rate(obie_enforcer_apply_total{result="error"}[5m]) > 0      # enforcement failing
 histogram_quantile(0.95, sum by (le) (rate(obie_propagation_delay_seconds_bucket[15m])))
@@ -97,6 +101,36 @@ latency, propagation delay, the gossip mesh and its churn, the copies
 received, the duplicate factor and the peer scores. Import it
 (Dashboards → New → Import) and pick your Prometheus data source; the
 `instance` variable selects nodes.
+
+## Events waiting to be sent
+
+A peer accepts 10 events a second from one node by
+default, 50 at once, and ignores the rest for good. A node therefore sends its
+own reports and withdrawals no faster than 8 a second, 16 at once
+([`mesh.send_limit`](configuration.md#mesh)). What comes faster, and what is
+issued while no peer is connected, waits on the node's disk, also across a
+restart. Withdrawals are sent first. A verdict you withdraw before any peer
+got it is not sent at all.
+
+`obiectl status` shows what waits:
+
+```text
+Waiting:  484 withdrawals and 12 reports to the peers, sent within about 1m2s
+```
+
+`sudo curl --unix-socket /run/obie/obie.sock http://obied/v1/outgoing` lists
+the events, and `obie_store_waiting_events` counts them. This expression
+finds a node that has had withdrawals waiting for an hour, usually because it
+has no peer:
+
+```promql
+min_over_time(obie_store_waiting_events{type="revoke"}[1h]) > 0
+```
+
+If reports wait for hours although peers are connected, the node detects more
+than it may send. Raise `mesh.rate_limit.publisher` on every peer first, then
+`mesh.send_limit` on this node. Sent means handed to the peers connected at
+that moment; a peer that was offline then does not get the event later.
 
 ## What the blocks did
 
@@ -144,7 +178,9 @@ the summary lists the time from the last reading on, and
 as always.
 
 Ended blocks are forgotten after `store.ended_retention`, 30 days by default;
-set it to `62d` to sum up any whole month. The summary says when its counts
+set it to `62d` to sum up any whole month. [`node.retention`](privacy.md#limit-how-long)
+forgets them earlier if it is shorter, so it has to be `none` or at least `62d`
+then, too. The summary says when its counts
 begin if that is later than the period. On kernels before Linux 5.8 the
 packets of single addresses may be unknown; the totals are right.
 [ADR 0044](../adr/0044-counting-what-blocks-drop.md) has the details.
@@ -167,6 +203,7 @@ changes:
 | `override-set` / `override-removed` | The operator set or deleted an [override](../glossary.md#override) (`obiectl allow`, `block`, `unoverride`, or the web console). |
 | `local-report` | This node issued a verdict (`obiectl report`, Fail2Ban, or the web console). |
 | `revocation` | This node revoked one of its verdicts (`obiectl revoke`, or the web console). |
+| `address-erased` | The operator [erased](privacy.md#erase-an-address) an address (`obiectl erase`). The record does not name it; `obie.erased` counts what was removed, by kind. |
 | `peer-connected` / `peer-disconnected` | The mesh connected to a peer, or lost its last connection to it. |
 | `config-reloaded` | A reload (SIGHUP, also logrotate's) took effect; a rejected reload is not recorded. |
 | `mode-changed` | A reload switched `node.mode`. |
@@ -181,7 +218,7 @@ Records follow the Elastic Common Schema (nested objects):
 
 - `source.ip` is set for single addresses; ranges are only in
   `obie.indicator` (e.g. `cidr:203.0.113.0/24`). Records about no address
-  (peers, reloads, mode changes, stops and trials) have neither, and no `rule.name`.
+  (peers, reloads, mode changes, stops, trials and erasures) have neither, and no `rule.name`.
 - `rule.name` is `consensus`, `local_autoblock`, `allowlist`,
   `force_allow`, `force_block`, `group`, `local_report` or `revocation`.
 - `obie.score`, `obie.threshold` and `obie.publishers` (contributing
@@ -215,7 +252,7 @@ Records follow the Elastic Common Schema (nested objects):
   — and `user.id` and `user.name` name the local user who carried it out:
   the UID from the socket's peer credentials, and its name if the host
   knows it. Only `override-set`, `override-removed`, `local-report`,
-  `revocation` and the `blocking-…` actions have them; those of a stop or
+  `revocation`, `address-erased` and the `blocking-…` actions have them; those of a stop or
   trial that no operator changed name the cause as `obie.origin`, e.g.
   `stop-file` or `time-limit`, and no user:
 
@@ -244,6 +281,19 @@ of its own also after a failure; only a crash or a power loss can leave one
 incomplete line.
 
 ### Rotation
+
+**With [`node.retention`](privacy.md#limit-how-long)** the node rotates the
+audit log itself, and you need nothing else. Each time the file has been
+written to for an eighth of the limit, it is renamed to
+`audit.jsonl.<time>`, such as `audit.jsonl.20260928T120000Z`, and a new one
+begins. A file goes before its first record reaches the limit, so a record is
+kept for about seven eighths of the limit at least, and never past it. The node also
+removes older records from files that logrotate made next to it (`audit.jsonl.1`,
+`audit.jsonl.2.gz`, `audit.jsonl-20260928`): it reads and rewrites plain and
+gzip files, and deletes those of other compressions by their date. You may
+keep logrotate running, or remove its file.
+
+**Without a limit** nothing removes audit records: rotate the file yourself.
 
 `obied` reopens the audit log on SIGHUP. SIGHUP also reloads the
 configuration and the allow-list files: a rotation applies any edit already

@@ -227,13 +227,11 @@ obied` dials at once.
 
 What this node reports or [revokes](../glossary.md#revocation) while no
 peer is connected is not lost: it counts on this node at once, and the
-node holds it in memory and sends it, in order, as soon as a peer joins —
-16 events every 2 seconds, so that peers do not drop a long backlog
-(`obied` logs `no peer is on the topic; the event is held and sent when
-one joins`, and later `the held events were sent`). A restart before then
-drops what is held; the verdicts still count on this node, and a new
-report sends them again.
-Verdicts about to expire within a minute are not sent any more.
+node keeps it on disk and sends it as soon as a peer joins, also after a
+restart (`obied` logs `no peer is on the topic; the event is sent when one
+joins`). `sudo obiectl status` says how much
+[waits to be sent](monitoring.md#events-waiting-to-be-sent). Verdicts about
+to expire within a minute are not sent any more.
 
 ## Fail2Ban reports do not arrive
 
@@ -250,7 +248,7 @@ sudo journalctl -t obie-fail2ban -n 20
 | `obied is not running` | Start `obied`, or pass the right socket: `obie[socket=/path/to/obie.sock]` (`admin.socket`). |
 | `obied did not answer in time` | `obied` does not answer within 5 s; check `obiectl status` and the node's log. |
 | `obiectl exit code 127` (`not found`) | Fail2Ban cannot find `obiectl` on its `PATH`; set `obie[obiectl=/usr/local/bin/obiectl]`. |
-| `overlaps the allow-listed network`, `overlaps this node's own address`, `overlaps the bootstrap peer address` or `is not a public address` | Working as intended: `obied` never reports allow-listed, own, bootstrap or non-public addresses. If Fail2Ban bans one of them, add it to the `ignoreip` of your jails. |
+| `overlaps the allow-listed network`, `overlaps this node's own address`, `overlaps the bootstrap peer address` or `is not a public address` | Working as intended: `obied` never reports allow-listed, own, bootstrap or non-public addresses. If Fail2Ban bans one of them, add it to the `ignoreip` of your jails. If a [jail for websites](../guides/web-attacks.md) bans your proxy, Caddy does not know the proxy yet ([behind a proxy](../guides/web-attacks.md#behind-a-proxy)). |
 | `could not read whether Fail2Ban keeps the ban` | The action did not find Fail2Ban's ban database, so a restart of Fail2Ban withdraws the verdicts of bans that continue. Set `obie[dbfile=…]` to the `dbfile` that `sudo fail2ban-client get dbfile` prints. |
 
 No message at all, and `Argument list too long` in Fail2Ban's own log

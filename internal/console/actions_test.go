@@ -551,8 +551,7 @@ func TestBacklogIsSaid(t *testing.T) {
 		req: ActionRequest{Kind: ActionReport, Report: ReportDetails{Events: 1}}, now: time.Now(), addr: "198.51.100.7"}
 	for name, got := range map[string][]consequence{"report": w.report(), "revocation": w.revoke()} {
 		if len(got) < 2 || got[1].Level != "warning" ||
-			got[1].Text != "It goes out after the 300 events of this node that wait to be sent, within a minute. "+
-				"They wait in memory only: if obied restarts before, they are not sent." {
+			got[1].Text != "It goes out after the 300 events of this node that wait to be sent, within a minute." {
 			t.Errorf("%s = %+v", name, got)
 		}
 	}
@@ -561,14 +560,13 @@ func TestBacklogIsSaid(t *testing.T) {
 	w.review.Peers = 0
 	for name, got := range map[string][]consequence{"report": w.report(), "revocation": w.revoke()} {
 		if len(got) < 2 || !strings.Contains(got[0].Text, "No peer is reachable now") ||
-			got[1].Text != "It goes out after the 300 events of this node that wait to be sent, within a minute once a peer is reachable. "+
-				"They wait in memory only: if obied restarts before, they are not sent." {
+			got[1].Text != "It goes out after the 300 events of this node that wait to be sent, within a minute once a peer is reachable." {
 			t.Errorf("%s without a peer = %+v", name, got)
 		}
 	}
 	held := outcomeNotice(ActionRevoke, &ActionOutcome{Range: w.review.Range, Held: true, Backlog: 3000, BacklogWait: 6 * time.Minute})
 	if len(held.Lines) == 0 || held.Lines[0] != "No peer is reachable now: the revocation will be sent with the 3,000 events waiting, "+
-		"within about 6 minutes once a peer is reachable (unless obied restarts before)." {
+		"within about 6 minutes once a peer is reachable." {
 		t.Errorf("held outcome = %+v", held)
 	}
 	w.review.Backlog, w.review.Peers = 0, 2
@@ -577,9 +575,13 @@ func TestBacklogIsSaid(t *testing.T) {
 	}
 	n := outcomeNotice(ActionReport, &ActionOutcome{Range: w.review.Range, Held: true, Peers: 2, Backlog: 3000,
 		BacklogWait: 6 * time.Minute})
-	if n.Level != "warning" || len(n.Lines) == 0 || n.Lines[0] != "It waits behind events of this node held while no peer was reachable: "+
-		"it will be sent to the 2 peers with the 3,000 events waiting, within about 6 minutes (unless obied restarts before)." {
+	if n.Level != "warning" || len(n.Lines) == 0 || n.Lines[0] != "It waits for its turn, because peers accept only so many events a second: "+
+		"it will be sent to the 2 peers with the 3,000 events waiting, within about 6 minutes." {
 		t.Errorf("outcome = %+v", n)
+	}
+	n = outcomeNotice(ActionRevoke, &ActionOutcome{Range: w.review.Range, Unsent: true, Peers: 2})
+	if n.Level != "ok" || n.Title != "Your verdict on 198.51.100.7 was revoked before it was sent to any peer." {
+		t.Errorf("outcome of a verdict that waited = %+v", n)
 	}
 }
 

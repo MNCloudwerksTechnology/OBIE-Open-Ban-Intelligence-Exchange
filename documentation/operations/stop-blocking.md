@@ -113,7 +113,8 @@ trial), `trial` (the stop after an unconfirmed trial) or `state-file`.
 
 ## Admin API
 
-`obiectl` uses these endpoints of the admin socket:
+`obiectl` uses these endpoints of the admin socket, which are
+[stable](automation.md):
 
 | Request | Effect |
 |---------|--------|

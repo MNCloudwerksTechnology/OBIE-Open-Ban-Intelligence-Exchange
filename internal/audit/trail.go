@@ -42,7 +42,8 @@ func (l *Log) keep(e *Entry) {
 
 // kept returns the records in memory numbered from and above, newest
 // first, and how many of the records numbered above after are no longer
-// kept. The caller holds mu.
+// kept; nil stands for one that was forgotten (ADR 0051). The caller holds
+// mu.
 func (l *Log) kept(after uint64) (entries []*Entry, lost int) {
 	oldest := uint64(1)
 	if l.seq > MemoryEntries {
@@ -127,7 +128,7 @@ func (l *Log) Since(after uint64, limit int, match func(*Entry) bool) Recent {
 	l.mu.Unlock()
 	r := Recent{Next: next, Lost: lost}
 	for _, e := range entries {
-		if !match(e) {
+		if e == nil || !match(e) {
 			continue
 		}
 		if len(r.Entries) < limit {
@@ -254,7 +255,7 @@ func (l *Log) memoryPage(before uint64, limit int, match func(*Entry) bool) Page
 	p := Page{Memory: true}
 	for i, e := range entries {
 		n := next - uint64(i) // #nosec G115 -- i < len(entries) <= next.
-		if n >= before || !match(e) {
+		if n >= before || e == nil || !match(e) {
 			continue
 		}
 		if len(p.Entries) == limit {

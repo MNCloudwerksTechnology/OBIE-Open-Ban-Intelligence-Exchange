@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -45,10 +47,12 @@ var settings = []Setting{
 	{"node.state_dir", "Directory of the node's persistent state: its identity key, the event store and the format marker.", OnRestart, false},
 	{"node.mode", "observe decides and shows blocks without applying them; enforce also applies them to the firewall.", OnReload, false},
 	{"node.shutdown_timeout", "Longest a graceful shutdown may take before obied stops waiting for its parts.", OnRestart, false},
+	{"node.retention", "The most time the node keeps an address, such as 62d; none is no limit.", OnRestart, false},
 	{"node.memory_limit", "Memory the node should stay within, such as 290MiB; none is no limit.", OnRestart, false},
 
 	{"admin.socket", "Unix socket of the local admin API that obiectl talks to.", OnRestart, false},
 	{"admin.socket_group", "Group whose members may use obiectl and this console, besides root and obied's own user.", OnRestart, false},
+	{"admin.read_only_group", "Group whose members may read with obiectl but change nothing and never see this console's token; empty is off.", OnRestart, false},
 
 	{"mesh.listen", "Addresses the mesh listens on for other nodes, as libp2p multiaddrs.", OnRestart, false},
 	{"mesh.bootstrap", "Peers the node connects to and keeps connected; the addresses named here are never blocked.", OnReload, false},
@@ -62,6 +66,8 @@ var settings = []Setting{
 	{"mesh.connections.max_inbound", "Most connections other nodes may open to this one; 0 derives it from the server's memory.", OnRestart, false},
 	{"mesh.connections.per_address", "Most connections from one IPv4 address or one IPv6 /56 network.", OnRestart, false},
 	{"mesh.relay_peers", "Most peers every event is passed on to at once; a hub needs as many as it has servers.", OnRestart, false},
+	{"mesh.send_limit.events_per_second", "Events of this node sent per second, on average; more wait, withdrawals first.", OnRestart, false},
+	{"mesh.send_limit.burst", "Events of this node sent at once.", OnRestart, false},
 	{"mesh.trace_path", "File that gets a JSON line per copy of an event received or published, for simulations; empty is off.", OnRestart, false},
 
 	{"store.max_indicators", "Most verdicts the store holds; beyond it the verdict that expires first makes room.", OnRestart, false},
@@ -264,6 +270,32 @@ func spell(v reflect.Value) string {
 	default:
 		panic(fmt.Sprintf("config: cannot spell a value of kind %s", v.Kind()))
 	}
+}
+
+// Digest identifies what f says: the values of every setting and the peers
+// of its roster files, in one spelling, so that comments and formatting do
+// not count. more is what the caller adds from other files. It is the
+// SHA-256 as "sha256:" and lowercase hex; two versions of obied may
+// differ in it, because they know different settings.
+func (f *File) Digest(more ...string) string {
+	h := sha256.New()
+	keys := make([]string, len(settings))
+	for i, s := range settings {
+		keys[i] = s.Key
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		_, _ = fmt.Fprintf(h, "%s: %s\n", key, f.Config.YAML(key)) // a hash never fails
+	}
+	for _, r := range f.rosters {
+		for _, p := range r.peers {
+			_, _ = fmt.Fprintf(h, "roster: %s\n", flow(reflect.ValueOf(p)))
+		}
+	}
+	for _, m := range more {
+		_, _ = fmt.Fprintf(h, "more: %q\n", m)
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
 // Changed returns the keys whose values differ between a and b, in the

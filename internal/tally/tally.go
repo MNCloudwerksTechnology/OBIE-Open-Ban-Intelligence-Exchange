@@ -61,6 +61,9 @@ type Records interface {
 type Options struct {
 	// Retention is how long a block is kept after it ended. Required.
 	Retention time.Duration
+	// PruneInterval is how often what is past the retention is forgotten;
+	// an hour when 0.
+	PruneInterval time.Duration
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 }
@@ -200,6 +203,9 @@ var _ enforce.Tally = (*Tally)(nil)
 func New(records Records, opts Options, log *slog.Logger) *Tally {
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.PruneInterval <= 0 {
+		opts.PruneInterval = pruneInterval
 	}
 	return &Tally{records: records, opts: opts, log: log}
 }
@@ -372,7 +378,7 @@ func (t *Tally) Save(at time.Time) {
 	if t.due {
 		t.trySave(true)
 	}
-	if at.Sub(t.pruned) >= pruneInterval {
+	if at.Sub(t.pruned) >= t.opts.PruneInterval {
 		t.prune(at)
 	}
 }
@@ -651,6 +657,13 @@ func parseEnded(key string) (until int64, p netip.Prefix, err error) {
 	}
 	p, err = netip.ParsePrefix(parts[2])
 	return int64(binary.BigEndian.Uint64(raw)), p, err // #nosec G115 -- written from a non-negative int64.
+}
+
+// parseBlock reads the record of a block.
+func parseBlock(value []byte) (block, error) {
+	var b block
+	err := json.Unmarshal(value, &b)
+	return b, err
 }
 
 // stampKey writes Unix seconds so that keys sort by time.

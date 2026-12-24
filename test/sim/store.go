@@ -2,6 +2,7 @@ package sim
 
 import (
 	"crypto/ed25519"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 type memStore struct {
 	mu   sync.Mutex
 	seen map[string]time.Time
+	// waiting are the node's own events not sent yet, oldest first.
+	waiting []*obieproto.Event
 }
 
 var _ store.Store = (*memStore)(nil)
@@ -45,6 +48,50 @@ func (s *memStore) Seen(id string) (bool, error) {
 	defer s.mu.Unlock()
 	exp, ok := s.seen[id]
 	return ok && now.Before(exp), nil
+}
+
+// PutOutgoing is Put; an accepted event waits until Sent, in the order they
+// were put: the simulation withdraws nothing.
+func (s *memStore) PutOutgoing(ev *obieproto.Event) (bool, error) {
+	ok, err := s.Put(ev)
+	if ok {
+		s.mu.Lock()
+		s.waiting = append(s.waiting, ev)
+		s.mu.Unlock()
+	}
+	return ok, err
+}
+
+// NextOutgoing returns the event that waits longest.
+func (s *memStore) NextOutgoing() (*obieproto.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.waiting) == 0 {
+		return nil, store.ErrNotFound
+	}
+	return s.waiting[0], nil
+}
+
+// Sent ends the wait of the event with the ID.
+func (s *memStore) Sent(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.waiting = slices.DeleteFunc(s.waiting, func(ev *obieproto.Event) bool { return ev.ID == id })
+	return nil
+}
+
+// Waiting reports whether the event with the ID waits to be sent.
+func (s *memStore) Waiting(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.waiting, func(ev *obieproto.Event) bool { return ev.ID == id })
+}
+
+// Outgoing counts the waiting events.
+func (s *memStore) Outgoing() store.Outgoing {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return store.Outgoing{Reports: len(s.waiting)}
 }
 
 // The store keeps no events, indicators or overrides.

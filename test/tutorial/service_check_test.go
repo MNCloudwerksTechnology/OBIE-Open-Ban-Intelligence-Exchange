@@ -20,10 +20,8 @@ func TestService(t *testing.T) {
 	if *cyclonedx == "" {
 		t.Fatal("-tutorial.cyclonedx is not set; run the check with make tutorial-check")
 	}
-	const name = "obie-service-check"
-	c := &check{t: t, root: absRoot(t), name: name, version: releaseOf(t, parsePage(readRepoFile(t, tutorialPath))), host: name}
+	c := newCheck(t, "obie-service-check", releaseOf(t, parsePage(readRepoFile(t, tutorialPath))))
 	t.Cleanup(c.remove)
-	c.removeContainers()
 	c.release = t.TempDir()
 	c.buildRelease(c.version)
 	c.buildHostImage()

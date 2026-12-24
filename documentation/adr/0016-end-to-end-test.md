@@ -77,7 +77,8 @@ one test process:
   core scenario — report, block under quorum, revoke — with
   `enforce.backend: nftables`. Like the nftables package tests, `TestMain`
   re-executes the binary under `unshare -rn` (or `unshare -n` as root) and
-  skips if neither works, so the host's firewall is never touched; inside,
+  skips if neither works (in CI it fails, and it runs on every pull
+  request), so the host's firewall is never touched; inside,
   every node programs a namespace of its own. In C's namespace X is a
   local address with a TCP listener: connections from X pass before the
   block, time out while C blocks X and pass again after the revocation.
