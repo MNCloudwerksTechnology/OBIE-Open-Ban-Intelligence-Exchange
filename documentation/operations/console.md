@@ -524,7 +524,8 @@ by where it comes from, in the order they take precedence:
   the node listens on, and those in `mesh.listen`. An address the server
   gets later appears after a reload.
 - **Bootstrap peers**: the addresses named in `mesh.bootstrap`, DNS names
-  resolved; not the other addresses of these peers.
+  resolved (the last known addresses if a name does not resolve now); not
+  the other addresses of these peers.
 - **Configured networks**: the entries of `allowlist.cidrs`.
 - **One group per allow-list file** in `allowlist.files`, each entry with
   its line number.
@@ -555,8 +556,8 @@ successful reload — and how it looks now, read again when the page opens:
 
 **Not protected.** A warning at the top names the addresses the
 allow-list should hold but could not determine when it was loaded: a
-bootstrap peer whose DNS name did not resolve (its addresses are protected
-after a reload resolves it), or the addresses of the network interfaces if
+bootstrap peer whose DNS name has never resolved (the node tries again every
+30 seconds and protects its addresses once it does), or the addresses of the network interfaces if
 they could not be listed (list this node's public addresses in
 `allowlist.cidrs`).
 

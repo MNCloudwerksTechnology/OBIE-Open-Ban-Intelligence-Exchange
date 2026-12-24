@@ -183,13 +183,16 @@ lowest scores first; nftables sets are kernel hash sets with per-element
 timeouts. The admin API is a Unix socket, reachable only locally.
 
 **Remaining risk.** The store holds at most `store.max_indicators`
-verdicts; when it is full, the verdict that expires first makes room,
-whoever published it (never this node's own). New keys bypass the
-per-publisher limit, so a patient attacker with many connections can fill
-the store and push out verdicts of trusted publishers that expire sooner,
-lifting the blocks they caused. A trusted publisher has room of its own for
-its withdrawals, and what it leaves behind when it renews its verdicts is
-bounded only by its rate limit and their TTL.
+verdicts. New keys bypass the per-publisher limit, so a patient attacker
+with many connections can fill what room trusted publishers leave, but
+never push out a verdict of theirs
+([ADR 0054](documentation/adr/0054-what-a-full-store-keeps.md)). A trusted
+publisher that floods the store cannot lift blocks that others agree on. It
+can keep new verdicts out while the store is full: those nobody else
+confirmed for an hour, and where it alone is enough for a block, until its
+own expire; alert on `obie_store_trusted_losses_total`. A trusted publisher
+has room of its own for its withdrawals, and what it leaves behind when it
+renews its verdicts is bounded only by its rate limit and their TTL.
 Keep the mesh port open only to your peers, or close the mesh, which keeps
 events of unlisted publishers out of the store. A flood of well-formed events
 from a trusted publisher can fill `enforce.max_entries` with its blocks;
@@ -218,7 +221,8 @@ obie` removes every block, since OBIE only ever touches its own table
 that is not in the built-in ranges or your allow-list can be blocked. A
 public address behind NAT is not detected as the node's own. A bootstrap
 peer given by DNS name is only protected under the addresses it resolved
-to at the last start or reload, and any peer only under the addresses you
+to at the last start or reload, or last before that if the name does not
+resolve now, and any peer only under the addresses you
 named: its others, such as an IPv6 address, belong into the allow-list. An
 address the server gets later is protected after a reload. Whoever controls
 the DNS of a name in `allowlist.hosts`, or writes a file in

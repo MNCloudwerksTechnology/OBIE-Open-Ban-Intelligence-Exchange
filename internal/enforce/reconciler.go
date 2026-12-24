@@ -109,13 +109,20 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
+// skipLogInterval is the least time between two messages that MaxEntries is
+// reached: while more blocks come than fit, every pass skips new ones.
+const skipLogInterval = 10 * time.Minute
+
+// errPreempted ends a pass that the operator's stop does not wait for.
+var errPreempted = errors.New("blocking was switched off meanwhile")
+
 // Tally keeps what the entries of a Meter achieved. The Reconciler never
-// calls it concurrently.
+// calls it concurrently, except Save.
 type Tally interface {
 	// Read takes what the backend counted, and entries, which it listed at
-	// at. It does not wait for the disk.
+	// at. Only Save may wait for the disk.
 	Read(at time.Time, r Reading, entries []Entry)
-	// Save may write what the Reads before gathered.
+	// Save may write what the calls before gathered.
 	Save(at time.Time)
 	// Applied takes what the backend holds after a pass, which began with a
 	// Read: held, once remove and then add were applied. first are the first
@@ -184,9 +191,16 @@ type Reconciler struct {
 	// skipped are the prefixes skipped in the last pass, by reason, so
 	// only new ones are logged.
 	skipped map[netip.Prefix]string
+	// skipLogged is when the blocks over MaxEntries were last logged.
+	skipLogged time.Time
 	// deferred is set when the last pass deferred additions until the
 	// entries they overlap expired.
 	deferred bool
+
+	// preemptMu guards preempt, which ends the backend call in progress
+	// while the node enforces; nil if there is none.
+	preemptMu sync.Mutex
+	preempt   context.CancelCauseFunc
 
 	statusMu sync.Mutex
 	status   Status
@@ -267,23 +281,14 @@ func (r *Reconciler) lastReading(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, PassTimeout)
 	defer cancel()
-	if _, err := r.list(ctx); err != nil {
+	if _, err := r.list(ctx); err != nil { // the Tally saves when it stops
 		r.log.Debug("the last counts were not read", "error", err)
 	}
 }
 
-// list lists the applied entries and hands what they dropped to the Tally,
-// which may save it. Callers hold enfMu.
+// list lists the applied entries and hands what they dropped to the Tally.
+// Callers hold enfMu.
 func (r *Reconciler) list(ctx context.Context) ([]Entry, error) {
-	entries, err := r.read(ctx)
-	if err == nil && r.opts.Tally != nil {
-		r.opts.Tally.Save(r.opts.Now())
-	}
-	return entries, err
-}
-
-// read is list without saving. Callers hold enfMu.
-func (r *Reconciler) read(ctx context.Context) ([]Entry, error) {
 	entries, err := r.enf.List(ctx)
 	if err != nil {
 		return nil, err
@@ -292,6 +297,31 @@ func (r *Reconciler) read(ctx context.Context) ([]Entry, error) {
 		r.opts.Tally.Read(r.opts.Now(), m.Reading(), entries)
 	}
 	return entries, nil
+}
+
+// saveCounts lets the Tally save. Callers do not hold enfMu: the disk may
+// be slow or stuck, and a stop must not wait for it.
+func (r *Reconciler) saveCounts() {
+	if r.opts.Tally != nil {
+		r.opts.Tally.Save(r.opts.Now())
+	}
+}
+
+// preemptible returns a context that Withdraw cancels, for a backend call
+// that is of no use once the node stops blocking, and the function to call
+// after it.
+func (r *Reconciler) preemptible(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	set := func(f context.CancelCauseFunc) {
+		r.preemptMu.Lock()
+		defer r.preemptMu.Unlock()
+		r.preempt = f
+	}
+	set(cancel)
+	return ctx, func() {
+		set(nil)
+		cancel(nil)
+	}
 }
 
 // Status returns the condition after the last pass.
@@ -352,7 +382,13 @@ func (r *Reconciler) Entries(ctx context.Context) ([]Entry, error) {
 	if r.backend == backendTornDown {
 		return nil, nil
 	}
-	return r.list(ctx)
+	ctx, done := r.preemptible(ctx)
+	defer done()
+	entries, err := r.list(ctx)
+	if err != nil && errors.Is(context.Cause(ctx), errPreempted) {
+		err = errPreempted
+	}
+	return entries, err
 }
 
 // loop reconciles at once, then after every notification (debounced) and
@@ -425,6 +461,7 @@ func (r *Reconciler) backoff(n int) time.Duration {
 // needed (at the first pass and after a failed one) and applies the difference between the desired and the listed
 // entries; in observe mode it only tears the backend down, once.
 func (r *Reconciler) Reconcile(ctx context.Context) error {
+	defer r.saveCounts() // after enfMu is free
 	r.enfMu.Lock()
 	defer r.enfMu.Unlock()
 	return r.reconcile(ctx)
@@ -437,19 +474,34 @@ func (r *Reconciler) Settle(ctx context.Context) error {
 	if err := r.lock(ctx); err != nil {
 		return err
 	}
+	defer r.saveCounts()
 	defer r.enfMu.Unlock()
 	return r.reconcile(ctx)
 }
 
 // reconcile is Reconcile for callers that hold enfMu.
 func (r *Reconciler) reconcile(ctx context.Context) error {
-	mode := r.gate.Mode()
-	if mode != config.ModeEnforce {
+	if r.gate.Mode() != config.ModeEnforce {
 		return r.observe(ctx)
 	}
+	err := r.enforce(ctx)
+	if r.gate.Mode() != config.ModeEnforce { // switched meanwhile
+		return r.observe(ctx)
+	}
+	if err != nil {
+		return r.fail(config.ModeEnforce, err)
+	}
+	return nil
+}
+
+// enforce applies the desired entries. Once the mode is switched, it stops
+// early; the caller then withdraws them. Callers hold enfMu.
+func (r *Reconciler) enforce(ctx context.Context) error {
+	ctx, done := r.preemptible(ctx)
+	defer done()
 	if r.backend != backendSetUp {
 		if err := r.enf.Setup(ctx); err != nil {
-			return r.fail(mode, fmt.Errorf("set up the %s backend: %w", r.opts.Backend, err))
+			return fmt.Errorf("set up the %s backend: %w", r.opts.Backend, err)
 		}
 		r.backend = backendSetUp
 	}
@@ -457,10 +509,10 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 	have, err := r.list(ctx)
 	if err != nil {
 		r.backend = backendUnknown // e.g. the table was changed by hand
-		return r.fail(mode, fmt.Errorf("list the applied entries: %w", err))
+		return fmt.Errorf("list the applied entries: %w", err)
 	}
-	if r.gate.Mode() != config.ModeEnforce { // switched during the calls above
-		return r.observe(ctx)
+	if r.gate.Mode() != config.ModeEnforce {
+		return errPreempted
 	}
 	add, remove := Diff(p.entries, have)
 	add, remove, deferred := settle(add, remove, have, r.opts.Now())
@@ -474,7 +526,7 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 		observeApply(start)
 		if err != nil {
 			r.backend = backendUnknown
-			return r.fail(mode, fmt.Errorf("apply %d additions and %d removals: %w", len(add), len(remove), err))
+			return fmt.Errorf("apply %d additions and %d removals: %w", len(add), len(remove), err)
 		}
 		r.log.Info("enforcement reconciled", "added", len(add), "removed", len(remove), "entries", len(p.entries))
 	}
@@ -482,17 +534,22 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 	if r.opts.Tally != nil {
 		r.opts.Tally.Applied(r.opts.Now(), held, add, remove, p.entries, p.first)
 	}
-	r.succeed(mode, p, &Snapshot{Entries: held, Skipped: p.skippedPrefixes, Deferred: deferred})
+	r.succeed(config.ModeEnforce, p, &Snapshot{Entries: held, Skipped: p.skippedPrefixes, Deferred: deferred})
 	return nil
 }
 
 // Withdraw removes every applied entry now, unless the gate enforces
 // again, instead of with the next pass, which may be a retry later. It
-// waits for a backend call in progress, at most until ctx ends.
+// ends a pass in progress and waits until its backend call returns, at most
+// until ctx ends. It does not wait for the disk: the loop saves the counts.
 func (r *Reconciler) Withdraw(ctx context.Context) error {
-	if err := r.lock(ctx); err != nil {
+	if r.gate.Mode() == config.ModeEnforce {
+		return nil
+	}
+	if err := r.lock(ctx, r.preemptPass); err != nil {
 		return err
 	}
+	defer r.Trigger()
 	defer r.enfMu.Unlock()
 	if r.gate.Mode() == config.ModeEnforce {
 		return nil
@@ -500,9 +557,23 @@ func (r *Reconciler) Withdraw(ctx context.Context) error {
 	return r.observe(ctx)
 }
 
-// lock takes enfMu, waiting at most until ctx ends.
-func (r *Reconciler) lock(ctx context.Context) error {
+// preemptPass ends the backend call in progress, if any, unless the gate
+// enforces again.
+func (r *Reconciler) preemptPass() {
+	r.preemptMu.Lock()
+	defer r.preemptMu.Unlock()
+	if r.preempt != nil && r.gate.Mode() != config.ModeEnforce {
+		r.preempt(errPreempted)
+	}
+}
+
+// lock takes enfMu, waiting at most until ctx ends. It calls each function
+// of meanwhile whenever it finds enfMu taken.
+func (r *Reconciler) lock(ctx context.Context, meanwhile ...func()) error {
 	for !r.enfMu.TryLock() {
+		for _, f := range meanwhile {
+			f()
+		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("a reconciliation is still in progress: %w", ctx.Err())
@@ -520,9 +591,7 @@ func (r *Reconciler) observe(ctx context.Context) error {
 		read := false
 		if r.opts.Tally != nil {
 			rctx, cancel := context.WithTimeout(ctx, lastReadTimeout)
-			// Withdrawn saves once the blocks are gone: a stuck disk must not
-			// hold them up. It fails if there is no table.
-			_, err := r.read(rctx)
+			_, err := r.list(rctx) // fails if there is no table
 			cancel()
 			read = err == nil
 		}
@@ -645,7 +714,9 @@ func (r *Reconciler) desired(now time.Time) plan {
 			skipped[c.entry.Prefix] = SkipMaxEntries
 			skippedBlocks[SkipMaxEntries] += c.blocks
 		}
-		if len(fresh) > 0 {
+		since := now.Sub(r.skipLogged)
+		if len(fresh) > 0 && (r.skipLogged.IsZero() || since < 0 || since >= skipLogInterval) {
+			r.skipLogged = now
 			r.log.Warn("enforce.max_entries reached; the lowest-score blocks are not applied",
 				"max_entries", r.opts.MaxEntries, "skipped", len(cands)-r.opts.MaxEntries, "newly_skipped_sample", fresh)
 		}

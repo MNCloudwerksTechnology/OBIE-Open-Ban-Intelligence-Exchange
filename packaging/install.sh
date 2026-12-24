@@ -16,7 +16,8 @@
 # the units and the Fail2Ban files, enables obied-restore.service if that is
 # new and obied is enabled,
 # and changes nothing else, so it is also the upgrade path. It never starts
-# or restarts obied.
+# or restarts obied. A power loss meanwhile leaves the old or the new version of
+# each file; when it exits with 0, the new ones are on disk.
 #
 # Environment:
 #   PREFIX   installation prefix of the binaries, manual pages and
@@ -39,6 +40,23 @@ log() { echo "install.sh: $*"; }
 die() {
 	echo "install.sh: $*" >&2
 	exit 1
+}
+
+# A power loss must not leave a file half written: put MODE SOURCE TARGET
+# [OWNER] installs it as $tmp, and place TARGET brings that onto the disk
+# before it replaces the target.
+tmp=
+trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
+place() {
+	sync "$tmp" || die "cannot write $tmp to disk; $1 is unchanged"
+	mv -f "$tmp" "$1"
+	tmp=
+}
+put() {
+	tmp="$3.tmp"
+	install -m "$1" "$2" "$tmp"
+	[ -z "${4:-}" ] || chown "$4" "$tmp"
+	place "$3"
 }
 
 case "${1:-}" in
@@ -102,25 +120,26 @@ fi
 
 install -d -m 0755 "$bindir"
 for b in obied obiectl; do
-	install -m 0755 "$src/bin/$b" "$bindir/$b"
+	put 0755 "$src/bin/$b" "$bindir/$b"
 done
 log "installed obied and obiectl into $bindir"
 
 for f in $docs; do
 	install -d -m 0755 "$sharedir/${f%/*}"
-	install -m 0644 "$src/share/$f" "$sharedir/$f"
+	put 0644 "$src/share/$f" "$sharedir/$f"
 done
 log "installed the manual pages and bash, zsh and fish completions below $sharedir"
 
 # obie.yaml is readable by root and the obie group only: it may name
 # internal networks. An existing obie.yaml is never touched.
 install -d -m 0755 "$confdir"
-install -m 0644 "$src/etc/obie.yaml" "$confdir/obie.yaml.example"
+put 0644 "$src/etc/obie.yaml" "$confdir/obie.yaml.example"
 if [ -e "$confdir/obie.yaml" ]; then
 	log "kept $confdir/obie.yaml; the current example is $confdir/obie.yaml.example"
 else
-	install -m 0640 "$src/etc/obie.yaml" "$confdir/obie.yaml"
-	[ -n "$DESTDIR" ] || chown root:obie "$confdir/obie.yaml"
+	owner=root:obie
+	[ -z "$DESTDIR" ] || owner=
+	put 0640 "$src/etc/obie.yaml" "$confdir/obie.yaml" "$owner"
 	log "installed $confdir/obie.yaml"
 fi
 
@@ -130,22 +149,26 @@ install -d -m 0755 "$unitdir"
 new_restore=1
 [ ! -e "$unitdir/obied-restore.service" ] || new_restore=
 for unit in obied-restore.service obied.service; do
-	sed "s#/usr/local/bin/#$PREFIX/bin/#g" "$src/systemd/$unit" >"$unitdir/$unit.tmp"
-	chmod 0644 "$unitdir/$unit.tmp"
-	mv -f "$unitdir/$unit.tmp" "$unitdir/$unit"
+	tmp="$unitdir/$unit.tmp"
+	sed "s#/usr/local/bin/#$PREFIX/bin/#g" "$src/systemd/$unit" >"$tmp"
+	chmod 0644 "$tmp"
+	place "$unitdir/$unit"
 	log "installed $unitdir/$unit"
 done
 
 if [ -d "$f2bdir/action.d" ]; then
 	for f in $f2bfiles; do
 		install -d -m 0755 "$f2bdir/${f%/*}"
-		install -m 0644 "$src/fail2ban/$f" "$f2bdir/$f"
+		put 0644 "$src/fail2ban/$f" "$f2bdir/$f"
 	done
 	log "installed the Fail2Ban action $f2bdir/action.d/obie.conf (override it in obie.local)"
 	log "installed Fail2Ban jails for websites, switched off: $f2bdir/jail.d/obie-web.conf"
 else
 	log "Fail2Ban not found; its action, filters and jails are in $src/fail2ban"
 fi
+
+# The renames, too, must survive a power loss from here on.
+sync_all() { sync || die "cannot write everything to disk; run install.sh again"; }
 
 # Only where systemd runs: in an image build or a container without it,
 # daemon-reload would fail after everything is installed.
@@ -157,11 +180,13 @@ if [ -z "$DESTDIR" ] && [ -d /run/systemd/system ]; then
 		log "enabled obied-restore.service: it restores the stored blocks at boot, before the network starts"
 	fi
 	if systemctl is-active --quiet obied; then
+		sync_all
 		log "obied is running; restart it to use the new version: systemctl restart obied"
 		exit 0
 	fi
 fi
 
+sync_all
 cat <<EOF
 install.sh: done. Next steps:
   1. Answer a few questions to write /etc/obie/obie.yaml:

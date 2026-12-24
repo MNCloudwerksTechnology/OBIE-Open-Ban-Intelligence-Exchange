@@ -173,6 +173,11 @@ type Tally struct {
 	opts    Options
 	log     *slog.Logger
 
+	// saveMu serializes what touches the disk, which may be slow or stuck.
+	// It is taken before mu, which is never held meanwhile: a reading and an
+	// emergency stop must not wait for the disk.
+	saveMu sync.Mutex
+
 	mu    sync.Mutex
 	state state
 	days  map[uint16]*day
@@ -186,8 +191,9 @@ type Tally struct {
 	// reading.
 	pass  uint64
 	fresh bool
-	// due is set while the counts of the whole table should be saved.
-	due bool
+	// due is set while the counts of the whole table should be saved,
+	// changed while only the blocks should.
+	due, changed bool
 	// perEntry is set if the kernel counts per entry.
 	perEntry bool
 	// saved and pruned are when that was last done; failing is set while
@@ -215,20 +221,29 @@ func (t *Tally) Name() string { return Name }
 
 // Start reads the records of earlier runs.
 func (t *Tally) Start(context.Context) error {
+	t.saveMu.Lock()
+	defer t.saveMu.Unlock()
+	now := t.opts.Now()
+	if err := t.begin(now); err != nil {
+		return err
+	}
+	t.prune(now)
+	return nil
+}
+
+func (t *Tally) begin(now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.running {
 		return errors.New("tally already started")
 	}
-	now := t.opts.Now()
 	t.state, t.days, t.gaps, t.over = state{Started: now}, map[uint16]*day{}, nil, nil
-	t.blocks, t.kept, t.fresh, t.due, t.saved = map[netip.Prefix]*block{}, 0, true, false, now
+	t.blocks, t.kept, t.fresh, t.due, t.changed, t.saved = map[netip.Prefix]*block{}, 0, true, false, false, now
 	if err := t.load(); err != nil {
 		return err
 	}
 	publishTotals(t.state.Totals)
 	t.running = true
-	t.prune(now)
 	return nil
 }
 
@@ -296,12 +311,15 @@ func (t *Tally) loadRecord(key string, value []byte) error {
 
 // Stop saves the counts.
 func (t *Tally) Stop(context.Context) error {
+	t.saveMu.Lock()
+	defer t.saveMu.Unlock()
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.running {
+	wasRunning := t.running
+	t.running = false
+	t.mu.Unlock()
+	if !wasRunning {
 		return nil
 	}
-	t.running = false
 	return t.save(true)
 }
 
@@ -367,18 +385,21 @@ func (t *Tally) Read(at time.Time, r enforce.Reading, entries []enforce.Entry) {
 }
 
 // Save saves the counts if that is due, and forgets what is past the
-// retention. Read does not do it, because the disk may be slow or stuck and
-// an emergency stop must not wait for it.
+// retention. Nothing else but Start, Stop and Erase touches the disk, which may be
+// slow or stuck: an emergency stop must not wait for it.
 func (t *Tally) Save(at time.Time) {
+	t.saveMu.Lock()
+	defer t.saveMu.Unlock()
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.running {
+	running, all, some, prune := t.running, t.due, t.changed, at.Sub(t.pruned) >= t.opts.PruneInterval
+	t.mu.Unlock()
+	if !running {
 		return
 	}
-	if t.due {
-		t.trySave(true)
+	if all || some {
+		t.trySave(all)
 	}
-	if at.Sub(t.pruned) >= t.opts.PruneInterval {
+	if prune {
 		t.prune(at)
 	}
 }
@@ -454,9 +475,7 @@ func (t *Tally) Applied(at time.Time, held, add, remove, want []enforce.Entry, f
 			changed = true
 		}
 	}
-	if changed {
-		t.trySave(false)
-	}
+	t.changed = t.changed || changed
 }
 
 // reported takes r over if it is an earlier report than the one known, and
@@ -505,7 +524,7 @@ func (t *Tally) Withdrawn(at time.Time, read bool) {
 		t.end(p, b, at)
 	}
 	t.state.Applied, t.state.Read = false, at
-	t.trySave(true)
+	t.due = true
 }
 
 // Lookup returns the applied entry of exactly the range p.
@@ -559,7 +578,7 @@ func dayOf(at time.Time) uint16 {
 func startOf(n uint16) time.Time { return time.Unix(int64(n)*86400, 0).UTC() }
 
 // trySave saves like save and logs when that begins to fail or works
-// again; what is not saved stays for the next time.
+// again; what is not saved stays for the next time. Callers hold saveMu.
 func (t *Tally) trySave(all bool) {
 	err := t.save(all)
 	switch {
@@ -573,56 +592,87 @@ func (t *Tally) trySave(all bool) {
 
 // save writes the blocks that changed and, with all, the counts of the
 // whole table, the days and the gaps. The state and today's counts are one
-// transaction, so that they always agree. Callers hold mu.
+// transaction, so that they always agree. Callers hold saveMu, not mu.
 func (t *Tally) save(all bool) error {
-	var recs []store.TallyRecord
-	put := func(key string, v any) error {
-		data, err := json.Marshal(v)
-		recs = append(recs, store.TallyRecord{Key: key, Value: data})
+	t.mu.Lock()
+	b, err := t.collect(all)
+	t.mu.Unlock()
+	if err == nil {
+		err = t.records.SaveTally(b.recs)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err != nil {
+		t.unsaved(b)
 		return err
 	}
+	// Readers find the ended blocks here until they are in the store.
+	t.kept += b.over
+	t.over = slices.Clone(t.over[b.over:])
+	return nil
+}
+
+// batch is what one save writes.
+type batch struct {
+	recs []store.TallyRecord
+	all  bool
+	// days and blocks are those in it, over the number of ended blocks.
+	days   []*day
+	blocks []*block
+	over   int
+}
+
+// collect gathers what is to be saved and takes it for saved. Callers hold
+// mu.
+func (t *Tally) collect(all bool) (batch, error) {
+	b := batch{all: all, over: len(t.over)}
 	var errs []error
+	put := func(key string, v any) {
+		data, err := json.Marshal(v)
+		b.recs = append(b.recs, store.TallyRecord{Key: key, Value: data})
+		errs = append(errs, err)
+	}
 	if all {
-		errs = append(errs, put(keyState, &t.state))
+		put(keyState, &t.state)
 		for n, d := range t.days {
 			if d.dirty {
-				errs = append(errs, put(keyDay+startOf(n).Format(time.DateOnly), d))
+				put(keyDay+startOf(n).Format(time.DateOnly), d)
+				d.dirty = false
+				b.days = append(b.days, d)
 			}
 		}
 		for i := range t.gaps {
-			errs = append(errs, put(keyGap+stampKey(t.gaps[i].From.Unix()), &t.gaps[i]))
+			put(keyGap+stampKey(t.gaps[i].From.Unix()), &t.gaps[i])
 		}
+		t.saved, t.due = t.state.Read, false
 	}
 	for _, o := range t.over {
-		errs = append(errs, put(endedKey(o.prefix, &o.block), &o.block))
-		recs = append(recs, store.TallyRecord{Key: keyActive + o.prefix.String()})
+		put(endedKey(o.prefix, &o.block), &o.block)
+		b.recs = append(b.recs, store.TallyRecord{Key: keyActive + o.prefix.String()})
 	}
-	for p, b := range t.blocks {
-		if b.dirty {
-			errs = append(errs, put(keyActive+p.String(), b))
+	for p, bl := range t.blocks {
+		if bl.dirty {
+			put(keyActive+p.String(), bl)
+			bl.dirty = false
+			b.blocks = append(b.blocks, bl)
 		}
 	}
-	if err := errors.Join(errs...); err != nil {
-		return err
+	t.changed = false
+	return b, errors.Join(errs...)
+}
+
+// unsaved takes back that b is saved. Callers hold mu.
+func (t *Tally) unsaved(b batch) {
+	for _, d := range b.days {
+		d.dirty = true
 	}
-	if err := t.records.SaveTally(recs); err != nil {
-		if len(t.over) > maxEnded {
-			t.forget(len(t.over) - maxEnded)
-		}
-		return err
+	for _, bl := range b.blocks {
+		bl.dirty = true
 	}
-	for _, b := range t.blocks {
-		b.dirty = false
+	t.due, t.changed = t.due || b.all, true
+	if len(t.over) > maxEnded {
+		t.forget(len(t.over) - maxEnded)
 	}
-	t.kept += len(t.over)
-	t.over = nil
-	if all {
-		t.saved, t.due = t.state.Read, false
-		for _, d := range t.days {
-			d.dirty = false
-		}
-	}
-	return nil
 }
 
 // forget drops the first n ended blocks that could not be saved.
@@ -675,22 +725,25 @@ func stampKey(sec int64) string {
 var errStop = errors.New("stop")
 
 // prune forgets what is past the retention, and the ended blocks beyond
-// maxEnded. Callers hold mu.
+// maxEnded. Callers hold saveMu, not mu.
 func (t *Tally) prune(now time.Time) {
-	t.pruned = now
 	limit := now.Add(-t.opts.Retention)
+	t.mu.Lock()
+	t.pruned = now
+	kept := t.kept // only a save changes it
+	t.mu.Unlock()
 	var recs []store.TallyRecord
-	ended := 0
+	ended, early := 0, int64(0)
 	err := t.records.Tally(keyEnded, func(key string, _ []byte) error {
 		until, _, err := parseEnded(key)
 		if err != nil {
 			until = 0 // not one of ours: forget it
 		}
 		if until >= limit.Unix() {
-			if t.kept-ended <= maxEnded {
+			if kept-ended <= maxEnded {
 				return errStop
 			}
-			t.forgotten(until)
+			early = max(early, until)
 		}
 		ended++
 		recs = append(recs, store.TallyRecord{Key: key})
@@ -698,6 +751,10 @@ func (t *Tally) prune(now time.Time) {
 	})
 	if errors.Is(err, errStop) {
 		err = nil
+	}
+	t.mu.Lock()
+	if early > 0 {
+		t.forgotten(early)
 	}
 	oldest := dayOf(limit)
 	for n := range t.days {
@@ -716,6 +773,7 @@ func (t *Tally) prune(now time.Time) {
 	for _, b := range t.blocks {
 		b.Days = slices.DeleteFunc(b.Days, func(n uint16) bool { return n < oldest })
 	}
+	t.mu.Unlock()
 	if err == nil {
 		err = t.records.SaveTally(recs)
 	}
@@ -723,7 +781,9 @@ func (t *Tally) prune(now time.Time) {
 		t.log.Warn("old counts of blocks cannot be forgotten; the node tries again", "error", err)
 		return
 	}
+	t.mu.Lock()
 	t.kept -= ended
+	t.mu.Unlock()
 }
 
 func comparePrefix(a, b netip.Prefix) int {

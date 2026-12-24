@@ -48,8 +48,15 @@ type outcome struct {
 	// verdicts is the change in the number of verdict records; evicted
 	// counts the records evicted to make room.
 	verdicts, evicted int
-	// evictedIndex is the expiry index key of the last record evicted.
-	evictedIndex []byte
+	// trustedEvicted counts those of them that were trusted publishers' and
+	// counted.
+	trustedEvicted int
+	// trustedRefused is set if the verdict refused is one of those.
+	trustedRefused bool
+	// stored is the verdict record written, if any, and fresh whether there
+	// was none before.
+	stored *record
+	fresh  bool
 	// foreignRevokes and invalidRevokes count revocations of a verdict that
 	// arrived before it and are now known to be ignored.
 	foreignRevokes, invalidRevokes int
@@ -95,9 +102,10 @@ func (s *DB) store(ev *obieproto.Event, send bool) (bool, error) {
 		s.addVerdicts(out.verdicts)
 		s.endedCounts.add(out.ended)
 		s.guests.add(out.early, out.seen)
-		if out.evictedIndex != nil {
-			s.evictFrom = out.evictedIndex
+		if out.stored != nil {
+			s.room.set(out.stored, s.expiry(out.stored.Event), out.fresh, now)
 		}
+		s.noteTrustedLoss(out.trustedEvicted, out.trustedRefused, now)
 		if out.queue != nil {
 			out.queue()
 		}
@@ -106,7 +114,13 @@ func (s *DB) store(ev *obieproto.Event, send bool) (bool, error) {
 		if out.result == resultAccepted && ev.Publisher.PeerID == s.opts.Self {
 			syncErr = s.sync()
 		}
+	} else {
+		for _, h := range s.removed {
+			s.room.restore(h, now)
+		}
 	}
+	clear(s.removed)
+	s.removed = s.removed[:0]
 	s.writeMu.Unlock()
 	if err != nil {
 		return false, fmt.Errorf("put event %s: %w", ev.ID, err)
@@ -198,14 +212,6 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 		return outcome{result: resultStale}, nil
 	}
 	var out outcome
-	if cur == nil {
-		room, err := s.makeRoom(txn, ev, now, &out)
-		if err != nil || !room {
-			out.result = resultFull
-			return out, err
-		}
-	}
-
 	rec := record{Event: ev}
 	if cur != nil && s.active(cur, now) {
 		if first := cur.first(); first.Before(ev.IssuedAt.Time) {
@@ -216,6 +222,15 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 	rec.Revoked, rev, out.foreignRevokes, out.invalidRevokes, err = earlyRevocations(txn, ev)
 	if err != nil {
 		return outcome{}, err
+	}
+	if cur == nil {
+		room, err := s.makeRoom(txn, &rec, now, &out)
+		if err != nil || !room {
+			out.result = resultFull
+			out.trustedRefused = !rec.Revoked && !s.guests.stranger(ev.Publisher.PeerID)
+			out.foreignRevokes, out.invalidRevokes = 0, 0
+			return out, err
+		}
 	}
 	if err := setEvent(txn, ev, s.expiry(ev)); err != nil {
 		return outcome{}, err
@@ -238,6 +253,7 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 		return outcome{}, err
 	}
 	out.verdicts += added
+	out.stored, out.fresh = &rec, cur == nil
 	if rec.Revoked {
 		if err := s.archive(txn, &rec, EndedRevoked, rev, &out.ended); err != nil {
 			return outcome{}, err
@@ -391,6 +407,7 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 	if out.verdicts, err = s.setRecord(txn, key, cur); err != nil {
 		return outcome{}, err
 	}
+	out.stored = cur
 	if err := s.archive(txn, cur, EndedRevoked, revocationOf(ev), &out.ended); err != nil {
 		return outcome{}, err
 	}
@@ -428,9 +445,6 @@ func (s *DB) setRecord(txn *badger.Txn, key []byte, rec *record) (int, error) {
 		return 0, err
 	}
 	index := expiryKey(expires, key)
-	if bytes.Compare(index, s.evictFrom) < 0 {
-		s.evictFrom = index // keep it a lower bound of the candidates
-	}
 	switch _, err := txn.Get(index); {
 	case err == nil:
 		return 0, nil

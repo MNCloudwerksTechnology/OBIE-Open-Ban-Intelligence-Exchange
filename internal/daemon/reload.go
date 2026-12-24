@@ -19,6 +19,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
 	"github.com/MNCloudwerksTechnology/obie/internal/mesh"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
+	"github.com/MNCloudwerksTechnology/obie/internal/store"
 )
 
 // peerSetter is the mesh's part in a reload.
@@ -47,8 +48,10 @@ type reloader struct {
 	engine   *decision.Engine
 	blocking *blocking.Control
 	mesh     peerSetter
-	// store is told whom the operator trusts; nil without store.
-	store interface{ SetTrusted(peerIDs []string) }
+	// store is told whom the operator trusts and what they must agree on; nil without store.
+	store interface {
+		SetTrusted(peerIDs []string, agree store.Agreement)
+	}
 	// audit is reopened on every reload and records reloads and mode
 	// changes; nil records nothing.
 	audit *audit.Log
@@ -99,7 +102,7 @@ func (r *reloader) apply(ctx context.Context) (admin.ReloadResponse, error) {
 		return admin.ReloadResponse{}, r.reject(err)
 	}
 	if r.store != nil {
-		r.store.SetTrusted(next.Trust.Trusted())
+		r.store.SetTrusted(next.Trust.Trusted(), decision.NewPolicy(r.self, next.Trust, next.Decision).Agree)
 	}
 	if r.learned != nil {
 		r.learned(allow)

@@ -154,6 +154,18 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Fixed
 
+- **A full store keeps the blocks that publishers agree on.** With
+  `store.max_indicators` verdicts held, a trusted publisher that reported
+  faster than another pushed out what both had reported, until nothing was
+  blocked, and publishers without trust could push out trusted verdicts. Now
+  an address that enough trusted publishers agree on stays blocked until its
+  verdicts expire, and publishers without trust never replace trusted ones;
+  a new verdict that finds no room is refused. The new metric
+  `obie_store_trusted_losses_total` and a warning tell when verdicts of
+  trusted publishers are lost for lack of room
+  ([ADR 0054](documentation/adr/0054-what-a-full-store-keeps.md)).
+- **`enforce.max_entries reached` no longer fills the log.** It appears at
+  once and then at most every ten minutes.
 - **Fail2Ban bans with very long log lines are reported.** The Fail2Ban
   action no longer reads the matched log lines, so a ban is reported
   whatever the attacker sends. Before, 128 KiB of matched lines kept the
@@ -236,6 +248,18 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Reboot.** Stored blocks are in the firewall before the network starts:
   the new unit `obied-restore.service` runs `obied restore-firewall`.
   An upgrade with `install.sh` enables it on nodes where `obied` is enabled.
+- **A peer whose name does not resolve stays protected.** At a start or
+  reload during a name service outage the node could block its own bootstrap
+  peer until the next reload. It now keeps the peer's last known address,
+  warns, and looks the name up again every 30 seconds.
+- **The emergency stop waits for nothing.** `obiectl stop-blocking` removed the
+  blocks late or not at all while the disk did not answer, and could need a
+  second attempt while tens of thousands of blocks were being loaded. It now
+  ends a running firewall update, and the state, the audit record and the
+  packet counts are written afterwards.
+- **Power loss while installing.** `install.sh` replaces each file in one step
+  and reports success only once everything is on disk, so a power loss during
+  or right after an upgrade no longer leaves damaged programs.
 
 ## [0.1.0] - 2026-10-01
 

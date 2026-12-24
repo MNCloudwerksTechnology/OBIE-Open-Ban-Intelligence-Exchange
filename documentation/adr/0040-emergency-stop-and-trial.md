@@ -36,7 +36,9 @@ decisions again.
   from before its subsystems start until they stop. Only its existence
   matters; an unclear content never means *go on blocking*.
 - **`obiectl stop-blocking` works without the node.** After 3 seconds
-  without an answer it creates the stop file, then deletes the table
+  without an answer (4 since
+  [#4192](https://openproject.niew.dev/work_packages/4192)) it creates the
+  stop file, then deletes the table
   itself. In the other order a slow node could put the table back.
 - **The kernel ends the trial.** The gate carries the end of the trial, and
   the reconciler caps the timeout of every entry with it. No process has to
@@ -50,6 +52,17 @@ decisions again.
 - **Withdrawing is synchronous.** The reconciler's loop may wait for a
   retry; a stop calls the backend directly, within 2 seconds, and says in
   its answer if that failed.
+  *Changed with [#4192](https://openproject.niew.dev/work_packages/4192):*
+  within 3 seconds, and it ends a pass in progress, which with tens of
+  thousands of blocks on a busy server took longer than that. Only a change the
+  kernel has begun is completed first.
+- **A stop waits for no disk.** *Added with
+  [#4192](https://openproject.niew.dev/work_packages/4192).* The state, the audit
+  record and the packet counts are written once the blocks are gone, by
+  goroutines of their own, and half a second later the stop answers without
+  them and says so. The stop file is read apart from the time limits. A
+  release or a trial that was waiting for the disk when the stop came is
+  refused, so that it cannot undo the stop.
 
 ## Alternatives
 

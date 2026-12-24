@@ -30,6 +30,11 @@ start and on a reload only. Three things a server depends on do not fit:
   - If the lookup fails, or answers without an address (an unspecified or
     loopback address is none), the last known
     addresses stay, for as long as that lasts. At most 256 per name.
+  - *Added with [#4191](https://openproject.niew.dev/work_packages/4191):*
+    the names in `mesh.bootstrap` and the roster files that do not resolve
+    are treated alike: the last known addresses, from `addresses.json`
+    (ADR 0042), stay protected, and the node tries again every 30 seconds. A
+    name that resolves is not looked up again before the next reload.
 - **`allowlist.sets`** names files, one per provider, in the format below. The
   node reads them as often. A file that cannot be read, is cut off or has any
   mistake is not used at all: what was last read from it stays protected. A

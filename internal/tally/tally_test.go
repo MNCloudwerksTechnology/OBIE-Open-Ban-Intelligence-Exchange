@@ -3,6 +3,7 @@ package tally
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -34,10 +35,8 @@ type kernel struct {
 	created bool
 	blind   bool
 	stuck   bool // List does not answer
-	// tornDown, if set, is closed by Teardown.
-	tornDown chan struct{}
-	entries  map[netip.Prefix]enforce.Entry
-	rules    [2]enforce.Count
+	entries map[netip.Prefix]enforce.Entry
+	rules   [2]enforce.Count
 }
 
 func (k *kernel) Setup(context.Context) error {
@@ -84,9 +83,6 @@ func (k *kernel) Apply(_ context.Context, add, remove []enforce.Entry) error {
 
 func (k *kernel) Teardown(context.Context) error {
 	k.exists, k.entries = false, nil
-	if k.tornDown != nil {
-		close(k.tornDown)
-	}
 	return nil
 }
 
@@ -541,39 +537,56 @@ func TestStuckReadingDoesNotHoldUpAWithdrawal(t *testing.T) {
 // stuckStore is a store whose writes wait for release.
 type stuckStore struct {
 	*store.DB
+	writing chan struct{}
 	release chan struct{}
 }
 
 func (s *stuckStore) SaveTally(r []store.TallyRecord) error {
+	s.writing <- struct{}{}
 	<-s.release
 	return s.DB.SaveTally(r)
 }
 
 // TestStuckDiskDoesNotHoldUpAWithdrawal: an emergency stop removes the
-// blocks before it writes what they dropped.
+// blocks, and says so, although the disk does not answer: not to what is due
+// after the stop, and not to a pass that is saving counts (WP-4192).
 func TestStuckDiskDoesNotHoldUpAWithdrawal(t *testing.T) {
-	n := newNode(t)
-	n.block(addrA, 3*time.Hour, there(t0))
-	n.kernel.send(t, addrA, 2)
-	n.now = n.now.Add(2 * time.Hour) // saving and pruning are due
-	disk := &stuckStore{DB: n.db, release: make(chan struct{})}
-	n.tally.records = disk
-	tornDown := make(chan struct{})
-	n.kernel.tornDown = tornDown
-	n.gate.SetMode(config.ModeObserve)
-	done := make(chan error, 1)
-	go func() { done <- n.rec.Withdraw(context.Background()) }()
-	select {
-	case <-tornDown:
-	case <-time.After(5 * time.Second):
-		t.Error("the blocks wait for the disk")
-	}
-	close(disk.release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if s := n.summary(t0, t0); s.IPv4.Packets != 2 || s.Tried != 1 || len(s.Gaps) != 0 {
-		t.Errorf("summary = %+v, want the 2 packets and no gap", s)
+	for _, during := range []bool{false, true} {
+		t.Run(fmt.Sprintf("during a pass=%v", during), func(t *testing.T) {
+			n := newNode(t)
+			n.block(addrA, 3*time.Hour, there(t0))
+			n.kernel.send(t, addrA, 2)
+			n.now = n.now.Add(2 * time.Hour) // saving and pruning are due
+			disk := &stuckStore{DB: n.db, writing: make(chan struct{}, 10), release: make(chan struct{})}
+			n.tally.records = disk
+			pass := make(chan error, 1)
+			if during {
+				go func() { pass <- n.rec.Reconcile(context.Background()) }()
+				<-disk.writing
+			} else {
+				pass <- nil
+			}
+			n.gate.SetMode(config.ModeObserve)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := n.rec.Withdraw(ctx); err != nil || n.kernel.exists {
+				t.Errorf("Withdraw = %v, table left: %v", err, n.kernel.exists)
+			}
+			want := func(when string) {
+				t.Helper()
+				if s := n.summary(t0, t0); s.IPv4.Packets != 2 || s.Tried != 1 || s.Blocked != 1 || len(s.Gaps) != 0 {
+					t.Errorf("%s: summary = %+v, want one block, the 2 packets and no gap", when, s)
+				}
+			}
+			want("while the disk is stuck")
+			close(disk.release)
+			if err := <-pass; err != nil {
+				t.Fatal(err)
+			}
+			n.stop()
+			n.start()
+			want("after a restart")
+		})
 	}
 }
 

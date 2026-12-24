@@ -111,10 +111,12 @@ mesh:
 store:
   # Most verdicts the event store holds (>= 1): one per publisher and
   # indicator, so a flood of unique indicators — even from a trusted peer —
-  # cannot fill the disk. When the store is full, the verdict that expires
-  # first makes room (counted in obie_store_evictions_total); a new verdict
-  # that would expire before all stored ones is refused instead. This node's
-  # own verdicts are never evicted. About 0.7 KiB of disk and 3 KiB of
+  # cannot fill the disk. When the store is full, one that matters less to
+  # this node makes room, else the new verdict is refused: publishers without
+  # trust never replace trusted ones, and what enough trusted publishers agree
+  # on stays blocked (watch obie_store_trusted_losses_total). This node's own
+  # verdicts are never evicted or refused, so only they can exceed the limit.
+  # About 0.7 KiB of disk and 3 KiB of
   # memory per verdict (measured in documentation/operations/performance.md).
   # Withdrawals of verdicts the node has not seen are kept within a tenth of
   # it: one share for all untrusted publishers, one per trusted publisher.

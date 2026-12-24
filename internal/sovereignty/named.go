@@ -78,7 +78,8 @@ type SetStatus struct {
 	Err error
 }
 
-// Named resolves allowlist.hosts and reads allowlist.sets, and remembers
+// Named resolves allowlist.hosts and the names of the bootstrap peers and
+// reads allowlist.sets, and remembers
 // what it last found, so that neither a failed lookup nor a missing or
 // damaged file ends a protection. A Named is safe for concurrent use.
 type Named struct {
@@ -90,6 +91,9 @@ type Named struct {
 	mu    sync.Mutex
 	hosts map[string]*hostState
 	sets  map[string]*setState
+	// peers holds the bootstrap peers' names by nameKey. LearnedFile keeps
+	// their addresses.
+	peers map[string]*peerState
 	// kept is what the file at path says, without its times; saveFailed is
 	// set while it cannot be written.
 	kept       string
@@ -130,9 +134,14 @@ type namedState struct {
 func NewNamed(stateDir string, log *slog.Logger) *Named { return newNamed(stateDir, time.Now, log) }
 
 func newNamed(stateDir string, now func() time.Time, log *slog.Logger) *Named {
-	n := &Named{now: now, log: log, hosts: map[string]*hostState{}, sets: map[string]*setState{}}
+	n := &Named{now: now, log: log, hosts: map[string]*hostState{}, sets: map[string]*setState{}, peers: map[string]*peerState{}}
 	if stateDir == "" {
 		return n
+	}
+	if l, err := LoadLearned(stateDir); err == nil { // else nothing is known
+		for name, addrs := range l.Names {
+			n.peers[name] = &peerState{addrs: addrs}
+		}
 	}
 	n.path = filepath.Join(stateDir, NamedFile)
 	data, err := os.ReadFile(n.path)
@@ -233,12 +242,7 @@ func (n *Named) resolved(h config.AllowHost, a *lookupAnswer, now time.Time) *ho
 		s = &hostState{Seen: map[netip.Addr]time.Time{}}
 		n.hosts[h.Host] = s
 	}
-	// Some resolvers answer 0.0.0.0 or a loopback address for a name they
-	// block or do not know. That is no address of the host.
-	addrs := slices.DeleteFunc(slices.Clone(a.addrs), func(addr netip.Addr) bool {
-		addr = addr.Unmap()
-		return addr.IsUnspecified() || addr.IsLoopback()
-	})
+	addrs := slices.DeleteFunc(slices.Clone(a.addrs), placeholder)
 	if s.err = a.err; s.err == nil && len(addrs) == 0 {
 		s.err = errNoAddress
 	}
@@ -396,17 +400,21 @@ func (n *Named) Save(cfg config.Allowlist) {
 }
 
 // Refresh returns a with the hosts and sets of cfg, its running
-// configuration, resolved and read again, and the ranges whose entries
-// changed. Everything else stays as Build made it.
+// configuration, resolved and read again, as well as the bootstrap peers
+// whose names did not resolve, and the ranges whose entries changed.
+// Everything else stays as Build made it.
 func Refresh(ctx context.Context, a *Allowlist, cfg config.Allowlist, env Env) (*Allowlist, []netip.Prefix) {
 	env = env.withDefaults()
+	peers := env.Named.resolvePeersAgain(ctx, a.peers, env, peerStatus.unresolved)
+	bootstrap, bootstrapWarnings := bootstrapEntries(peers)
 	found := env.Named.load(ctx, cfg, env)
-	isNamed := func(s Source) bool { return s == SourceHost || s == SourceSet }
-	entries := slices.DeleteFunc(a.Entries(), func(e Entry) bool { return isNamed(e.Source) })
-	next := NewAllowlist(append(entries, found.entries...)...)
+	refreshed := func(s Source) bool { return s == SourceHost || s == SourceSet || s == SourceBootstrap }
+	entries := slices.DeleteFunc(a.Entries(), func(e Entry) bool { return refreshed(e.Source) })
+	next := NewAllowlist(slices.Concat(entries, bootstrap, found.entries)...)
 	next.files = a.Files()
-	next.warnings = append(slices.DeleteFunc(a.Warnings(), func(w Warning) bool { return isNamed(w.Source) }), found.warnings...)
-	next.hosts, next.sets, next.learned = found.hosts, found.sets, a.learned
+	next.warnings = slices.Concat(slices.DeleteFunc(a.Warnings(), func(w Warning) bool { return refreshed(w.Source) }), bootstrapWarnings, found.warnings)
+	next.hosts, next.sets, next.peers = found.hosts, found.sets, peers
+	next.learned = Learned{Interfaces: a.learned.Interfaces, Names: peerNames(peers)}
 	return next, changedRanges(a, next)
 }
 

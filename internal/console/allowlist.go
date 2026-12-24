@@ -387,8 +387,8 @@ func warningText(w AllowWarning) string {
 		return fmt.Sprintf("The provider set %s cannot be used: %s. It protects nothing until it can be read; the node tries again "+
 			"by itself.", w.Subject, w.Err)
 	case "bootstrap":
-		return fmt.Sprintf("The bootstrap peer %s did not resolve: %s. Its addresses are not protected until a reload "+
-			"resolves them.", w.Subject, w.Err)
+		return fmt.Sprintf("The bootstrap peer %s did not resolve: %s. Its addresses are not protected until it does; "+
+			"the node tries again by itself.", w.Subject, w.Err)
 	}
 	return fmt.Sprintf("The addresses of this server's network interfaces could not be listed: %s. They are not protected; "+
 		"list its public addresses in allowlist.cidrs.", w.Err)

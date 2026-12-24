@@ -23,10 +23,20 @@ const (
 	// checkInterval is how often the stop file and the time limits are
 	// checked.
 	checkInterval = time.Second
-	// withdrawTimeout bounds one attempt to remove the blocks, so that a
-	// stop answers in time.
-	withdrawTimeout = 2 * time.Second
+	// withdrawTimeout bounds one attempt to remove the blocks. The kernel
+	// completes a change it has begun first, which with tens of thousands of
+	// blocks takes seconds on a small server.
+	withdrawTimeout = 3 * time.Second
+	// diskWait is how long a change waits for the disk. A stop has taken
+	// effect before.
+	diskWait = 500 * time.Millisecond
+
+	// StopTimeout is how long a stop takes at most to answer.
+	StopTimeout = withdrawTimeout + 2*diskWait
 )
+
+// errSlowDisk is why the state is not saved yet.
+var errSlowDisk = errors.New("the disk does not answer")
 
 // Errors of the operator's requests.
 var (
@@ -80,11 +90,18 @@ type Control struct {
 	opts Options
 	log  *slog.Logger
 
-	// opMu serializes the changes, which touch the disk and the firewall;
-	// mu guards the fields, so that Status never waits for either.
+	// diskMu serializes what touches the state directory. The disk may be
+	// stuck, so a stop never waits for it.
+	diskMu sync.Mutex
+	// opMu serializes putting changes into effect, which touches the
+	// firewall; mu guards the fields, so that Status waits for nothing. Of
+	// those a caller needs, it takes diskMu first, then opMu, then mu.
 	opMu sync.Mutex
 	mu   sync.Mutex
 	saved
+	// version counts the changes of saved: one prepared while the disk was
+	// slow must not undo a stop.
+	version    uint64
 	configured config.Mode
 	// withdraw is set from a stop or the end of a trial until the blocks
 	// are out of the firewall. Other changes of the mode are the
@@ -94,9 +111,14 @@ type Control struct {
 	// unsaved is set while the disk does not hold saved.
 	unsaved bool
 	saveErr error
-	// queue holds the records written before the audit log is open.
+	// queue holds the audit records to be written once the log is open.
 	queue      []audit.Record
 	auditReady bool
+	// writing is closed once the goroutine that saves the state and writes
+	// the audit records is done; nil if there is none.
+	writing chan struct{}
+	// reading receives the content of the stop file; nil if nobody reads it.
+	reading chan stopFileRead
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -123,7 +145,7 @@ func New(opts Options, log *slog.Logger) *Control {
 	case s.Trial != nil:
 		c.endTrial(OriginRestart)
 	}
-	c.checkLimits()
+	c.checkLimits(c.stopFileAt(now))
 	c.withdraw = c.withdraw || c.Stop != nil
 	setMetrics(c.state(), c.Last)
 	return c
@@ -190,23 +212,22 @@ func (c *Control) Start() {
 func (c *Control) Close() {
 	c.cancel()
 	<-c.done
+	c.awaitDisk()
 }
 
 // AuditReady writes the records of the changes so far to the audit log,
 // which is open now, and every later one at once.
 func (c *Control) AuditReady() {
 	c.mu.Lock()
-	queue := c.queue
-	c.queue, c.auditReady = nil, true
+	c.auditReady = true
 	c.mu.Unlock()
-	for _, r := range queue {
-		c.opts.Audit(r)
-	}
+	c.awaitDisk()
 }
 
 // StopBlocking removes every block and keeps the node from blocking until
 // Release, or for the duration given if it is not zero. It works at once
-// even if the state cannot be saved, which the status then says.
+// even if the state cannot be saved or the disk does not answer, which the
+// status then says.
 func (c *Control) StopBlocking(ctx context.Context, limit time.Duration, note string) (Status, error) {
 	if limit < 0 {
 		return Status{}, fmt.Errorf("%w: the time limit is negative", ErrInvalid)
@@ -215,14 +236,16 @@ func (c *Control) StopBlocking(ctx context.Context, limit time.Duration, note st
 		return Status{}, err
 	}
 	c.opMu.Lock()
-	defer c.opMu.Unlock()
 	stop := &Stop{Actor: c.actor(ctx, note)}
 	if limit > 0 {
 		until := stop.At.Add(limit)
 		stop.Until = &until
 	}
 	c.stop(stop)
+	c.apply()
 	c.settle(ctx)
+	c.opMu.Unlock()
+	c.awaitDisk()
 	return c.Status(), nil
 }
 
@@ -233,20 +256,21 @@ func (c *Control) Release(ctx context.Context, note string) (Status, error) {
 	if err := checkNote(note); err != nil {
 		return Status{}, err
 	}
-	c.opMu.Lock()
-	defer c.opMu.Unlock()
+	defer c.awaitDisk() // the audit record
+	next, version, err := c.begin()
+	if err != nil {
+		return Status{}, err
+	}
+	defer c.diskMu.Unlock()
 	if err := removeStopFile(c.opts.Dir); err != nil {
 		return Status{}, fmt.Errorf("remove the stop file: %w", err)
 	}
-	c.mu.Lock()
-	next, stopped := c.saved, c.state() == StateStopped
-	c.mu.Unlock()
-	if !stopped {
+	if next.state() != StateStopped {
 		return c.Status(), nil
 	}
 	actor := c.actor(ctx, note)
 	next.Stop, next.Last = nil, &Change{Actor: actor, Action: audit.ActionBlockingReleased}
-	return c.commit(next, actor, time.Time{})
+	return c.commit(next, version, actor, time.Time{})
 }
 
 // StartTrial blocks for the duration given. Unless Confirm ends the trial
@@ -260,15 +284,16 @@ func (c *Control) StartTrial(ctx context.Context, limit time.Duration, note stri
 	if err := checkNote(note); err != nil {
 		return Status{}, err
 	}
-	c.opMu.Lock()
-	defer c.opMu.Unlock()
+	defer c.awaitDisk() // the audit record
+	next, version, err := c.begin()
+	if err != nil {
+		return Status{}, err
+	}
+	defer c.diskMu.Unlock()
 	if err := removeStopFile(c.opts.Dir); err != nil {
 		return Status{}, fmt.Errorf("remove the stop file: %w", err)
 	}
 	actor := c.actor(ctx, note)
-	c.mu.Lock()
-	next := c.saved
-	c.mu.Unlock()
 	if next.Stop != nil && next.Stop.File {
 		stop := *next.Stop
 		stop.File = false // the file is gone, the stop returns after the trial
@@ -276,7 +301,7 @@ func (c *Control) StartTrial(ctx context.Context, limit time.Duration, note stri
 	}
 	next.Trial = &Trial{Actor: actor, Until: actor.At.Add(limit)}
 	next.Last = &Change{Actor: actor, Action: audit.ActionBlockingTrialStarted}
-	return c.commit(next, actor, next.Trial.Until)
+	return c.commit(next, version, actor, next.Trial.Until)
 }
 
 // Confirm ends the trial and lets the node go on blocking. It needs
@@ -285,11 +310,13 @@ func (c *Control) Confirm(ctx context.Context, note string) (Status, error) {
 	if err := checkNote(note); err != nil {
 		return Status{}, err
 	}
-	c.opMu.Lock()
-	defer c.opMu.Unlock()
-	c.mu.Lock()
-	next, configured := c.saved, c.configured
-	c.mu.Unlock()
+	defer c.awaitDisk() // the audit record
+	next, version, err := c.begin()
+	if err != nil {
+		return Status{}, err
+	}
+	defer c.diskMu.Unlock()
+	configured := c.Configured()
 	switch {
 	case next.Trial == nil:
 		return Status{}, fmt.Errorf("%w: there is no trial to confirm", ErrConflict)
@@ -300,7 +327,7 @@ func (c *Control) Confirm(ctx context.Context, note string) (Status, error) {
 	actor := c.actor(ctx, note)
 	next.Stop, next.Trial = nil, nil
 	next.Last = &Change{Actor: actor, Action: audit.ActionBlockingTrialConfirmed}
-	return c.commit(next, actor, time.Time{})
+	return c.commit(next, version, actor, time.Time{})
 }
 
 // SetConfigured applies node.mode of a reloaded configuration. Switching
@@ -328,25 +355,69 @@ func (c *Control) Configured() config.Mode {
 // check does what is due: it ends what is over, follows the stop file, and
 // tries again what failed.
 func (c *Control) check(ctx context.Context) {
+	read := c.readStopFile()
 	c.opMu.Lock()
-	defer c.opMu.Unlock()
-	if c.checkLimits() {
+	if c.checkLimits(read) {
 		c.apply()
 	}
 	c.settle(ctx)
+	c.opMu.Unlock()
+	c.awaitDisk()
+}
+
+// stopFileRead is what reading the stop file found while the switch was at
+// version. Without known, nothing is known of the file.
+type stopFileRead struct {
+	file           stopFile
+	present, known bool
+	version        uint64
+}
+
+func (c *Control) stopFileAt(now time.Time) stopFileRead {
+	_, version := c.current()
+	file, present := readStopFile(c.opts.Dir, now)
+	return stopFileRead{file: file, present: present, known: true, version: version}
+}
+
+// readStopFile reads the stop file, but waits for the disk only for
+// diskWait. A later call takes over a reading in progress.
+func (c *Control) readStopFile() stopFileRead {
+	if c.reading == nil {
+		c.reading = make(chan stopFileRead, 1)
+		go func(out chan<- stopFileRead, now time.Time) {
+			// Release removes the file before it takes effect.
+			c.diskMu.Lock()
+			defer c.diskMu.Unlock()
+			out <- c.stopFileAt(now)
+		}(c.reading, c.opts.Now())
+	}
+	select {
+	case r := <-c.reading:
+		c.reading = nil
+		return r
+	case <-time.After(diskWait):
+		return stopFileRead{}
+	}
 }
 
 // checkLimits ends a trial or a stop that is over and follows the stop
-// file. It reports whether the switch changed. The caller holds opMu.
-func (c *Control) checkLimits() bool {
+// file, as read. It reports whether the switch changed. The caller holds
+// opMu.
+func (c *Control) checkLimits(read stopFileRead) bool {
 	now := c.opts.Now()
-	file, present := readStopFile(c.opts.Dir, now)
 	c.mu.Lock()
 	stop, trial := c.Stop, c.Trial
+	known := read.known && read.version == c.version
 	c.mu.Unlock()
+	file, present := read.file, read.present
+	if !known { // it stays as it was
+		if present = stop != nil && stop.File; present {
+			file = stopFile{until: stop.Until, note: stop.Note}
+		}
+	}
 	expired := stop != nil && stop.Until != nil && !now.Before(*stop.Until)
 	switch {
-	case present && (stop == nil || trial != nil || expired && !stop.File):
+	case known && present && (stop == nil || trial != nil || expired && !stop.File):
 		c.stop(&Stop{Actor: Actor{At: now, Origin: OriginStopFile, Note: file.note}, Until: file.until, File: true})
 		return true
 	case trial != nil && over(trial.Until, now):
@@ -360,6 +431,7 @@ func (c *Control) checkLimits() bool {
 			next.Note, next.Until = file.note, file.until
 			c.mu.Lock()
 			c.Stop, c.unsaved = &next, true
+			c.version++
 			c.mu.Unlock()
 		}
 		return false
@@ -422,22 +494,56 @@ func (c *Control) endTrial(origin string) {
 	c.changed(audit.ActionBlockingTrialEnded, Actor{At: now, Origin: origin, Note: trial.Note}, time.Time{})
 }
 
-// changed records a change that took effect, to be saved by settle.
+// changed records a change that took effect, to be saved by write.
 func (c *Control) changed(action audit.Action, a Actor, until time.Time) {
 	c.mu.Lock()
 	c.Last, c.unsaved = &Change{Actor: a, Action: action}, true
+	c.version++
 	c.mu.Unlock()
 	c.report(action, a, until)
 }
 
-// commit saves next and then puts it into effect; if it cannot be saved,
-// nothing changes. The caller holds opMu.
-func (c *Control) commit(next saved, a Actor, until time.Time) (Status, error) {
+// current returns the state and its version.
+func (c *Control) current() (saved, uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.saved, c.version
+}
+
+// errSwitched refuses a change that a stop or another change overtook.
+var errSwitched = fmt.Errorf("%w: blocking was switched meanwhile", ErrConflict)
+
+// begin returns the state to change and its version, and takes diskMu,
+// unless the switch changed while it waited for the disk: a change asked for
+// before a stop must not undo it.
+func (c *Control) begin() (saved, uint64, error) {
+	_, before := c.current()
+	c.diskMu.Lock()
+	next, version := c.current()
+	if version != before {
+		c.diskMu.Unlock()
+		return saved{}, 0, errSwitched
+	}
+	return next, version, nil
+}
+
+// commit saves next, which was made from the state at version, and then
+// puts it into effect; if it cannot be saved, or the state changed
+// meanwhile, nothing changes. The caller holds diskMu.
+func (c *Control) commit(next saved, version uint64, a Actor, until time.Time) (Status, error) {
 	if err := save(c.opts.Dir, next); err != nil {
 		return Status{}, fmt.Errorf("save the blocking state: %w", err)
 	}
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
 	c.mu.Lock()
+	if c.version != version { // e.g. stopped while the disk was slow
+		c.unsaved = true
+		c.mu.Unlock()
+		return Status{}, errSwitched
+	}
 	c.saved, c.unsaved = next, false
+	c.version++
 	c.mu.Unlock()
 	c.apply()
 	c.report(next.Last.Action, a, until)
@@ -453,15 +559,9 @@ func (c *Control) apply() {
 	c.opts.Apply(mode, until)
 }
 
-// settle hands a stop to the gate, removes the blocks and saves the state,
-// as far as each is still to be done. The caller holds opMu.
+// settle removes the blocks if that is still to be done. The caller holds
+// opMu.
 func (c *Control) settle(ctx context.Context) {
-	c.mu.Lock()
-	stopped, unsaved := c.state() == StateStopped, c.unsaved
-	c.mu.Unlock()
-	if stopped && unsaved {
-		c.apply()
-	}
 	c.mu.Lock()
 	withdraw := c.withdraw
 	c.mu.Unlock()
@@ -479,24 +579,91 @@ func (c *Control) settle(ctx context.Context) {
 				"next", "sudo obied teardown-firewall removes them without the node")
 		}
 	}
-	c.mu.Lock()
-	next, unsaved := c.saved, c.unsaved
-	c.mu.Unlock()
-	if unsaved {
-		err := save(c.opts.Dir, next)
+}
+
+// awaitDisk saves the state and writes the audit records, if there is
+// something to write, and waits for it, but at most for diskWait. The
+// caller holds none of the locks that write takes.
+func (c *Control) awaitDisk() {
+	select {
+	case <-c.write():
+	case <-time.After(diskWait):
 		c.mu.Lock()
-		first := err != nil && c.saveErr == nil
-		c.unsaved, c.saveErr = err != nil, err
+		slow := c.unsaved && c.saveErr == nil
+		if slow {
+			c.saveErr = errSlowDisk
+		}
 		c.mu.Unlock()
-		if first {
-			c.log.Error("saving the blocking state failed; a restart would lose it; retrying", "error", err,
-				"next", "check that the state directory is writable and the disk is not full")
+		if slow {
+			c.logUnsaved(errSlowDisk)
 		}
 	}
 }
 
-// report logs a change that took effect and records it in the metrics and
-// the audit log.
+// write lets a goroutine save the state and write the audit records until
+// there is nothing left or saving fails, and returns a channel that is
+// closed then.
+func (c *Control) write() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.writing != nil {
+		return c.writing
+	}
+	done := make(chan struct{})
+	c.writing = done
+	go func() {
+		defer close(done)
+		var failed error
+		for {
+			c.mu.Lock()
+			unsaved := c.unsaved && failed == nil
+			var records []audit.Record
+			if c.auditReady {
+				records, c.queue = c.queue, nil
+			}
+			if !unsaved && len(records) == 0 {
+				c.writing = nil
+				c.mu.Unlock()
+				return
+			}
+			c.mu.Unlock()
+			if unsaved {
+				failed = c.saveNow()
+			}
+			for _, r := range records {
+				c.opts.Audit(r)
+			}
+		}
+	}()
+	return done
+}
+
+// saveNow saves the state, however long it takes.
+func (c *Control) saveNow() error {
+	c.diskMu.Lock()
+	defer c.diskMu.Unlock()
+	next, version := c.current()
+	err := save(c.opts.Dir, next)
+	c.mu.Lock()
+	first := err != nil && c.saveErr == nil
+	c.saveErr = err
+	if err == nil && c.version == version {
+		c.unsaved = false
+	}
+	c.mu.Unlock()
+	if first {
+		c.logUnsaved(err)
+	}
+	return err
+}
+
+func (c *Control) logUnsaved(err error) {
+	c.log.Error("saving the blocking state failed; a restart would lose it; retrying", "error", err,
+		"next", "check that the state directory is writable and the disk is not full")
+}
+
+// report logs a change that took effect and records it in the metrics and,
+// by way of write, the audit log.
 func (c *Control) report(action audit.Action, a Actor, until time.Time) {
 	c.mu.Lock()
 	state, configured := c.state(), c.configured
@@ -510,14 +677,8 @@ func (c *Control) report(action audit.Action, a Actor, until time.Time) {
 	r := audit.Blocking(action, audit.Origin{Via: a.Origin, UserID: a.UserID, UserName: a.UserName}, a.Note, until,
 		state == StateStopped)
 	c.mu.Lock()
-	ready := c.auditReady
-	if !ready {
-		c.queue = append(c.queue, r)
-	}
+	c.queue = append(c.queue, r)
 	c.mu.Unlock()
-	if ready {
-		c.opts.Audit(r)
-	}
 }
 
 // actor returns who asks for a change through ctx.

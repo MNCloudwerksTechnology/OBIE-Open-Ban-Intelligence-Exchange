@@ -191,5 +191,6 @@ func nodeStore(cfg *config.Config, self string, logs *logging.Factory) *store.DB
 		MaxAge:         cfg.Node.Retention.Std(),
 		Self:           self,
 		Trusted:        cfg.Trust.Trusted(),
+		Agreement:      decision.NewPolicy(self, cfg.Trust, cfg.Decision).Agree,
 	})
 }
