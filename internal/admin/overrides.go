@@ -91,7 +91,7 @@ type OverrideResult struct {
 }
 
 // handleOverrides registers the override endpoints on mux.
-func handleOverrides(mux *http.ServeMux, info Info, log *slog.Logger) {
+func handleOverrides(mux router, info Info, log *slog.Logger) {
 	available := func(w http.ResponseWriter) bool {
 		if info.Overrides == nil {
 			http.Error(w, "overrides are not available", http.StatusServiceUnavailable)

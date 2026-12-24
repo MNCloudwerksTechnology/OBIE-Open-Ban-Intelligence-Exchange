@@ -131,13 +131,18 @@ func runNode(ctx context.Context, reload <-chan struct{}, program string, args [
 		return ExitUsage
 	}
 
-	file, err := config.LoadFile(*configPath)
+	file, err := config.CheckFile(*configPath)
 	if err != nil {
-		configProblem(*configPath, err).write(stderr, program)
+		configProblem(*configPath, sovereignty.AddFileProblems(err, file)).write(stderr, program)
 		return ExitInvalidConfig
 	}
 	if _, err := sovereignty.ReadFiles(file.Config.Allowlist.Files); err != nil {
-		allowlistProblem(*configPath, err).write(stderr, program)
+		p := allowlistProblem(*configPath, err)
+		if all := sovereignty.FileProblems(file.Config.Allowlist.Files); len(all) > 1 {
+			p.what = "the allow-list files have mistakes:"
+			p.details = mistakes(*configPath, all)
+		}
+		p.write(stderr, program)
 		return ExitInvalidConfig
 	}
 	if *checkOnly {
@@ -161,7 +166,7 @@ func runNode(ctx context.Context, reload <-chan struct{}, program string, args [
 		log.Info("memory limit set", "memory_limit", cfg.Node.MemoryLimit.String(), "heap_limit", heap.String())
 	}
 	recordSocket(cfg, log)
-	opts := daemon.Options{Reload: reload, File: file, LoadConfig: func() (*config.File, error) { return config.LoadFile(*configPath) }}
+	opts := daemon.Options{Reload: reload, File: file, LoadConfig: func() (*config.File, error) { return config.CheckFile(*configPath) }}
 	if err := daemon.Run(ctx, cfg, logs, opts); err != nil {
 		log.Error("obied failed", "error", err, "next", startNext(err, *configPath))
 		return ExitFailure

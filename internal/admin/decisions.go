@@ -179,7 +179,7 @@ func indicatorOf(s string) (obieproto.Indicator, error) {
 }
 
 // handleDecisions registers the decision endpoints on mux.
-func handleDecisions(mux *http.ServeMux, info Info, log *slog.Logger) {
+func handleDecisions(mux router, info Info, log *slog.Logger) {
 	mux.HandleFunc("GET "+DecisionsPath, func(w http.ResponseWriter, r *http.Request) {
 		state := r.URL.Query().Get("state")
 		if state != "" && state != StateBlock && state != StateNone && state != StateAllowed {

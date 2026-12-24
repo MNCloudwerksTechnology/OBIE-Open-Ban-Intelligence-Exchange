@@ -100,3 +100,28 @@ func TestUsageErrors(t *testing.T) {
 		t.Errorf("bad SOURCE_DATE_EPOCH: exit code %d, stderr %q", code, stderr.String())
 	}
 }
+
+// TestAdminAPI: the description is written, and never over one it breaks.
+func TestAdminAPI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spec", "api.json")
+	var stderr bytes.Buffer
+	for range 2 {
+		if code := run([]string{"-admin-api", path}, &stderr); code != 0 {
+			t.Fatalf("exit code %d: %s", code, stderr.String())
+		}
+	}
+	data, err := os.ReadFile(path) // #nosec G304 -- a file the test wrote.
+	if err != nil {
+		t.Fatal(err)
+	}
+	promised := strings.Replace(string(data), `"/v1/peers"`, `"/v1/friends"`, 1)
+	if err := os.WriteFile(path, []byte(promised), 0o600); err != nil { // #nosec G703 -- a file the test wrote.
+		t.Fatal(err)
+	}
+	if code := run([]string{"-admin-api", path}, &stderr); code != 1 || !strings.Contains(stderr.String(), "GET /v1/friends is gone") {
+		t.Errorf("exit code %d: %s", code, stderr.String())
+	}
+	if data, _ := os.ReadFile(path); string(data) != promised { // #nosec G304 -- a file the test wrote.
+		t.Error("the description was replaced")
+	}
+}

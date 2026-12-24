@@ -85,6 +85,7 @@ func TestDefaults(t *testing.T) {
 		{"node.shutdown_timeout", d.Node.ShutdownTimeout.Std(), 10 * time.Second},
 		{"admin.socket", d.Admin.Socket, "/run/obie/obie.sock"},
 		{"admin.socket_group", d.Admin.SocketGroup, "obie"},
+		{"admin.read_only_group", d.Admin.ReadOnlyGroup, ""},
 		{"mesh.listen", d.Mesh.Listen, []string{"/ip4/0.0.0.0/tcp/4001", "/ip4/0.0.0.0/udp/4001/quic-v1", "/ip6/::/tcp/4001", "/ip6/::/udp/4001/quic-v1"}},
 		{"mesh.bootstrap", d.Mesh.Bootstrap, []string{}},
 		{"trust.publishers", d.Trust.Publishers, []Publisher{}},

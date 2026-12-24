@@ -102,7 +102,7 @@ func SummaryPeriod(from, to string, now time.Time) (first, last time.Time, err e
 }
 
 // handleSummary registers the summary endpoint on mux.
-func handleSummary(mux *http.ServeMux, info Info, now func() time.Time, log *slog.Logger) {
+func handleSummary(mux router, info Info, now func() time.Time, log *slog.Logger) {
 	mux.HandleFunc("GET "+SummaryPath, func(w http.ResponseWriter, r *http.Request) {
 		if info.Summary == nil {
 			http.Error(w, "nothing is counted: the enforcement backend blocks nothing (enforce.backend: dryrun)", http.StatusServiceUnavailable)

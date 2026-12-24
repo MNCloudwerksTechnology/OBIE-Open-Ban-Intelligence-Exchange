@@ -73,3 +73,6 @@ already hold and spread events.
   itself is durable in the store.
 - A client in the socket group can publish verdicts under the node's key;
   that is the intended trust boundary.
+- *Amended by [ADR 0048](0048-stable-admin-api-and-read-only-access.md)
+  (2026-12-24): members of `admin.read_only_group` may use the calls that
+  change nothing.*

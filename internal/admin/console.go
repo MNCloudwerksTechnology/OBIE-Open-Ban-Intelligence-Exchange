@@ -39,7 +39,7 @@ type ConsoleService interface {
 }
 
 // handleConsole registers the console endpoints on mux.
-func handleConsole(mux *http.ServeMux, info Info, log *slog.Logger) {
+func handleConsole(mux router, info Info, log *slog.Logger) {
 	unavailable := func(w http.ResponseWriter) bool {
 		if info.Console == nil {
 			http.Error(w, "the web console is not available", http.StatusServiceUnavailable)

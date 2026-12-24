@@ -27,7 +27,8 @@ It shows what the node knows and decides, lets you overrule it for single
 addresses and ranges, and reports attacks to your peers as signed verdicts.
 
 It needs a running node, and root or membership in the group that owns the
-admin socket (admin.socket_group, obie by default).`,
+admin socket (admin.socket_group, obie by default). Members of
+admin.read_only_group, if the node has one, may use what changes nothing.`,
 		start: `Start here: sudo obiectl status shows whether the node runs and whether it
 blocks (enforce mode) or only observes. Then sudo obiectl decisions --state block
 lists what it blocks, or would block in observe mode.
@@ -56,7 +57,9 @@ func ctlCommands() []command {
 			description: `Shows the node's mode first: OBSERVE (it decides but blocks nothing) or
 ENFORCE (it blocks through the firewall). Then its version, how long it has
 been running, whether it is ready, and one row per subsystem with its
-state and any error. Run it first when something seems wrong.`,
+state and any error. If the last reload was rejected or a setting waits for
+a restart, it says so. Run it first when something seems wrong. --json also
+has the digest of the running configuration and when it was loaded.`,
 			examples: []example{
 				{"See whether the node runs and whether it blocks:", "sudo obiectl status"},
 				{"The same for a monitoring script:", "sudo obiectl status --json"},
@@ -274,17 +277,20 @@ verdict can revoke it. obiectl show lists the event IDs.`,
 		{commandHelp: commandHelp{
 			name: "reload", group: groupManage,
 			summary: "reload the configuration and say whether the node accepted it",
-			usage:   []string{""},
+			usage:   []string{"[--json]"},
 			description: `Lets the node read its configuration file again, with the roster and
 allow-list files it names, and returns once the new settings apply, also in
 the firewall. It then lists the settings that changed, and those that need a
 restart. If a file has a mistake, the node keeps the configuration it runs
-with; the command lists every problem and exits with status 1.
+with; the command lists every problem and exits with status 1. --json prints
+the outcome for a script: applied, restart_required and the digest of the
+configuration, or error and problems.
 
 sudo systemctl reload obied runs this command. SIGHUP reloads too, but gives
 no answer.`,
 			examples: []example{
 				{"Apply a changed configuration:", "sudo obiectl reload"},
+				{"See which settings wait for a restart, from a script:", "sudo obiectl reload --json | jq .restart_required"},
 			},
 		}, run: runReload},
 		{commandHelp: commandHelp{

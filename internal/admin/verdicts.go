@@ -166,7 +166,7 @@ type IndicatorsQuery struct {
 }
 
 // handleVerdicts registers the verdict endpoints on mux.
-func handleVerdicts(mux *http.ServeMux, info Info, log *slog.Logger) {
+func handleVerdicts(mux router, info Info, log *slog.Logger) {
 	svc := info.Verdicts
 	available := func(w http.ResponseWriter) bool {
 		if svc == nil {
