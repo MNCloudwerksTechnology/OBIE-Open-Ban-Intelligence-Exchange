@@ -290,11 +290,14 @@ func (d *consoleDecisions) Explain(p netip.Prefix) (console.Explanation, error) 
 		Contributors: dec.Contributors, Quorum: dec.Quorum, Autoblock: dec.Autoblock, LocalAutoblock: policy.LocalAutoblock,
 		Reason: dec.Reason, ExpiresAt: dec.ExpiresAt, EvaluatedAt: dec.EvaluatedAt,
 		Verdicts: make([]console.Contribution, len(dec.Publishers)), Ruling: consoleRuling(&dec.Sovereignty),
-		Firewall: consoleCoverage(snap.Lookup(p)),
+		Firewall: consoleCoverage(snap.Lookup(p)), GroupsPrevented: dec.GroupsPrevented,
+	}
+	for _, g := range dec.Groups {
+		ex.Groups = append(ex.Groups, console.GroupTally{Group: g.Group, Publishers: g.Publishers, Score: g.Score})
 	}
 	for i, c := range dec.Publishers {
 		_, listed := policy.Weights[c.PeerID]
-		ex.Verdicts[i] = console.Contribution{PeerID: c.PeerID, Name: c.Name, Local: c.Local, Listed: listed && !c.Local,
+		ex.Verdicts[i] = console.Contribution{PeerID: c.PeerID, Name: c.Name, Group: c.Group, Local: c.Local, Listed: listed && !c.Local,
 			Action: c.Action, Reason: c.Reason, Protocol: c.Protocol, Weight: c.Weight, Confidence: c.Confidence,
 			Score: c.Score, Contributes: c.Contributes, IssuedAt: c.IssuedAt, ExpiresAt: c.ExpiresAt}
 	}

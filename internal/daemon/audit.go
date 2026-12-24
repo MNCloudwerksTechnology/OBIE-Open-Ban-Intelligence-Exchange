@@ -28,7 +28,8 @@ func auditConnections(log *audit.Log) func(mesh.Connection) {
 	}
 }
 
-// subscribeAudit records the engine's block changes and allow-listings.
+// subscribeAudit records the engine's block changes, allow-listings and
+// what is no block only because a group counts once.
 // The blocks built at startup are no change and are not recorded.
 func subscribeAudit(engine *decision.Engine, log *audit.Log) {
 	engine.Subscribe(func(c decision.Change) {
@@ -39,6 +40,9 @@ func subscribeAudit(engine *decision.Engine, log *audit.Log) {
 	engine.SubscribeTransitions(func(t decision.Transition) {
 		if t.Decision.State == decision.StateAllowed && isChange(t.Cause) {
 			log.Write(audit.Allowed(t))
+		}
+		if t.Decision.GroupsPrevented && isChange(t.Cause) {
+			log.Write(audit.GroupLimited(t))
 		}
 	})
 }

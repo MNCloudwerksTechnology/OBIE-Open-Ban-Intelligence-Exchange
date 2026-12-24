@@ -115,6 +115,25 @@ func TestDecisionExplanation(t *testing.T) {
 	}
 }
 
+// TestDecisionGroups: the explanation shows each publisher's group, how
+// the groups count and that this prevented a block.
+func TestDecisionGroups(t *testing.T) {
+	c, b := signedInBrowser(t)
+	src := explainNode(c)
+	ex := consensusExplanation()
+	ex.State, ex.ExpiresAt, ex.GroupsPrevented = StateNone, time.Time{}, true
+	ex.Verdicts[1].Group = "north & co"
+	ex.Groups = []GroupTally{{Group: "north & co", Publishers: 3, Score: 0.7}, {Group: "south", Publishers: 1, Score: 0.5}}
+	src.explained[pfx("203.0.113.7/32")] = ex
+	_, page := b.get("/decisions/203.0.113.7")
+	wantAll(t, "the explanation", page,
+		`<span class="cell-note">group north &amp; co</span>`,
+		`<dd>north &amp; co: 3 publishers count once, with the highest score 0.7</dd>`,
+		`<dd>south: 1 publisher, score 0.5</dd>`,
+		`<dt>Block prevented</dt>`,
+		`It would be blocked if every publisher of a group counted; a group counts once.`)
+}
+
 // TestDecisionChangesWhileOpen: a decision that changes while its page is
 // open shows changed with the next refresh.
 func TestDecisionChangesWhileOpen(t *testing.T) {

@@ -99,6 +99,13 @@ func goldenRecords() []Record {
 	self := decision.Contributor{PeerID: "12D3KooWSelf", EventID: "0199a1b2-c3d4-7e5f-8a6b-00000000000c", Weight: 1,
 		Confidence: 1}
 
+	// Servers of one group count once (ADR 0039).
+	limited := decision.Decision{Indicator: ipv4("203.0.113.8"), State: decision.StateNone, Score: 0.9, Threshold: 1.8,
+		Contributors: 1, Quorum: 2, GroupsPrevented: true, Reason: "below consensus: score 0.9 < threshold 1.8, 1 < quorum 2; " +
+			"a group counts once: north (2 publishers); without groups it would be a block"}
+	north1, north2 := alpha, bravo
+	north1.Group, north2.Group = "north", "north"
+
 	return []Record{
 		BlockChange(decision.Change{Type: decision.ChangeAdded, Key: consensus.Indicator.Key(), Decision: consensus, Cause: "verdict",
 			Contributors: []decision.Contributor{alpha, bravo}}),
@@ -107,6 +114,8 @@ func goldenRecords() []Record {
 		BlockChange(decision.Change{Type: decision.ChangeRemoved, Key: removed.Indicator.Key(), Decision: removed, Cause: "revoke",
 			Contributors: []decision.Contributor{alpha, bravo}}),
 		Allowed(decision.Transition{Key: allowed.Indicator.Key(), From: decision.StateNone, Decision: allowed, Cause: "verdict"}),
+		GroupLimited(decision.Transition{Key: limited.Indicator.Key(), From: decision.StateNone, Decision: limited, Cause: "verdict",
+			Contributors: []decision.Contributor{north1, north2}}),
 		set,
 		BlockChange(decision.Change{Type: decision.ChangeAdded, Key: forced.Indicator.Key(), Decision: forced, Cause: "override"}),
 		unset,
@@ -182,7 +191,7 @@ func TestLinesAreECS(t *testing.T) {
 			t.Errorf("line %d: rule %q, indicator %q for %s", i+1, doc.Rule.Name, doc.Obie.Indicator, doc.Event.Action)
 		}
 		// Every block record lists its contributors, [] if none (ADR 0032).
-		if block := strings.HasPrefix(doc.Event.Action, "block-"); block != (doc.Obie.Contributors != nil) {
+		if block := strings.HasPrefix(doc.Event.Action, "block-") || doc.Event.Action == string(ActionGroupLimited); block != (doc.Obie.Contributors != nil) {
 			t.Errorf("line %d: contributors %v for %s", i+1, doc.Obie.Contributors, doc.Event.Action)
 		}
 		if isRange := strings.HasPrefix(doc.Obie.Indicator, "cidr:") || doc.Obie.Indicator == ""; isRange != (doc.Source == nil) {

@@ -463,6 +463,8 @@ func decisionResponse(d *decision.Decision) admin.DecisionResponse {
 		LocalAutoblock: d.Autoblock,
 		Reason:         d.Reason,
 		EvaluatedAt:    d.EvaluatedAt.UTC(),
+
+		GroupsPreventedBlock: d.GroupsPrevented,
 	}
 	if !d.ExpiresAt.IsZero() {
 		expires := d.ExpiresAt.UTC()
@@ -480,6 +482,7 @@ func explanationResponse(d decision.Decision) admin.DecisionResponse {
 		resp.Publishers[i] = admin.ContributionResponse{
 			PeerID:      c.PeerID,
 			Name:        c.Name,
+			Group:       c.Group,
 			Local:       c.Local,
 			EventID:     c.EventID,
 			Action:      c.Action,
@@ -492,6 +495,9 @@ func explanationResponse(d decision.Decision) admin.DecisionResponse {
 			IssuedAt:    c.IssuedAt.UTC(),
 			ExpiresAt:   c.ExpiresAt.UTC(),
 		}
+	}
+	for _, g := range d.Groups {
+		resp.Groups = append(resp.Groups, admin.GroupResponse{Group: g.Group, Publishers: g.Publishers, Score: g.Score})
 	}
 	resp.Sovereignty = sovereigntyResponse(&d)
 	return resp

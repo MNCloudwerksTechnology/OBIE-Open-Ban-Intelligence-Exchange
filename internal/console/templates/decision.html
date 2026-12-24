@@ -45,7 +45,7 @@
     <tbody>
       {{- range .Verdicts}}
       <tr>
-        <th scope="row">{{if .Href}}<a href="{{.Href}}">{{.Publisher}}</a>{{else}}{{.Publisher}}{{end}}<span class="peer-id mono" title="{{.PeerID}}">{{.ShortID}}</span></th>
+        <th scope="row">{{if .Href}}<a href="{{.Href}}">{{.Publisher}}</a>{{else}}{{.Publisher}}{{end}}<span class="peer-id mono" title="{{.PeerID}}">{{.ShortID}}</span>{{with .Group}}<span class="cell-note">group {{.}}</span>{{end}}</th>
         <td><span class="cell-label">Action</span> {{.Action}}</td>
         <td><span class="cell-label">Trust weight</span> <span class="weight">{{.Weight}}</span><span class="cell-note">{{.WeightFrom}}</span></td>
         <td><span class="cell-label">Confidence</span> {{.Confidence}}</td>
@@ -66,6 +66,16 @@
     <dd><strong>{{.Sum.Score}}</strong> of threshold {{.Sum.Threshold}}: <span class="check" data-met="{{if .Sum.ScoreMet}}yes{{else}}no{{end}}">{{if .Sum.ScoreMet}}reached{{else}}not reached{{end}}</span></dd>
     <dt>Publishers</dt>
     <dd><strong>{{.Sum.Contributors}}</strong> counting, of quorum {{.Sum.Quorum}}: <span class="check" data-met="{{if .Sum.QuorumMet}}yes{{else}}no{{end}}">{{if .Sum.QuorumMet}}reached{{else}}not reached{{end}}</span></dd>
+    {{- with .Sum.Groups}}
+    <dt>Groups</dt>
+    {{- range .}}
+    <dd>{{.}}</dd>
+    {{- end}}
+    {{- end}}
+    {{- if .Sum.Prevented}}
+    <dt>Block prevented</dt>
+    <dd>Yes: every publisher counted on its own, it would be blocked. The publishers of a group count once.</dd>
+    {{- end}}
     <dt>Local autoblock</dt>
     <dd>{{.Sum.Autoblock}}</dd>
     <dt>Decision engine</dt>

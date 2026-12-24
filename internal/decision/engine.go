@@ -56,8 +56,8 @@ type Change struct {
 	Type ChangeType
 	// Key is the indicator's obieproto.Indicator.Key.
 	Key string
-	// Decision is the new decision, without Publishers; for ChangeRemoved
-	// its State is StateNone and Reason says why.
+	// Decision is the new decision, without Publishers and Groups;
+	// for ChangeRemoved its State is StateNone and Reason says why.
 	Decision Decision
 	// Cause is what triggered the evaluation: a store.Reason, CauseStartup,
 	// CauseRefresh, CauseSnapshot or CauseReload.
@@ -70,7 +70,8 @@ type Change struct {
 }
 
 // Transition is an entry of the state transition stream: the decision on
-// an indicator changed its state.
+// an indicator changed its state, or stays StateNone but would be a block
+// now if every publisher of a group counted (Decision.GroupsPrevented).
 type Transition struct {
 	// Key is the indicator's obieproto.Indicator.Key.
 	Key string
@@ -81,6 +82,9 @@ type Transition struct {
 	Decision Decision
 	// Cause is what triggered the evaluation, as in Change.
 	Cause string
+	// Contributors are the verdicts that count in Decision, by publisher,
+	// if Decision.GroupsPrevented is set; nil otherwise.
+	Contributors []Contributor
 }
 
 // Options configures an Engine. Zero fields take their defaults.
@@ -725,7 +729,11 @@ func (e *Engine) apply(key string, d Decision, cause string) {
 	if d.State == StateBlock {
 		contributors = keptContributorsOf(d.Publishers)
 	}
-	d.Publishers = nil
+	var prevented []Contributor
+	if d.GroupsPrevented {
+		prevented = contributorsOf(keptContributorsOf(d.Publishers))
+	}
+	d.Publishers, d.Groups = nil, nil
 	e.mu.Lock()
 	var prev Decision
 	var prevContributors []keptContributor
@@ -771,8 +779,8 @@ func (e *Engine) apply(key string, d Decision, cause string) {
 	}
 	// A decision that is not kept (e.g. allowed without verdicts) is no
 	// transition: it would be announced again at every evaluation.
-	if from != d.State && (active || had) {
-		e.notifyTransition(Transition{Key: key, From: from, Decision: d, Cause: cause})
+	if (from != d.State || (d.GroupsPrevented && !prev.GroupsPrevented)) && (active || had) {
+		e.notifyTransition(Transition{Key: key, From: from, Decision: d, Cause: cause, Contributors: prevented})
 	}
 }
 

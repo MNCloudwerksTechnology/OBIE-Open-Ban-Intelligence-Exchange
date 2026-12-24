@@ -23,7 +23,7 @@ import (
 // activityKinds maps audit actions to the timeline's kinds, as the page
 // marks its rows.
 var activityKinds = map[string]string{
-	"block-added": "blocks", "block-updated": "blocks", "block-removed": "blocks", "allowed-by-allowlist": "allowlist",
+	"block-added": "blocks", "block-updated": "blocks", "block-removed": "blocks", "allowed-by-allowlist": "allowlist", "group-limited": "groups",
 	"override-set": "overrides", "override-removed": "overrides", "local-report": "reports", "revocation": "revocations",
 	"peer-connected": "peers", "peer-disconnected": "peers", "config-reloaded": "reloads", "mode-changed": "mode",
 }

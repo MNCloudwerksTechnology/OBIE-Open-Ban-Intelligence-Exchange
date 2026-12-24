@@ -14,6 +14,7 @@ import (
 // override.
 const (
 	RuleConsensus      = "consensus"
+	RuleGroup          = "group"
 	RuleLocalAutoblock = "local_autoblock"
 	RuleLocalReport    = "local_report"
 	RuleRevocation     = "revocation"
@@ -30,10 +31,28 @@ var changeActions = map[decision.ChangeType]Action{
 // those of the block that ended (ADR 0032).
 func BlockChange(c decision.Change) Record {
 	r := decisionRecord(changeActions[c.Type], &c.Decision, c.Cause)
-	r.Contributors = make([]Contributor, len(c.Contributors))
-	for i, k := range c.Contributors {
-		r.Contributors[i] = Contributor{PeerID: k.PeerID, Weight: k.Weight, Confidence: k.Confidence, VerdictID: k.EventID}
+	r.setContributors(c.Contributors)
+	return r
+}
+
+// setContributors records the verdicts that count and their groups.
+func (r *Record) setContributors(contributors []decision.Contributor) {
+	r.Contributors = make([]Contributor, len(contributors))
+	for i, k := range contributors {
+		r.Contributors[i] = Contributor{PeerID: k.PeerID, Weight: k.Weight, Confidence: k.Confidence, VerdictID: k.EventID,
+			Group: k.Group}
 	}
+	for _, g := range decision.GroupsOf(contributors) {
+		r.Groups = append(r.Groups, Group{Group: g.Group, Publishers: g.Publishers, Score: g.Score})
+	}
+}
+
+// GroupLimited returns the record of a transition to a decision that is no
+// block only because a group counts once.
+func GroupLimited(t decision.Transition) Record {
+	r := decisionRecord(ActionGroupLimited, &t.Decision, t.Cause)
+	r.Rule = RuleGroup
+	r.setContributors(t.Contributors)
 	return r
 }
 

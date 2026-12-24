@@ -125,6 +125,11 @@ type Explanation struct {
 	Score, Threshold     float64
 	Contributors, Quorum int
 	Autoblock            bool
+	// Groups are the groups of publishers that count, by label;
+	// GroupsPrevented is set if it is not blocked only because a group
+	// counts once.
+	Groups          []GroupTally
+	GroupsPrevented bool
 	// LocalAutoblock is decision.local_autoblock.
 	LocalAutoblock bool
 	Reason         string
@@ -146,11 +151,21 @@ type Explanation struct {
 	Firewall Coverage
 }
 
+// GroupTally is how a group of publishers counts: once, with the highest
+// score of its publishers.
+type GroupTally struct {
+	Group      string
+	Publishers int
+	Score      float64
+}
+
 // Contribution is one publisher's active verdict in an explanation.
 type Contribution struct {
 	PeerID string
 	// Name is the publisher's name in trust.publishers; empty if unlisted.
 	Name string
+	// Group is the publisher's group in trust.publishers, if any.
+	Group string
 	// Local is set for this node's own verdicts; Listed for publishers in
 	// trust.publishers. Others carry trust.default_weight.
 	Local, Listed bool

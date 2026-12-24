@@ -79,6 +79,12 @@ func writeExplanation(w io.Writer, d *admin.DecisionResponse) error {
 	_, _ = fmt.Fprintf(tw, "Reason:\t%s\n", d.Reason)
 	_, _ = fmt.Fprintf(tw, "Score:\t%s (threshold %s)\n", formatScore(d.Score), formatScore(d.Threshold))
 	_, _ = fmt.Fprintf(tw, "Publishers:\t%d (quorum %d)\n", d.Contributors, d.Quorum)
+	for _, g := range d.Groups {
+		_, _ = fmt.Fprintf(tw, "Group %s:\t%s\n", g.Group, groupText(g))
+	}
+	if d.GroupsPreventedBlock {
+		_, _ = fmt.Fprintf(tw, "Block prevented:\tyes: it would be blocked if every publisher of a group counted\n")
+	}
 	_, _ = fmt.Fprintf(tw, "Local autoblock:\t%s\n", yesNo(d.LocalAutoblock))
 	if s := d.Sovereignty; s != nil {
 		_, _ = fmt.Fprintf(tw, "Allow-list/overrides:\t%s\n", sovereigntyText(s))
@@ -94,17 +100,34 @@ func writeExplanation(w io.Writer, d *admin.DecisionResponse) error {
 		_, err := fmt.Fprintln(w, "\nNo active verdicts.")
 		return err
 	}
-	_, _ = fmt.Fprintf(tw, "\nPUBLISHER\tPEER ID\tACTION\tWEIGHT\tCONFIDENCE\tSCORE\tCOUNTS\tPROTOCOL\tREASON\tISSUED\tEXPIRES\n")
+	// The group column shows only where groups are used.
+	grouped := slices.ContainsFunc(d.Publishers, func(p admin.ContributionResponse) bool { return p.Group != "" })
+	column := func(text string) string {
+		if !grouped {
+			return ""
+		}
+		return text + "\t"
+	}
+	_, _ = fmt.Fprintf(tw, "\nPUBLISHER\t%sPEER ID\tACTION\tWEIGHT\tCONFIDENCE\tSCORE\tCOUNTS\tPROTOCOL\tREASON\tISSUED\tEXPIRES\n",
+		column("GROUP"))
 	for _, p := range d.Publishers {
 		name := p.Name
 		if p.Local {
 			name = "(this node)"
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", orDash(name), p.PeerID, p.Action,
+		_, _ = fmt.Fprintf(tw, "%s\t%s%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", orDash(name), column(orDash(p.Group)), p.PeerID, p.Action,
 			formatScore(p.Weight), formatScore(p.Confidence), formatScore(p.Score), yesNo(p.Contributes),
 			orDash(p.Protocol), orDash(p.Reason), formatTime(p.IssuedAt), formatTime(p.ExpiresAt))
 	}
 	return tw.Flush()
+}
+
+// groupText says how a group of publishers counts.
+func groupText(g admin.GroupResponse) string {
+	if g.Publishers == 1 {
+		return "1 publisher, score " + formatScore(g.Score)
+	}
+	return fmt.Sprintf("%d publishers count once, with the highest score %s", g.Publishers, formatScore(g.Score))
 }
 
 // sovereigntyText says how the allow-list and overrides affect a decision.

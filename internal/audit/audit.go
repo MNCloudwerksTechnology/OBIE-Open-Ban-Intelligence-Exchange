@@ -47,6 +47,9 @@ const (
 	// ActionAllowed: the allow-list or a force-allow override keeps an
 	// indicator with verdicts from being blocked.
 	ActionAllowed Action = "allowed-by-allowlist"
+	// ActionGroupLimited: an indicator would be blocked if every publisher
+	// of a group counted, and is not (ADR 0039).
+	ActionGroupLimited Action = "group-limited"
 	// ActionOverrideSet: the operator set or replaced an override.
 	ActionOverrideSet Action = "override-set"
 	// ActionOverrideRemoved: the operator deleted an override.
@@ -73,7 +76,8 @@ const OutcomeSuccess = "success"
 type Scores struct {
 	Score     float64
 	Threshold float64
-	// Publishers counts the publishers whose verdicts contribute.
+	// Publishers counts the publishers whose verdicts contribute, a group
+	// once.
 	Publishers int
 }
 
@@ -84,6 +88,18 @@ type Contributor struct {
 	Weight     float64 `json:"weight"`
 	Confidence float64 `json:"confidence"`
 	VerdictID  string  `json:"verdict_id"`
+	// Group is the publisher's group, if any (ADR 0039).
+	Group string `json:"group,omitempty"`
+}
+
+// Group is how a group of publishers counts in a decision: one entry of
+// obie.groups (ADR 0039).
+type Group struct {
+	Group string `json:"group"`
+	// Publishers counts its publishers among the contributors; Score is the
+	// highest of their scores, the one that counts.
+	Publishers int     `json:"publishers"`
+	Score      float64 `json:"score"`
 }
 
 // Record is one change: of a decision, an override, a verdict this node
@@ -103,9 +119,11 @@ type Record struct {
 	State string
 	// Scores are set for decisions.
 	Scores *Scores
-	// Contributors are the verdicts that count in a block, set (if empty,
-	// not nil) for block records only.
+	// Contributors are the verdicts that count in a block, or in what is
+	// none because of a group; set (if empty, not nil) for those records
+	// only. Groups are the groups among them, by label.
 	Contributors []Contributor
+	Groups       []Group
 	// Cause is what triggered a decision change, e.g. "verdict" or "reload".
 	Cause string
 	// ExpiresAt is when a block, override or verdict ends; zero for never.
@@ -447,9 +465,10 @@ type ObieFields struct {
 	Score      *float64 `json:"score,omitempty"`
 	Threshold  *float64 `json:"threshold,omitempty"`
 	Publishers *int     `json:"publishers,omitempty"`
-	// Contributors is written for block records, as [] if none counts,
-	// and left out of the others.
+	// Contributors is written for block and group-limited records, as [] if
+	// none counts, and left out of the others.
 	Contributors    []Contributor `json:"contributors,omitzero"`
+	Groups          []Group       `json:"groups,omitempty"`
 	Cause           string        `json:"cause,omitempty"`
 	ExpiresAt       string        `json:"expires_at,omitempty"`
 	EventID         string        `json:"event_id,omitempty"`
@@ -481,7 +500,7 @@ func (l *Log) entry(r Record) Entry {
 		Obie: ObieFields{Indicator: indicatorKey(r.Indicator), Mode: l.mode(), State: r.State, Cause: r.Cause,
 			EventID: r.EventID, Revokes: r.Revokes, Note: r.Note, PreviousMode: r.PreviousMode, PeerID: r.PeerID,
 			PeerName: r.PeerName, Settings: r.Settings, RestartSettings: r.RestartSettings, Origin: r.Origin.Via,
-			Contributors: r.Contributors},
+			Contributors: r.Contributors, Groups: r.Groups},
 	}
 	if r.Origin.UserID != "" {
 		e.User = &UserFields{ID: r.Origin.UserID, Name: r.Origin.UserName}

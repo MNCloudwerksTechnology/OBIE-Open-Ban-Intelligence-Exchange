@@ -42,6 +42,9 @@ type Policy struct {
 	// Names and Weights of the publishers listed in trust.publishers.
 	Names   map[string]string
 	Weights map[string]float64
+	// Groups are the group labels of the publishers that have one; the
+	// publishers of a group count once (ADR 0039). This node has none.
+	Groups map[string]string
 	// DefaultWeight applies to publishers not listed.
 	DefaultWeight float64
 	// LocalWeight applies to Self.
@@ -60,6 +63,7 @@ func NewPolicy(self string, trust config.Trust, dec config.Decision) Policy {
 		Self:           self,
 		Names:          make(map[string]string, len(trust.Publishers)),
 		Weights:        make(map[string]float64, len(trust.Publishers)),
+		Groups:         map[string]string{},
 		DefaultWeight:  trust.DefaultWeight,
 		LocalWeight:    trust.LocalWeight,
 		Threshold:      dec.Threshold,
@@ -70,6 +74,11 @@ func NewPolicy(self string, trust config.Trust, dec config.Decision) Policy {
 	for _, pub := range trust.Publishers {
 		p.Names[pub.PeerID] = pub.Name
 		p.Weights[pub.PeerID] = pub.Weight
+		// This node's own reports count as before, also when the list of a
+		// fleet names it in a group.
+		if pub.Group != "" && pub.PeerID != self {
+			p.Groups[pub.PeerID] = pub.Group
+		}
 	}
 	return p
 }
@@ -92,6 +101,8 @@ type Contribution struct {
 	PeerID string
 	// Name is the publisher's name in trust.publishers; empty if unlisted.
 	Name string
+	// Group is the publisher's group in trust.publishers, if any.
+	Group string
 	// Local is set for this node's own verdicts.
 	Local   bool
 	EventID string
@@ -113,10 +124,11 @@ type Contribution struct {
 type Decision struct {
 	Indicator obieproto.Indicator
 	State     State
-	// Score is the sum of the contributing verdicts' scores.
+	// Score is the sum of the contributing verdicts' scores, of a group only
+	// its highest.
 	Score     float64
 	Threshold float64
-	// Contributors counts the contributing publishers.
+	// Contributors counts the contributing publishers, a group once.
 	Contributors int
 	Quorum       int
 	// Autoblock is set when this node's own verdict alone decided the block.
@@ -126,12 +138,27 @@ type Decision struct {
 	// Publishers lists every active verdict, contributing or not, by
 	// publisher.
 	Publishers []Contribution
+	// Groups lists the groups with a contributing publisher, by label.
+	Groups []GroupTally
+	// GroupsPrevented is set if the indicator is not blocked only because
+	// the publishers of a group count once.
+	GroupsPrevented bool
 	// Sovereignty is the effect of the allow-list and the overrides;
 	// its Effect is sovereignty.EffectNone if they do not apply.
 	Sovereignty sovereignty.Ruling
 	// Reason explains the state in one line.
 	Reason      string
 	EvaluatedAt time.Time
+}
+
+// GroupTally is how a group of publishers counts in a decision: once,
+// however many of them report (ADR 0039).
+type GroupTally struct {
+	Group string
+	// Publishers counts the group's contributing publishers.
+	Publishers int
+	// Score is the highest of their scores, the one that counts.
+	Score float64
 }
 
 // Rules are the operator's rules that overrule the verdicts. The zero
@@ -160,22 +187,43 @@ func Decide(ind obieproto.Indicator, verdicts []*obieproto.Event, p Policy, r Ru
 	default:
 		return d
 	}
+	d.GroupsPrevented = false // the operator's rule decides
 	d.Reason = d.Sovereignty.Reason + "; verdicts: " + d.Reason
 	return d
 }
 
 // Evaluate decides on ind from its active verdicts at now under policy p.
 // Verdicts that are not active at now are ignored; of several verdicts of
-// one publisher only the newest counts.
+// one publisher only the newest counts, and of the publishers of a group
+// only the one with the highest score.
 func Evaluate(ind obieproto.Indicator, verdicts []*obieproto.Event, p Policy, now time.Time) Decision {
 	d := Decision{Indicator: ind, State: StateNone, Threshold: p.Threshold, Quorum: p.Quorum, EvaluatedAt: now}
 	var consensusExpiry, localExpiry time.Time
 	localBan := false
+	// ungrouped and contributing are the score and the count without groups.
+	var ungrouped float64
+	contributing := 0
+	// scores holds the score of each publisher without a group and of each
+	// group, whose place in it is in places, in the order of the publishers:
+	// without groups the sum is the same to the last bit.
+	var scores []float64
+	places := map[string]int{}
 	for _, v := range latestPerPublisher(verdicts, now) {
 		c := contribution(v, &p)
 		if c.Contributes {
-			d.Score += c.Score
-			d.Contributors++
+			ungrouped += c.Score
+			contributing++
+			if c.Group != "" {
+				d.Groups = addToGroup(d.Groups, c.Group, c.Score)
+			}
+			if at, seen := places[c.Group]; seen {
+				scores[at] = max(scores[at], c.Score)
+			} else {
+				if c.Group != "" {
+					places[c.Group] = len(scores)
+				}
+				scores = append(scores, c.Score)
+			}
 			consensusExpiry = later(consensusExpiry, c.ExpiresAt)
 			if c.Local {
 				localBan = true
@@ -185,12 +233,21 @@ func Evaluate(ind obieproto.Indicator, verdicts []*obieproto.Event, p Policy, no
 		d.Publishers = append(d.Publishers, c)
 	}
 
-	consensus := d.Score >= p.Threshold-scoreTolerance && d.Contributors >= p.Quorum
+	for _, s := range scores {
+		d.Score += s
+	}
+	d.Contributors = len(scores)
+
+	consensus := func(score float64, publishers int) bool {
+		return score >= p.Threshold-scoreTolerance && publishers >= p.Quorum
+	}
 	switch {
-	case consensus:
+	case consensus(d.Score, d.Contributors):
 		d.State, d.ExpiresAt = StateBlock, consensusExpiry
 	case p.LocalAutoblock && localBan:
 		d.State, d.ExpiresAt, d.Autoblock = StateBlock, localExpiry, true
+	default:
+		d.GroupsPrevented = consensus(ungrouped, contributing)
 	}
 	if d.State == StateBlock {
 		if limit := now.Add(p.MaxTTL); d.ExpiresAt.After(limit) {
@@ -226,6 +283,7 @@ func contribution(v *obieproto.Event, p *Policy) Contribution {
 	c := Contribution{
 		PeerID:     v.Publisher.PeerID,
 		Name:       p.Names[v.Publisher.PeerID],
+		Group:      p.Groups[v.Publisher.PeerID],
 		Local:      v.Publisher.PeerID == p.Self,
 		EventID:    v.ID,
 		Action:     v.Verdict.SuggestedAction,
@@ -260,7 +318,7 @@ func reason(d *Decision, active int) string {
 	}
 	tally := fmt.Sprintf("score %s %s threshold %s, %d %s quorum %d",
 		formatFloat(d.Score), relation(d.Score >= d.Threshold-scoreTolerance), formatFloat(d.Threshold),
-		d.Contributors, relation(d.Contributors >= d.Quorum), d.Quorum)
+		d.Contributors, relation(d.Contributors >= d.Quorum), d.Quorum) + groupsReason(d)
 	switch {
 	case d.Autoblock:
 		return "local autoblock: this node's own ban verdict (" + tally + ")"
@@ -269,6 +327,32 @@ func reason(d *Decision, active int) string {
 	default:
 		return "below consensus: " + tally
 	}
+}
+
+// maxReasonGroups bounds the groups a reason names; an explanation lists
+// all of them.
+const maxReasonGroups = 3
+
+// groupsReason names the groups of which several publishers contribute and
+// says whether that kept d from being a block; empty without such a group.
+func groupsReason(d *Decision) string {
+	var several []string
+	for _, g := range d.Groups {
+		if g.Publishers > 1 {
+			several = append(several, fmt.Sprintf("%s (%d publishers)", g.Group, g.Publishers))
+		}
+	}
+	if len(several) == 0 {
+		return ""
+	}
+	if more := len(several) - maxReasonGroups; more > 0 {
+		several = append(several[:maxReasonGroups], fmt.Sprintf("%d more", more))
+	}
+	s := "; a group counts once: " + strings.Join(several, ", ")
+	if d.GroupsPrevented {
+		s += "; without groups it would be a block"
+	}
+	return s
 }
 
 func relation(reached bool) string {
