@@ -491,7 +491,8 @@ func TestSetupNamesWhatAnAnswerTakesAway(t *testing.T) {
 
 // TestSetupKeepsTheBackendAndForwarding: a node that enforces with the
 // dryrun backend goes on doing so, and enforce.nftables.forward stays as the
-// file has it.
+// file has it. In observe mode only a backend the file names is kept: the
+// default would block nothing after the switch to enforce mode.
 func TestSetupKeepsTheBackendAndForwarding(t *testing.T) {
 	web := []published.Port{{Protocol: "tcp", Port: "80"}}
 	for _, tt := range []struct {
@@ -501,6 +502,8 @@ func TestSetupKeepsTheBackendAndForwarding(t *testing.T) {
 		want       config.Enforce // Backend and NFTables only
 	}{
 		{"dryrun", "node:\n  mode: enforce\n", nil, "", config.Enforce{Backend: config.BackendDryRun}},
+		{"observing, dryrun chosen", "enforce:\n  backend: dryrun\n  max_entries: 5000\n", nil, "", config.Enforce{Backend: config.BackendDryRun}},
+		{"observing, no backend named", "enforce:\n  max_entries: 5000\n", nil, "", config.Enforce{Backend: config.BackendNFTables}},
 		{"forwarding without ports now", "enforce:\n  backend: nftables\n  nftables:\n    forward: true\n", nil, "",
 			config.Enforce{Backend: config.BackendNFTables, NFTables: config.NFTables{Forward: true}}},
 		{"forwarding declined before", "enforce:\n  backend: nftables\n  nftables:\n    forward: false\n", web, "\n",

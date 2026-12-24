@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,15 @@ PREFIX           EXPIRES               REMAINING
 	if err := writeEnforcedTable(&out, resp, now, 1); err != nil ||
 		!strings.HasSuffix(out.String(), "1h30m0s\n\nShowing 1 of 3 entries. See them all with --limit 0, or use --json.\n") {
 		t.Errorf("limited table =\n%s, %v", out.String(), err)
+	}
+	// A backend that blocks nothing says so, with entries and without.
+	for _, entries := range [][]admin.EnforcedEntry{nil, resp.Entries} {
+		out.Reset()
+		dry := &admin.EnforcedResponse{Mode: "enforce", Backend: "dryrun", Entries: entries}
+		want := fmt.Sprintf("Nothing is blocked: enforce.backend is dryrun, which only logs the blocks.\nEntries it would block: %d\n", len(entries))
+		if err := writeEnforcedTable(&out, dry, now, 0); err != nil || !strings.HasPrefix(out.String(), want) || strings.Contains(out.String(), "applied") {
+			t.Errorf("dryrun table =\n%s, %v", out.String(), err)
+		}
 	}
 	// A backend that drops packets counts them.
 	out.Reset()
@@ -133,10 +143,10 @@ func TestObiectlEnforcedAgainstInProcessDaemon(t *testing.T) {
 		time.Until(resp.Entries[0].ExpiresAt) <= 0 {
 		t.Errorf("enforced = %+v", resp)
 	}
-	if out := ctl("enforced"); !strings.HasPrefix(out, "Entries applied: 1\n\nPREFIX") || !strings.Contains(out, "198.18.0.7/32") {
+	if out := ctl("enforced"); !strings.HasPrefix(out, "Nothing is blocked: enforce.backend is dryrun, which only logs the blocks.\nEntries it would block: 1\n\nPREFIX") || !strings.Contains(out, "198.18.0.7/32") {
 		t.Errorf("enforced table:\n%s", out)
 	}
-	if out := ctl("status"); !strings.Contains(out, "enforcing via dryrun: 1 entries") {
+	if out := ctl("status"); !strings.Contains(out, "enforcing via dryrun: 1 entries, nothing is blocked") {
 		t.Errorf("status lacks the enforcement:\n%s", out)
 	}
 

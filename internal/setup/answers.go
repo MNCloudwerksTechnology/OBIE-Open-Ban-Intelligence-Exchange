@@ -60,8 +60,9 @@ type Answers struct {
 	// store.max_indicators and enforce.max_entries. The zero value leaves
 	// them to their defaults.
 	Limits memory.Limits
-	// Backend is enforce.backend of the configuration that is replaced;
-	// empty selects nftables where a backend is written at all.
+	// Backend is enforce.backend of the configuration that is replaced, as
+	// far as the node uses it or the file names it; empty selects nftables
+	// where the section enforce is written at all.
 	Backend config.Backend
 	// Kept are the settings of the configuration that is replaced which the
 	// assistant does not ask about, in the order of the reference.

@@ -134,7 +134,7 @@ anyway.
 
 | Call | Class | Command |
 |------|-------|---------|
-| `GET /v1/status` | read | `obiectl status` |
+| `GET /v1/status` | read | `obiectl status`; the node blocks if `mode` is `enforce` and `enforce_backend` is not `dryrun` |
 | `GET /v1/identity` | read | `obiectl identity` |
 | `GET /v1/peers` | read | `obiectl peers`; `external` is true for a peer of the [external group](federation.md#exchange-with-other-operators) |
 | `GET /v1/outgoing` | read | This node's events that [wait to be sent](monitoring.md#events-waiting-to-be-sent), withdrawals first; `obiectl status` has their number |
@@ -148,7 +148,7 @@ anyway.
 | `POST /v1/blocking/release` | change | `obiectl release-blocking` |
 | `POST /v1/blocking/trial` | change | `obiectl try-blocking` |
 | `POST /v1/blocking/confirm` | change | `obiectl confirm-blocking` |
-| `GET /v1/enforced` | read | `obiectl enforced` |
+| `GET /v1/enforced` | read | `obiectl enforced`; with the `backend` `dryrun` the entries are only listed, not blocked |
 | `GET /v1/summary` | read | `obiectl summary` |
 | `POST /v1/reports` | change | `obiectl report` |
 | `POST /v1/revocations` | change | `obiectl revoke`; with `"all": true` it withdraws up to 100 verdicts, so repeat it until it withdraws none, then watch `GET /v1/outgoing?withdrawals=true` |

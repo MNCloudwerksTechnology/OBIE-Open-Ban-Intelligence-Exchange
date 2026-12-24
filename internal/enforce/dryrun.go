@@ -24,9 +24,11 @@ func NewDryRun(log *slog.Logger) *DryRun {
 	return &DryRun{log: log, now: time.Now, entries: map[netip.Prefix]time.Time{}}
 }
 
-// Setup logs that nothing will be blocked.
+// Setup warns that nothing will be blocked: the node enters enforce mode, at
+// its start, with a reload or for a trial.
 func (d *DryRun) Setup(context.Context) error {
-	d.log.Info("dryrun: enforcement backend ready; blocks are logged, nothing is blocked")
+	d.log.Warn("dryrun: enforce mode, but nothing is blocked: enforce.backend is dryrun, which only logs the blocks",
+		"next", "to block, set the line backend: nftables in the section enforce: of the configuration, then restart: sudo systemctl restart obied")
 	return nil
 }
 

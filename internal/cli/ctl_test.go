@@ -67,6 +67,19 @@ ops        running  yes    -      -
 			t.Errorf("mode %s: %q, %v", mode, out.String(), err)
 		}
 	}
+	// A backend that blocks nothing must not look as if it did; in observe
+	// mode the backend does not matter.
+	for _, tt := range []struct{ mode, backend, want string }{
+		{"enforce", "nftables", "Mode:     ENFORCE (blocks are sent to the enforcer)\n"},
+		{"enforce", "dryrun", "Mode:     ENFORCE, but nothing is blocked (enforce.backend: dryrun only logs the blocks)\n"},
+		{"observe", "dryrun", "Mode:     OBSERVE (decisions are logged, nothing is blocked)\n"},
+	} {
+		out.Reset()
+		status.Mode, status.EnforceBackend = tt.mode, tt.backend
+		if err := writeStatusTable(&out, status, "sudo obiectl"); err != nil || !strings.HasPrefix(out.String(), tt.want) {
+			t.Errorf("mode %s with %s: %q, %v", tt.mode, tt.backend, out.String(), err)
+		}
+	}
 }
 
 func TestOutgoingLine(t *testing.T) {
@@ -149,7 +162,7 @@ func TestObiectlStatusAgainstInProcessDaemon(t *testing.T) {
 		if code := RunCtl([]string{"--socket=" + n.socket, "status"}, &stdout, &ctlStderr); code != ExitOK {
 			t.Fatalf("exit code = %d, stderr %q", code, ctlStderr.String())
 		}
-		for _, want := range []string{"Version:  dev\n", "Mode:     ENFORCE (blocks are sent to the enforcer)\n", "Ready:    yes\n",
+		for _, want := range []string{"Version:  dev\n", "Mode:     ENFORCE, but nothing is blocked (enforce.backend: dryrun only logs the blocks)\n", "Ready:    yes\n",
 			"admin      running  yes    -      -\n", "ops        running  yes    -      -\n",
 			"mesh       running  yes    -      degraded: 0 peers connected (0/0 bootstrap peers)\n",
 			"store      running  yes    -      -\n"} {

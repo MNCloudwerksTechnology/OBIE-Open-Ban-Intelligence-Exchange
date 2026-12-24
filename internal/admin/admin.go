@@ -33,10 +33,13 @@ const (
 
 // StatusResponse is the JSON body of GET /v1/status.
 type StatusResponse struct {
-	Version       string    `json:"version"`
-	Mode          string    `json:"mode"`
-	StartedAt     time.Time `json:"started_at"`
-	UptimeSeconds float64   `json:"uptime_seconds"`
+	Version string `json:"version"`
+	Mode    string `json:"mode"`
+	// EnforceBackend is enforce.backend as the node runs with it. With
+	// dryrun it blocks nothing, whatever Mode is. Omitted by nodes without it.
+	EnforceBackend string    `json:"enforce_backend,omitempty"`
+	StartedAt      time.Time `json:"started_at"`
+	UptimeSeconds  float64   `json:"uptime_seconds"`
 	// Ready is true when every subsystem is ready.
 	Ready      bool                       `json:"ready"`
 	Subsystems map[string]SubsystemStatus `json:"subsystems"`
@@ -160,8 +163,10 @@ type Info struct {
 	// 503 when nil.
 	Verdicts VerdictService
 	// Enforced lists the entries the enforcement backend applies, without
-	// Mode; the endpoint answers 503 when nil.
+	// Mode and Backend; the endpoint answers 503 when nil.
 	Enforced func(context.Context) (EnforcedResponse, error)
+	// EnforceBackend is enforce.backend as the node runs with it.
+	EnforceBackend string
 	// Summary sums up the blocks of the days from from to to; the endpoint
 	// answers 503 when nil, because the backend blocks nothing.
 	Summary func(from, to time.Time) (SummaryResponse, error)
@@ -218,12 +223,13 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET "+StatusPath, func(w http.ResponseWriter, _ *http.Request) {
 		statuses := info.Status()
 		resp := StatusResponse{
-			Version:       info.Version,
-			Mode:          info.Mode(),
-			StartedAt:     info.StartedAt.UTC(),
-			UptimeSeconds: now().Sub(info.StartedAt).Seconds(),
-			Ready:         len(lifecycle.NotReady(statuses)) == 0,
-			Subsystems:    make(map[string]SubsystemStatus, len(statuses)),
+			Version:        info.Version,
+			Mode:           info.Mode(),
+			EnforceBackend: info.EnforceBackend,
+			StartedAt:      info.StartedAt.UTC(),
+			UptimeSeconds:  now().Sub(info.StartedAt).Seconds(),
+			Ready:          len(lifecycle.NotReady(statuses)) == 0,
+			Subsystems:     make(map[string]SubsystemStatus, len(statuses)),
 		}
 		for _, s := range statuses {
 			resp.Subsystems[s.Name] = SubsystemStatus{State: s.State, Ready: s.Ready, Error: s.Error, Detail: s.Detail}

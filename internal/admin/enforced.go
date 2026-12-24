@@ -14,6 +14,9 @@ const EnforcedPath = "/v1/enforced"
 type EnforcedResponse struct {
 	// Mode is the current node.mode; in observe mode nothing is applied.
 	Mode string `json:"mode"`
+	// Backend is enforce.backend as the node runs with it; dryrun only keeps
+	// the entries and blocks nothing. Omitted by nodes without it.
+	Backend string `json:"backend,omitempty"`
 	// Entries are the applied entries, ordered by prefix.
 	Entries []EnforcedEntry `json:"entries"`
 	// Dropped is what every entry dropped together, those that are gone
@@ -85,7 +88,7 @@ func handleEnforced(mux router, info Info, log *slog.Logger) {
 			http.Error(w, "listing the enforced entries failed; see the obied log", http.StatusInternalServerError)
 			return
 		}
-		resp.Mode, resp.Entries = info.Mode(), append([]EnforcedEntry{}, resp.Entries...)
+		resp.Mode, resp.Backend, resp.Entries = info.Mode(), info.EnforceBackend, append([]EnforcedEntry{}, resp.Entries...)
 		writeJSON(w, resp, log)
 	})
 }

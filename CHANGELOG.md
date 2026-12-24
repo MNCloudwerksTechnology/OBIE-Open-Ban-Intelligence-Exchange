@@ -189,6 +189,18 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Fixed
 
+- **Switching enforcement on blocks on small servers too.** On a server with
+  less than about 7.5 GB of memory, `obied setup` wrote a section `enforce:`
+  without `backend: nftables`, and the
+  [tutorial](documentation/getting-started.md#switch-enforcement-on) and the
+  [guide](documentation/guides/switch-enforcement.md) then skipped that line:
+  the node was in enforce mode and blocked nothing. Setup now names the backend
+  in every section it writes, and the commands of both pages work on every file
+  that setup wrote, now or before. If your node is affected, `obiectl status` now says `ENFORCE, but
+  nothing is blocked`, and `obied --check-config` and the log at start name the
+  line to add. No node starts to block by itself. `obiectl enforced` no longer
+  calls entries applied that the `dryrun` backend only lists; with `--json`, the
+  status has `enforce_backend` and the list of entries `backend`.
 - **An extended block no longer lapses on kernels before Linux 6.12**, such as
   those of Ubuntu 24.04 and Debian 12. A block that was extended in its last
   five seconds still ended at the old time and came back with the next pass,

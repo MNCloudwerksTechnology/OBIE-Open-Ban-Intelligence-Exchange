@@ -356,6 +356,9 @@ func (r *Reconciler) Detail() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "enforcing via %s: %d entries", r.opts.Backend, s.Applied)
+	if r.opts.Backend == string(config.BackendDryRun) {
+		b.WriteString(", nothing is blocked")
+	}
 	if n := s.Skipped[SkipMaxEntries]; n > 0 {
 		fmt.Fprintf(&b, ", %d skipped over enforce.max_entries", n)
 	}

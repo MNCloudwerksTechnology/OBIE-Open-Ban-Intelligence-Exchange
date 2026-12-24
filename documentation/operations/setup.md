@@ -158,6 +158,9 @@ such servers is [measured](performance.md#on-a-server-with-1-or-2-gb). Below
 about 750 MiB of memory, 30 % is less than a node needs, and the assistant
 proposes the least it works with: 226 MiB for 5,000 verdicts.
 
+The file then has a section `enforce:` in observe mode too. It names the
+backend that will block, `nftables`; in observe mode nothing is blocked.
+
 To change the limits later, set all three in `/etc/obie/obie.yaml` and
 restart `obied`. The self-check warns when they do not fit the server, or
 `node.memory_limit` is too small for the verdicts, and names values that do.
