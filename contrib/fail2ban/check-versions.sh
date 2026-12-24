@@ -1,10 +1,11 @@
 #!/bin/sh
-# Checks the Fail2Ban action action.d/obie.conf against the Fail2Ban of
-# real distributions (make fail2ban-versions). For each image, it starts a
-# container, installs the distribution's Fail2Ban, and runs
-# TestActionWithRealFail2Ban and TestFail2BanAcceptsAction (server_test.go,
-# action_test.go) in it: a real fail2ban-server bans, unbans and restarts
-# with the action and a fake obiectl.
+# Checks the Fail2Ban action action.d/obie.conf, the filters and the web
+# jails against the Fail2Ban of real distributions (make fail2ban-versions).
+# For each image, it starts a container, installs the distribution's
+# Fail2Ban, and runs the tests of server_test.go, web_test.go and
+# TestFail2BanAcceptsAction (action_test.go) in it: a real fail2ban-server
+# bans, unbans and restarts with the action and a fake obiectl, and
+# fail2ban-regex tests the filters with recorded lines.
 # It prints one line per image and fails if any image fails.
 #
 # Usage: check-versions.sh [image...]   (default: $IMAGES below)
@@ -29,7 +30,7 @@ inside() {
 	fi
 	version=$(fail2ban-client --version 2>&1 | sed -n 's/^Fail2Ban v\{0,1\}//p' | head -n 1)
 	cd /obie
-	OBIE_REQUIRE_FAIL2BAN=1 /check/action.test -test.v -test.run '^(TestActionWithRealFail2Ban|TestFail2BanAcceptsAction)$'
+	OBIE_REQUIRE_FAIL2BAN=1 /check/action.test -test.v -test.run '^(TestActionWithRealFail2Ban|TestFail2BanAcceptsAction|TestWebFilters|TestWebFiltersLongLine|TestWebJails)$'
 	echo "Fail2Ban $version: ok"
 }
 

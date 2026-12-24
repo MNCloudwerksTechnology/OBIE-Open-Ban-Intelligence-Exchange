@@ -48,7 +48,7 @@ action   = obie[obiectl=OBIECTL, revoke_on_unban=true, dbfile=DBFILE]
 // skipped unless Fail2Ban is installed; OBIE_REQUIRE_FAIL2BAN=1 makes that
 // a failure (make fail2ban-versions).
 func TestActionWithRealFail2Ban(t *testing.T) {
-	s := startFail2Ban(t)
+	s := startFail2Ban(t, serverJails, "obie-default.log", "obie-evidence.log", "obie-revoke.log", "obie-expire.log")
 	pwned := filepath.Join(s.dir, "pwned")
 	hostile := `"; touch ` + pwned + `; $(touch ` + pwned + ") `touch " + pwned + "` ' <ip> <name> %s \\"
 
@@ -125,7 +125,10 @@ type f2bServer struct {
 	dir, conf, sock, db string
 }
 
-func startFail2Ban(t *testing.T) *f2bServer {
+// fail2banConfig returns the configuration directory of the installed
+// Fail2Ban. Without Fail2Ban it skips the test, or fails it with
+// OBIE_REQUIRE_FAIL2BAN=1.
+func fail2banConfig(t *testing.T) string {
 	t.Helper()
 	src := os.Getenv("OBIE_FAIL2BAN_CONFDIR")
 	if src == "" {
@@ -141,7 +144,14 @@ func startFail2Ban(t *testing.T) *f2bServer {
 		}
 		t.Skipf("Fail2Ban is not installed: %v", err)
 	}
+	return src
+}
 
+// startFail2Ban starts Fail2Ban with these jails, OBIE's own and logs, which
+// are empty files in the server's directory.
+func startFail2Ban(t *testing.T, jails string, logs ...string) *f2bServer {
+	t.Helper()
+	src := fail2banConfig(t)
 	dir, err := os.MkdirTemp("", "obie-f2b") // short path: unix socket paths are limited
 	if err != nil {
 		t.Fatal(err)
@@ -164,18 +174,17 @@ func startFail2Ban(t *testing.T) *f2bServer {
 			t.Fatal(err)
 		}
 	}
-	action, err := os.ReadFile(actionFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	copyOwnFiles(t, s.conf)
 	files := map[string]string{
-		"conf/action.d/obie.conf":       string(action),
-		"conf/filter.d/obie-check.conf": "[Definition]\nfailregex = obie-check: failed login from <HOST>(?: .*)?$\n",
+		"conf/action.d/obie-check-ban.conf": "[Definition]\nactionban = true\nactionunban = true\n",
+		"conf/filter.d/obie-check.conf":     "[Definition]\nfailregex = obie-check: failed login from <HOST>(?: .*)?$\n",
 		"conf/fail2ban.local": fmt.Sprintf("[Definition]\nlogtarget = %s\nsocket = %s\npidfile = %s\ndbfile = %s\n",
 			filepath.Join(dir, "fail2ban.log"), s.sock, filepath.Join(dir, "f2b.pid"), s.db),
 		"conf/jail.local": strings.NewReplacer("OBIECTL", filepath.Join(s.env.bin, "obiectl"), "DBFILE", s.db, "LOGDIR", dir).
-			Replace(serverJails),
-		"obie-default.log": "", "obie-evidence.log": "", "obie-revoke.log": "", "obie-expire.log": "",
+			Replace(jails),
+	}
+	for _, name := range logs {
+		files[name] = ""
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
@@ -194,6 +203,30 @@ func startFail2Ban(t *testing.T) *f2bServer {
 		}
 	})
 	return s
+}
+
+// copyOwnFiles adds the Fail2Ban files of this directory to the
+// configuration in conf.
+func copyOwnFiles(t *testing.T, conf string) {
+	t.Helper()
+	for _, dir := range []string{"action.d", "filter.d", "jail.d"} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.conf"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no files in %s: %v", dir, err)
+		}
+		if err := os.MkdirAll(filepath.Join(conf, dir), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			data, err := os.ReadFile(file) // #nosec G304 -- a file of this directory.
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(conf, file), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 func (s *f2bServer) command(args ...string) *exec.Cmd {
@@ -230,11 +263,17 @@ func (s *f2bServer) stop(t *testing.T) {
 func (s *f2bServer) attack(t *testing.T, jail, ip string, n int, tail string) {
 	t.Helper()
 	line := fmt.Sprintf("%s obie-check: failed login from %s %s\n", time.Now().Format("2006-01-02 15:04:05"), ip, tail)
-	f, err := os.OpenFile(filepath.Join(s.dir, jail+".log"), os.O_APPEND|os.O_WRONLY, 0) // #nosec G304 -- a log of the test's directory.
+	s.log(t, jail+".log", strings.Repeat(line, n))
+}
+
+// log appends lines to a log of the server's directory.
+func (s *f2bServer) log(t *testing.T, name, lines string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(s.dir, name), os.O_APPEND|os.O_WRONLY, 0) // #nosec G304 -- a log of the test's directory.
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.WriteString(strings.Repeat(line, n))
+	_, err = f.WriteString(lines)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
