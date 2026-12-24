@@ -44,6 +44,7 @@ type fakeNode struct {
 	peersErr      error
 	allowed       map[string]string // address -> sovereignty note of an allowed decision
 	explainErr    error
+	overrides     []admin.OverrideResponse
 	indicators    int
 	indicatorsErr error
 }
@@ -58,6 +59,10 @@ func (n *fakeNode) Identity(context.Context) (*admin.IdentityResponse, error) {
 
 func (n *fakeNode) Peers(context.Context) (*admin.PeersResponse, error) {
 	return &admin.PeersResponse{Peers: n.peers}, n.peersErr
+}
+
+func (n *fakeNode) Overrides(context.Context) (*admin.OverridesResponse, error) {
+	return &admin.OverridesResponse{Overrides: n.overrides}, nil
 }
 
 func (n *fakeNode) Explain(_ context.Context, indicator string) (*admin.DecisionResponse, error) {

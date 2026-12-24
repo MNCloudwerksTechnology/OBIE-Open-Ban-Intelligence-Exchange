@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,8 +16,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/session"
 	"github.com/MNCloudwerksTechnology/obie/internal/setup"
 )
@@ -29,8 +32,19 @@ const TutorialURL = "https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Int
 // group install.sh creates, in which obied runs.
 const setupGroup = "obie"
 
-// setupQuestions is the number of questions the assistant asks.
+// setupQuestions is the number of questions the assistant always asks; on
+// a server with published ports it asks one more.
 const setupQuestions = 5
+
+// Answers of --protect-published.
+const (
+	protectAuto = "auto"
+	protectYes  = "yes"
+	protectNo   = "no"
+)
+
+// publishedTimeout bounds the look for published ports.
+const publishedTimeout = 10 * time.Second
 
 // setupEnv is what obied setup learns about the host; tests replace it.
 type setupEnv struct {
@@ -48,6 +62,9 @@ type setupEnv struct {
 	// terminal reports whether the operator's input and output are a
 	// terminal, where questions may be asked.
 	terminal func() bool
+	// published returns the ports containers publish on this host; none
+	// if that cannot be told, for example without root.
+	published func() []published.Port
 }
 
 func hostSetupEnv() setupEnv {
@@ -59,7 +76,19 @@ func hostSetupEnv() setupEnv {
 		euid:          os.Geteuid,
 		userName:      func() string { return lookupUserName(os.Geteuid()) },
 		terminal:      func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) },
+		published:     hostPublishedPorts,
 	}
+}
+
+// hostPublishedPorts returns the ports containers publish on this host.
+func hostPublishedPorts() []published.Port {
+	if !published.Forwarding() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), publishedTimeout)
+	defer cancel()
+	ports, _ := published.Ports(ctx, published.Env{}) // the self-check says why they cannot be told
+	return ports
 }
 
 // isTerminal reports whether f is a terminal (a character device).
@@ -83,7 +112,7 @@ func (r *repeatable) String() string     { return strings.Join(*r, " ") }
 func (r *repeatable) Set(s string) error { *r = append(*r, s); return nil }
 
 // answerFlags are the flags that answer the assistant's questions up front.
-var answerFlags = []string{"state-dir", "audit-log", "peer", "mode", "allow", "force"}
+var answerFlags = []string{"state-dir", "audit-log", "peer", "mode", "allow", "protect-published", "force"}
 
 func runSetup(args []string, stdout, stderr io.Writer) int {
 	return runSetupWith(args, os.Stdin, stdout, stderr, hostSetupEnv())
@@ -104,6 +133,8 @@ func runSetupWith(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 		strconv.FormatFloat(setup.DefaultWeight, 'f', -1, 64)+" unless given); repeat for more peers (default: no peers)")
 	mode := flags.String("mode", string(defaults.Mode), "observe or enforce; observe, which blocks nothing, is recommended at first")
 	flags.Var(&allows, "allow", "an `address or network` never to block; repeat for more (default: none besides the protected addresses)")
+	protect := flags.String("protect-published", protectAuto, "block attackers on ports published by containers too "+
+		"(enforce.nftables.forward): `yes`, no, or auto, which is yes if this server has such ports now")
 	force := flags.Bool("force", false, "replace an existing configuration file; the old one is kept as a backup")
 	if code, done := parseNoArgs(flags, args, stdout, stderr); done {
 		return code
@@ -150,11 +181,28 @@ func runSetupWith(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 			usageProblem(program, err.Error()).write(stderr, program)
 			return ExitUsage
 		}
+		var ports []published.Port
+		switch *protect {
+		case protectYes:
+			answers.Forward = true
+		case protectNo:
+		case protectAuto:
+			ports = env.published()
+			answers.Forward = len(ports) > 0
+		default:
+			usageProblem(program, fmt.Sprintf("--protect-published: %q is not an answer; give yes, no or auto", *protect)).write(stderr, program)
+			return ExitUsage
+		}
 		if existing != "" && !replace {
 			problem{id: "setup-file-exists", what: fmt.Sprintf("%s exists already (%s)", path, existing),
 				why:  "obied setup never replaces a configuration without your consent",
 				next: []string{"to replace it, add --force; the old file is kept as a backup"}}.write(stderr, program)
 			return ExitFailure
+		}
+		if len(ports) > 0 {
+			_, _ = fmt.Fprintf(stdout, "Containers publish %s on this server. Their traffic is forwarded, so blocks reach it only with\n"+
+				"enforce.nftables.forward, which this configuration switches on (to leave it off: --protect-published no).\n",
+				published.List(ports))
 		}
 	} else {
 		a := &assistant{in: bufio.NewReader(stdin), out: stdout, env: env}
@@ -328,7 +376,11 @@ type assistant struct {
 	in  *bufio.Reader
 	out io.Writer
 	env setupEnv
-	err error // first error writing to out
+	// ports are the ports containers publish; questions is how many
+	// questions there are.
+	ports     []published.Port
+	questions int
+	err       error // first error writing to out
 }
 
 // printf writes to the operator, remembering the first error.
@@ -401,7 +453,7 @@ func (a *assistant) confirm(label string, def bool) (bool, error) {
 
 // question prints the number, title and explanation of a question.
 func (a *assistant) question(n int, title, explanation string) {
-	a.printf("\n%d/%d  %s\n", n, setupQuestions, title)
+	a.printf("\n%d/%d  %s\n", n, a.questions, title)
 	for _, line := range strings.Split(strings.TrimSpace(explanation), "\n") {
 		a.printf("      %s\n", line)
 	}
@@ -411,15 +463,20 @@ func (a *assistant) question(n int, title, explanation string) {
 // the operator decided not to write the file.
 func (a *assistant) run(path, existing string) (answers setup.Answers, ok bool, err error) {
 	answers = setup.Defaults()
+	a.questions = setupQuestions
+	steps := []func(*setup.Answers) error{a.askStateDir, a.askAuditLog, a.askPeers, a.askMode, a.askAllow}
+	if a.ports = a.env.published(); len(a.ports) > 0 {
+		a.questions++
+		steps = append(steps, a.askPublished)
+	}
 	a.printf("OBIE setup\n\n"+
 		"This assistant writes the configuration of this node to %s.\n"+
 		"It asks %d questions. Each suggestion in [brackets] is a safe choice:\n"+
 		"press Enter to take it. Nothing is written until you confirm at the end.\n",
-		path, setupQuestions)
+		path, a.questions)
 	if existing != "" {
 		a.printf("\n%s exists already (%s).\nYou will be asked before it is replaced; the old file is kept as a backup.\n", path, existing)
 	}
-	steps := []func(*setup.Answers) error{a.askStateDir, a.askAuditLog, a.askPeers, a.askMode, a.askAllow}
 	for _, step := range steps {
 		if err := step(&answers); err != nil {
 			return answers, false, err
@@ -552,6 +609,20 @@ so that OBIE can never lock you out.`
 	return err
 }
 
+// askPublished proposes enforce.nftables.forward on a server whose
+// containers publish ports.
+func (a *assistant) askPublished(answers *setup.Answers) error {
+	a.question(setupQuestions+1, "Should blocks cover the ports of your containers too?", `
+Containers publish `+published.List(a.ports)+` on this server. This traffic is
+forwarded to them and passes by the ordinary blocks: an address that OBIE
+blocks would still reach your containers. Recommended: cover it too
+(enforce.nftables.forward). Your containers then get no answer from blocked
+addresses either.`)
+	var err error
+	answers.Forward, err = a.confirm("Protect the published ports too?", true)
+	return err
+}
+
 // parseAllowList parses addresses and networks separated by spaces or
 // commas; "none" is the empty list.
 func parseAllowList(s string) ([]netip.Prefix, error) {
@@ -590,6 +661,13 @@ func (a *assistant) summary(answers setup.Answers) {
 			parts[i] = p.String()
 		}
 		allow = strings.Join(parts, " ")
+	}
+	if len(a.ports) > 0 {
+		covered := "not protected: blocked addresses still reach them"
+		if answers.Forward {
+			covered = "protected too"
+		}
+		allow += "\n  Published ports: " + covered
 	}
 	a.printf("\nSummary\n"+
 		"  State directory: %s\n"+

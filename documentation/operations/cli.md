@@ -126,10 +126,12 @@ obied setup --non-interactive [answer flags] [--force]
 Writes the configuration of this node after asking a few questions:
 where it keeps its state and audit log, which peers it connects to and
 how much it trusts them, whether it starts in observe mode, and which
-addresses it must never block. Every question offers a safe default. An
+addresses it must never block. If containers publish ports on this server,
+it also proposes to protect those. Every question offers a safe default. An
 existing configuration file is only replaced after you agree; the old one
 is kept as a backup. With --non-interactive the answers come from the
-flags, and the same answers always write the same file.
+flags, and the same answers always write the same file; only
+--protect-published auto depends on what this server runs.
 
 | Flag | What it does |
 |------|--------------|
@@ -140,6 +142,7 @@ flags, and the same answers always write the same file.
 | `--mode string` | observe or enforce; observe, which blocks nothing, is recommended at first (default: observe) |
 | `--non-interactive` | ask nothing: take the answers from the flags below (default: off) |
 | `--peer address[,name=NAME][,weight=0..1]` | a peer to connect to and trust: address\[,name=NAME\]\[,weight=0..1\] (weight 0.8 unless given); repeat for more peers (default: no peers) |
+| `--protect-published yes` | block attackers on ports published by containers too (enforce.nftables.forward): yes, no, or auto, which is yes if this server has such ports now (default: auto) |
 | `--state-dir directory` | state directory of the node (node.state_dir) (default: /var/lib/obie) |
 
 Examples:
@@ -297,6 +300,10 @@ obiectl [global flags] <command> [flags] [arguments]
 | Decide | [`unoverride`](#obiectl-unoverride) | remove your override of an address or range |
 | Report | [`report`](#obiectl-report) | publish a signed verdict on an attacking address or range |
 | Report | [`revoke`](#obiectl-revoke) | withdraw a verdict this node published |
+| Manage | [`stop-blocking`](#obiectl-stop-blocking) | emergency stop: remove every block now and block nothing until released |
+| Manage | [`release-blocking`](#obiectl-release-blocking) | end the emergency stop: do what node.mode says again |
+| Manage | [`try-blocking`](#obiectl-try-blocking) | block on trial: without your confirmation it ends by itself |
+| Manage | [`confirm-blocking`](#obiectl-confirm-blocking) | confirm the trial: keep blocking |
 | Manage | [`console`](#obiectl-console) | show the web console's address and sign-in token |
 | Manage | [`completion`](#obiectl-completion) | print the shell completion script for bash, zsh or fish |
 
@@ -710,6 +717,119 @@ sudo obiectl revoke 203.0.113.7
 
 # Withdraw one verdict by its event ID
 sudo obiectl revoke --reason incident_closed 1b4e28ba-2fa1-41d2-883f-0016d3cca427
+```
+
+### obiectl stop-blocking
+
+Emergency stop: remove every block now and block nothing until released.
+
+```text
+obiectl stop-blocking [--for <duration>] [--note <text>] [--state-dir <directory>] [--json]
+```
+
+Removes every block from the firewall within seconds and keeps the node from
+blocking until obiectl release-blocking, or until --for ends the stop. A
+restart, a reboot and a reload of the configuration do not end it. The node
+goes on receiving, storing and explaining verdicts meanwhile.
+
+It works without a valid configuration, and also if the node does not
+answer: run as root, obiectl then removes the table inet obie itself and
+leaves the file stop-blocking in the state directory, which stops the node
+as soon as it runs.
+
+| Flag | What it does |
+|------|--------------|
+| `--for duration` | block again after this duration, e.g. 30m, 2h or 1d (default: only after release-blocking) |
+| `--json` | print the result as JSON, for scripts (default: off) |
+| `--note string` | why you stop blocking, shown in the status, the console and the audit log (default: no note) |
+| `--state-dir directory` | state directory for the stop file, if the node does not answer (default: node.state_dir of /etc/obie/obie.yaml, or /var/lib/obie) |
+
+Examples:
+
+```sh
+# Stop blocking at once
+sudo obiectl stop-blocking --note "customers cannot reach the shop"
+
+# Stop for an hour, then block again
+sudo obiectl stop-blocking --for 1h
+```
+
+### obiectl release-blocking
+
+End the emergency stop: do what node.mode says again.
+
+```text
+obiectl release-blocking [--note <text>] [--json]
+```
+
+Ends the stop of obiectl stop-blocking, of the stop file or of a trial that
+was not confirmed. In enforce mode the node applies the blocks that are
+valid now, not those from before the stop.
+
+| Flag | What it does |
+|------|--------------|
+| `--json` | print the result as JSON, for scripts (default: off) |
+| `--note string` | why you let the node block again (default: no note) |
+
+Examples:
+
+```sh
+# Let the node block again
+sudo obiectl release-blocking --note "office network allowed"
+```
+
+### obiectl try-blocking
+
+Block on trial: without your confirmation it ends by itself.
+
+```text
+obiectl try-blocking --for <duration> [--note <text>] [--json]
+```
+
+Blocks as in enforce mode for the time given, whatever node.mode is. Unless
+you confirm with obiectl confirm-blocking, the node then removes its blocks
+and only observes, so a block of your own address ends without your doing
+anything. The firewall itself ends the blocks at that time, also if the
+node has crashed; a restart or a reboot ends the trial at once.
+
+If node.mode is enforce, blocking stays stopped after a trial that was not
+confirmed, until obiectl release-blocking.
+
+| Flag | What it does |
+|------|--------------|
+| `--for duration` | block for this duration, between 10s and 7d, e.g. 10m (required) |
+| `--json` | print the result as JSON, for scripts (default: off) |
+| `--note string` | what you try, shown in the status, the console and the audit log (default: no note) |
+
+Examples:
+
+```sh
+# Block for ten minutes and see whether everything still works
+sudo obiectl try-blocking --for 10m
+```
+
+### obiectl confirm-blocking
+
+Confirm the trial: keep blocking.
+
+```text
+obiectl confirm-blocking [--note <text>] [--json]
+```
+
+Ends the trial of obiectl try-blocking and lets the node go on blocking. It
+needs node.mode: enforce in the configuration, which alone decides from then
+on; set it and reload the node first.
+
+| Flag | What it does |
+|------|--------------|
+| `--json` | print the result as JSON, for scripts (default: off) |
+| `--note string` | what you checked (default: no note) |
+
+Examples:
+
+```sh
+# Keep blocking after a trial
+sudo obiectl confirm-blocking
 ```
 
 ### obiectl console

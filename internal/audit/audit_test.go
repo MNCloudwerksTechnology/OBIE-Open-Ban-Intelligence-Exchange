@@ -116,6 +116,14 @@ func goldenRecords() []Record {
 		PeerConnection(Peer{ID: "12D3KooWPeerC"}, false),
 		ConfigReloaded("/etc/obie/obied.yaml", []string{"node.mode", "decision.threshold"}, []string{"mesh.listen"}),
 		ModeChanged("observe", "enforce"),
+		Blocking(ActionBlockingStopped, Origin{Via: OriginAdminAPI, UserID: "0", UserName: "root"}, "locked out a customer",
+			time.Time{}, true),
+		ModeChangedWhileStopped("observe", "enforce"),
+		Blocking(ActionBlockingReleased, Origin{Via: "stop-file"}, "", time.Time{}, false),
+		Blocking(ActionBlockingTrialStarted, Origin{Via: OriginAdminAPI, UserID: "0", UserName: "root"}, "first time",
+			t0.Add(10*time.Minute), false),
+		Blocking(ActionBlockingTrialConfirmed, Origin{Via: OriginAdminAPI, UserID: "0", UserName: "root"}, "", time.Time{}, false),
+		Blocking(ActionBlockingTrialEnded, Origin{Via: "time-limit"}, "first time", time.Time{}, true),
 	}
 }
 
@@ -123,7 +131,8 @@ func goldenRecords() []Record {
 // and so carry obie.indicator and rule.name.
 func aboutAddress(action Action) bool {
 	switch action {
-	case ActionPeerConnected, ActionPeerDisconnected, ActionConfigReloaded, ActionModeChanged:
+	case ActionPeerConnected, ActionPeerDisconnected, ActionConfigReloaded, ActionModeChanged,
+		ActionBlockingStopped, ActionBlockingReleased, ActionBlockingTrialStarted, ActionBlockingTrialConfirmed, ActionBlockingTrialEnded:
 		return false
 	default:
 		return true

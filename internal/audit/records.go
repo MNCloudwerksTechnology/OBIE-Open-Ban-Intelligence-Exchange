@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
@@ -176,6 +177,44 @@ func ModeChanged(from, to string) Record {
 		r.Reason += ": blocks are applied to the firewall"
 	case "observe":
 		r.Reason += ": blocks are only logged, and withdrawn from the firewall"
+	}
+	return r
+}
+
+// ModeChangedWhileStopped returns the record of ModeChanged for a node
+// whose emergency stop keeps it from blocking.
+func ModeChangedWhileStopped(from, to string) Record {
+	r := ModeChanged(from, to)
+	r.Reason = "node.mode changed from " + from + " to " + to + ": blocking is stopped, so nothing is applied until it is released"
+	return r
+}
+
+// Blocking returns the record of a change of the blocking switch (ADR
+// 0040). until is when the stop or the trial ends, zero for never; stopped
+// is set if blocking is stopped after the change.
+func Blocking(action Action, origin Origin, note string, until time.Time, stopped bool) Record {
+	r := Record{Action: action, Origin: origin, Note: note, ExpiresAt: until}
+	limit := ""
+	if !until.IsZero() {
+		limit = " until " + until.UTC().Format(time.RFC3339)
+	}
+	switch action {
+	case ActionBlockingStopped:
+		if limit == "" {
+			limit = " until it is released"
+		}
+		r.Reason = "blocking stopped" + limit + ": every block is withdrawn from the firewall"
+	case ActionBlockingReleased:
+		r.Reason = "blocking released: node.mode decides again, with the blocks valid now"
+	case ActionBlockingTrialStarted:
+		r.Reason = "blocking on trial" + limit + ": without a confirmation every block is withdrawn then"
+	case ActionBlockingTrialConfirmed:
+		r.Reason = "trial confirmed: the node goes on blocking"
+	case ActionBlockingTrialEnded:
+		r.Reason = "trial ended without a confirmation: every block is withdrawn from the firewall"
+		if stopped {
+			r.Reason += ", and blocking stays stopped until it is released"
+		}
 	}
 	return r
 }
