@@ -2,6 +2,7 @@ package tutorial
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -10,6 +11,8 @@ import (
 const wildcard = "…"
 
 var (
+	// unitLink is a line of systemctl enable or disable.
+	unitLink = regexp.MustCompile(`^(Created symlink |Removed ")`)
 	// reading is a command that only looks.
 	reading = regexp.MustCompile(`^(sudo )?(uname|ps|sha256sum|journalctl|grep|nft list|fail2ban-client (version|status|-t)|obied (self-check|identity|--config)|obiectl (status|peers|identity|indicators|decisions|explain|enforced|overrides|show))\b` +
 		`|^docker exec obie obiectl (status|identity)\b`)
@@ -43,7 +46,8 @@ var volatile = []struct {
 
 // normalize makes an output comparable across runs: what differs from run
 // to run is replaced, carriage returns go, runs of blanks (column widths,
-// tabs) become one, and blank lines around the output are dropped.
+// tabs) become one, blank lines around the output are dropped, and the links
+// that systemctl reports in no fixed order are sorted.
 func normalize(out string) []string {
 	out = strings.ReplaceAll(out, "\r", "")
 	for _, v := range volatile {
@@ -52,6 +56,14 @@ func normalize(out string) []string {
 	var lines []string
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
 		lines = append(lines, strings.Join(strings.Fields(l), " "))
+	}
+	for i := 0; i < len(lines); {
+		n := i
+		for n < len(lines) && unitLink.MatchString(lines[n]) {
+			n++
+		}
+		slices.Sort(lines[i:n])
+		i = n + 1
 	}
 	return lines
 }
