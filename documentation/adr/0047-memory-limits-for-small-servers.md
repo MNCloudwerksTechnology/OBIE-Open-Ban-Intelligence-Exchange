@@ -14,9 +14,10 @@ largest process, usually the database.
 
 ## Decision
 
-- **Share.** The setup keeps the node below **a third** of the server's
+- **Share.** The setup keeps the node below **40 %** of the server's
   memory: `node.memory_limit` is 30 %, and the rest is room for file pages of
-  its database, which the kernel can take back.
+  its database, which the kernel can take back, and for short peaks above the
+  soft limit. The highest peak measured was 34 %, or 39 % with cached files.
   A configuration does not fit once the node's peak exceeds **half** of it.
 - **`node.memory_limit`** (default `none`, at least `210MiB`) becomes the soft
   limit of the Go runtime, less 80 MiB for what the runtime does not manage

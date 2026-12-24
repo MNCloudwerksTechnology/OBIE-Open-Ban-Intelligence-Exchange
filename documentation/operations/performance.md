@@ -254,9 +254,14 @@ Without verdicts, the node on the 1 GB server used 44 MiB of memory (RSS),
 under 1 % of a core and 1 MiB of disk; with 10,000 verdicts and 5,000 blocks,
 130 MiB, 14 MiB of state and 4 MiB of audit log.
 
-- **The share holds.** The node stayed below a third of the memory. The
-  kernel takes back the pages of files that the service has cached when
-  another program needs them.
+- **The share holds.** The node stayed below 40 % of the memory, cached
+  files included. The kernel takes back the pages of those files when another
+  program needs them.
+- **The final build**, which also [counts what is dropped](#counting-what-is-dropped),
+  was measured again on the 1 GB server with 107,000 verdicts in 8 minutes. It
+  peaked at 324 MiB (34 %) for a moment and at 285 MiB in the readings taken
+  every second, 373 MiB with cached files. No process was ended and every
+  WordPress request was answered.
 - **A full store forgets.** Once the 1 GB node held 26,000 verdicts, each new
   one replaced the one that expires first. One peer sent faster than the
   other, so in the end the node no longer held both verdicts on an address

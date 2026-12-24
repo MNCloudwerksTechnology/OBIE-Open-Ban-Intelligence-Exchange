@@ -54,7 +54,7 @@ All notable changes to OBIE are recorded in this file. The format follows
   stale or unreadable set is warned about and stays protected
   ([format](documentation/operations/configuration.md#provider-sets)).
 - **Limits for small servers.** On a server with little memory `obied setup`
-  proposes limits that keep the node below a third of it (`node.memory_limit`,
+  proposes limits that keep the node below 40 % of it (`node.memory_limit`,
   `store.max_indicators`, `enforce.max_entries`; `--memory-limit`), and
   `obied self-check` warns when the configured limits do not fit. Existing
   configurations are unchanged; run the self-check after an upgrade

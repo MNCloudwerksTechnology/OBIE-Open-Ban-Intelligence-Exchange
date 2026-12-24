@@ -382,7 +382,7 @@ Only the packages that exist today are listed in detail; the remaining
   joined with `\n`) into `evidence.log_hash` and dropped — never stored,
   published or logged. Non-public indicators and those that overlap the
   decision engine's current allow-list — own and bootstrap addresses,
-  `allowlist.cidrs` and `allowlist.files`, as of the last start or reload —
+  `allowlist.*`, as it stands now —
   are refused with 422 (ADR 0041). A report on an indicator this node already
   has an active verdict on refreshes it (new ID and expiry, cumulative
   counts); within 60 s of the last verdict a report is coalesced into the

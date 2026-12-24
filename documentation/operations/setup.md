@@ -117,7 +117,7 @@ that create them and allow them to the service.
 
 With the default limits a node holds up to 1,000,000 verdicts, which can take
 3.6 GiB of memory. On a server where that is more than half, the assistant
-proposes limits that keep the node **below a third of the memory**, so that
+proposes limits that keep the node **below 40 % of the memory**, so that
 your website and its database keep the rest:
 
 | Memory of the server | `node.memory_limit` | `store.max_indicators` | `enforce.max_entries` |

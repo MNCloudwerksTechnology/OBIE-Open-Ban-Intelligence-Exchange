@@ -132,7 +132,7 @@ node of three, while its two peers send it verdicts:
   ([rotation](operations/monitoring.md#rotation)).
 - **Limits:** a node keeps at most 1,000,000 verdicts by default, which
   take 2.5 to 3.6 GiB of memory. On a small server the setup proposes
-  lower limits that keep the node below a third of the memory. That is
+  lower limits that keep the node below 40 % of the memory. That is
   about 26,000 verdicts with 1 GB and 124,000 with 2 GB
   ([small servers](operations/setup.md#memory-on-a-small-server)). The firewall holds
   at most 100,000 blocks by default; beyond that, the blocks with the
