@@ -28,7 +28,7 @@ first — it is the binding technical baseline.
 | `make vuln`            | govulncheck against the Go vulnerability database                |
 | `make lint-workflows`  | actionlint on the CI workflows; checks both copies are identical |
 | `make lint-md`         | markdownlint-cli2 on every Markdown file (`.markdownlint-cli2.yaml`) |
-| `make test-privileged` | Tests including the `privileged` build tag; see [Privileged tests](#privileged-tests) |
+| `make test-privileged` | The packages with tests behind the `privileged` build tag; see [Privileged tests](#privileged-tests) |
 | `make fuzz`            | Every fuzz target for `FUZZTIME` each (default `30s`)            |
 | `make soak`            | The soak test: 3 nodes, 50 events/s for 30 min (not in CI)       |
 | `make sim-routing`     | The routing simulation of `SCENARIO` (default `reduced`); see [Routing simulation](#routing-simulation) |
@@ -174,7 +174,7 @@ unprivileged user namespace), or `unshare -n` when that is not allowed and
 you are root. If neither works, they are skipped, or fail in CI.
 
 ```sh
-make test-privileged                                   # every package, with -race
+make test-privileged                                   # both packages, with -race
 go test -tags privileged -count=1 -v ./internal/enforce/nft
 go test -tags privileged -count=1 -v -run NFTables ./test/e2e
 go test -tags privileged -run='^$' -bench=Apply100k ./internal/enforce/nft
