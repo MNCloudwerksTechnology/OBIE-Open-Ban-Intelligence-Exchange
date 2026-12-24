@@ -314,6 +314,13 @@ each on an address and half alone:
 | Reading the index at the start | 5.6 s |
 | Ranking all verdicts anew after a reload | 0.3 s |
 
+With 100,000 verdicts a node took as much memory as before the index, within
+the spread of the measurement (426 and 422 MiB at rest, `make resources`).
+On a mesh of real nodes with `store.max_indicators: 400`, two peers reported
+the same 250 addresses, one at more than twice the speed of the other and 300
+more. Before, the blocks rose to about 130 and fell to none; now they rise to
+200, which is what 400 verdicts can hold, and stay.
+
 `go test -bench FullStore -benchtime 20000x -run '^$' ./internal/store`
 measures these.
 
