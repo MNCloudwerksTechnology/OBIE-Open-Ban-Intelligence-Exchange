@@ -41,7 +41,7 @@ func TestWriteStatusTable(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
-	if err := writeStatusTable(&out, status); err != nil {
+	if err := writeStatusTable(&out, status, "sudo obiectl"); err != nil {
 		t.Fatal(err)
 	}
 	want := `Mode:     ENFORCE (blocks are sent to the enforcer)
@@ -63,7 +63,7 @@ ops        running  yes    -      -
 	} {
 		out.Reset()
 		status.Mode = mode
-		if err := writeStatusTable(&out, status); err != nil || !strings.HasPrefix(out.String(), want) {
+		if err := writeStatusTable(&out, status, "sudo obiectl"); err != nil || !strings.HasPrefix(out.String(), want) {
 			t.Errorf("mode %s: %q, %v", mode, out.String(), err)
 		}
 	}

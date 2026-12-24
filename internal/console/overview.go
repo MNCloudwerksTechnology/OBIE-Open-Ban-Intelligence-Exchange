@@ -128,6 +128,9 @@ type nodeFacts struct {
 	// ConfigHref links to the configuration view, empty without it.
 	ConfigLoadedBy, ConfigHref string
 	ModeLabel, ModeText        string
+	// BlockingChange is the last change of the emergency stop or the
+	// trial; empty if there was none.
+	BlockingChange string
 }
 
 // overviewInput is what the overview is built from.
@@ -348,6 +351,8 @@ func (o *overview) entriesNumber() keyNumber {
 	case k.State != "":
 	case e.Mode == "":
 		k.Value, k.Note, k.State = "Waiting", "for the first enforcement pass", stateWaiting
+	case e.Mode != "enforce" && o.facts.Blocking.State == blockingStopped:
+		k.Value, k.Note = "None", "blocking is stopped"
 	case e.Mode != "enforce":
 		k.Value, k.Note = "None", "observe mode applies no block"
 	default:
@@ -409,6 +414,17 @@ func (o *overview) nodeFacts() nodeFacts {
 	}
 	n.ConfigHref, _ = o.link("/configuration", "")
 	n.ModeLabel, n.ModeText = modeExplained(o.mode, o.facts.Enforce.Backend)
+	switch b := o.facts.Blocking; b.State {
+	case blockingStopped:
+		n.ModeLabel, n.ModeText = "Stopped", "Blocking is stopped "+blockingEnd(b)+": the node receives and decides, but blocks "+
+			"nothing, whatever node.mode ("+b.ConfiguredMode+") says."
+	case blockingTrial:
+		n.ModeLabel, n.ModeText = "Enforce, on trial", "The node blocks "+blockingEnd(b)+". Without a confirmation it then "+
+			"removes its blocks."
+	}
+	if l := o.facts.Blocking.Last; l.Action != "" {
+		n.BlockingChange = blockingChangeText(l)
+	}
 	return n
 }
 
@@ -463,6 +479,7 @@ func (o *overview) starting() *starting {
 // then notes.
 func (o *overview) conditions() []condition {
 	var all []condition
+	all = append(all, blockingConditions(o.facts.Blocking)...)
 	all = append(all, o.meshConditions()...)
 	all = append(all, o.enforceConditions()...)
 	all = append(all, o.partConditions()...)
@@ -476,6 +493,62 @@ func (o *overview) conditions() []condition {
 		}
 	}
 	return out
+}
+
+// blockingConditions are the emergency stop and the trial: both leave the
+// node in a state other than node.mode says until the operator acts.
+func blockingConditions(b BlockingFacts) []condition {
+	var out []condition
+	switch b.State {
+	case blockingStopped:
+		out = append(out, condition{Warning: true,
+			Title:   "Blocking is stopped " + blockingEnd(b) + ": the firewall applies no block. " + blockingChangeText(b.Change),
+			Next:    "Once the cause is fixed, let the node block again; it then applies the blocks valid at that time.",
+			Command: "obiectl release-blocking"})
+	case blockingTrial:
+		next := "If you and your users still reach everything, keep blocking."
+		if b.ConfiguredMode != "enforce" {
+			next += " Set node.mode to enforce and reload obied first."
+		}
+		out = append(out, condition{Warning: true,
+			Title:   "Blocking is on trial " + blockingEnd(b) + ". " + blockingChangeText(b.Change),
+			Next:    next,
+			Command: "obiectl confirm-blocking"})
+	}
+	if b.WithdrawErr != "" {
+		out = append(out, condition{Warning: true, Title: "Blocks may still be in the firewall although the node stopped: " + b.WithdrawErr,
+			Next: "obied keeps trying; remove them without it.", Command: "sudo obied teardown-firewall"})
+	}
+	if b.SaveErr != "" {
+		out = append(out, condition{Warning: true, Title: "A restart would lose whether blocking is stopped: " + b.SaveErr,
+			Next: "Check that the state directory is writable and the disk is not full."})
+	}
+	return out
+}
+
+// blockingEnd says when the stop or the trial ends.
+func blockingEnd(b BlockingFacts) string {
+	if b.Until.IsZero() {
+		return "until it is released"
+	}
+	return "until " + stamp(b.Until).Text
+}
+
+// blockingChangeText says what changed the emergency stop or the trial,
+// when, by whom and why.
+func blockingChangeText(c BlockingChange) string {
+	name := c.Action
+	if names, ok := actionNames[c.Action]; ok {
+		name = names.one
+	}
+	text := name + " at " + stamp(c.At).Text
+	if who := originText(&ActivityEntry{Origin: c.Origin, UserID: c.UserID, UserName: c.UserName}); who != "" {
+		text += ". " + who
+	}
+	if c.Note != "" {
+		text += ". Note: " + c.Note
+	}
+	return text + "."
 }
 
 // meshConditions are the missing peers and events, after the startup

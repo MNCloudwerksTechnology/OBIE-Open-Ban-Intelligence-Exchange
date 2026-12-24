@@ -10,9 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/blocking"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
+	"github.com/MNCloudwerksTechnology/obie/internal/published"
 )
 
 // installFail2Ban creates Fail2Ban's configuration directory, with OBIE's
@@ -174,6 +177,106 @@ func TestCheckFirewall(t *testing.T) {
 		"sudo systemctl reload obied", "sudo obied self-check")
 }
 
+// TestCheckSessionMissing: without an SSH session the check asks for the
+// addresses the server is managed from.
+func TestCheckSessionMissing(t *testing.T) {
+	const declared = "the allow-list or an override names the addresses you manage this server from"
+	h := newTestHost(t, "")
+	assertCheck(t, h.run(t, "session"), Warning, "no SSH session found, and no address you manage this server from is declared",
+		"to allowlist.cidrs in "+h.config)
+	h.node.status, h.node.statusErr = readyStatus("1.2.3", "observe"), nil
+	h.node.overrides = []admin.OverrideResponse{{Action: admin.ActionForceBlock}}
+	assertCheck(t, h.run(t, "session"), Warning, "no address you manage this server from is declared", "to allowlist.cidrs in "+h.config)
+	h.node.overrides = append(h.node.overrides, admin.OverrideResponse{Action: admin.ActionForceAllow})
+	assertCheck(t, h.run(t, "session"), OK, declared)
+	h.node.statusErr = admin.ErrDaemonNotRunning
+	h.writeConfigWith(t, "", "allowlist:\n  cidrs: [85.10.0.0/24]\n")
+	assertCheck(t, h.run(t, "session"), OK, declared)
+}
+
+// TestCheckBlockingSwitch: a stop and a trial are reported with the next
+// step instead of a mode that differs from the configuration.
+func TestCheckBlockingSwitch(t *testing.T) {
+	h := newTestHost(t, "")
+	h.writeConfigWith(t, "  mode: enforce\n", "enforce:\n  backend: nftables\n")
+	until := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	status := readyStatus("1.2.3", "observe")
+	status.Blocking = &blocking.Status{State: blocking.StateStopped, ConfiguredMode: "enforce",
+		Stop: &blocking.Stop{Actor: blocking.Actor{Note: "ticket 4711"}}}
+	h.node.status, h.node.statusErr = status, nil
+	c := h.run(t, "firewall")
+	assertCheck(t, c, Warning, "blocking is stopped until it is released: the node blocks nothing, whatever node.mode says (note: ticket 4711)",
+		h.obiectl()+" release-blocking")
+	if strings.Contains(strings.Join(c.Details, "\n"), "but the node") {
+		t.Errorf("details = %q", c.Details)
+	}
+	status.Blocking.Stop.Until = &until
+	assertCheck(t, h.run(t, "firewall"), Warning, "blocking is stopped until 2026-12-24T12:00:00Z", h.obiectl()+" release-blocking")
+
+	h.writeConfigWith(t, "", "enforce:\n  backend: nftables\n")
+	status.Mode = "enforce"
+	status.Subsystems["enforce"] = admin.SubsystemStatus{Ready: true, Detail: "enforcing via nftables: 3 entries"}
+	status.Blocking = &blocking.Status{State: blocking.StateTrial, ConfiguredMode: "observe", Trial: &blocking.Trial{Until: until}}
+	assertCheck(t, h.run(t, "firewall"), Warning, "blocking is on trial until 2026-12-24T12:00:00Z", h.obiectl()+" confirm-blocking")
+	h.forwarding, h.ports = true, []published.Port{{Protocol: "tcp", Port: "80"}}
+	if c := h.run(t, "firewall"); len(c.NextSteps) != 2 {
+		t.Errorf("next steps = %q, want the trial and the published ports", c.NextSteps)
+	}
+}
+
+// TestCheckPublishedPorts: a node that blocks while containers publish
+// ports says whether blocked addresses still reach those.
+func TestCheckPublishedPorts(t *testing.T) {
+	const off, on = "enforce:\n  backend: nftables\n", "enforce:\n  backend: nftables\n  nftables:\n    forward: true\n"
+	web := []published.Port{{Protocol: "tcp", Port: "80"}, {Protocol: "tcp", Port: "443"}}
+	running := readyStatus("1.2.3", "enforce")
+	running.Subsystems["enforce"] = admin.SubsystemStatus{Ready: true, Detail: "enforcing via nftables: 3 entries"}
+	tests := []struct {
+		name, mode, enforce string
+		host                func(*testHost)
+		status              Status
+		summary, detail     string
+		next                []string
+	}{
+		{"setting off", "enforce", off, nil, Warning, "ports published by containers are not protected: blocked addresses still reach 80/tcp, 443/tcp", "",
+			[]string{"set enforce.nftables.forward: true in "}},
+		{"setting off, node running", "enforce", off, func(h *testHost) { h.node.status, h.node.statusErr = running, nil }, Warning,
+			"ports published by containers are not protected", "", []string{"enforce.nftables.forward: true"}},
+		{"setting on", "enforce", on, nil, OK, "nftables is available", "protected too: 80/tcp, 443/tcp", nil},
+		{"setting on, not restarted", "enforce", on, func(h *testHost) { h.node.status, h.node.statusErr = running, nil }, Warning,
+			"not protected yet: blocked addresses still reach 80/tcp, 443/tcp", "", []string{"restart the node"}},
+		{"setting on, running", "enforce", on, func(h *testHost) { h.node.status, h.node.statusErr, h.forwards = running, nil, true }, OK,
+			"the nftables backend blocks", "protected too: 80/tcp, 443/tcp", nil},
+		{"nothing published", "enforce", off, func(h *testHost) { h.ports = nil }, OK, "nftables is available", "", nil},
+		{"nothing forwarded", "enforce", off, func(h *testHost) { h.forwarding = false }, OK, "nftables is available", "", nil},
+		{"observe mode", "observe", off, nil, OK, "not needed yet", "", nil},
+		{"rules unreadable", "enforce", off, func(h *testHost) { h.portsErr = errors.New("iptables-save: exit status 1") }, Warning,
+			"cannot tell whether containers publish ports on this server: iptables-save", "", []string{"enforce.nftables.forward: true"}},
+		{"not root", "enforce", off, func(h *testHost) {
+			h.portsErr = os.ErrPermission
+			h.env.Euid = func() int { return 1000 }
+		}, Warning, "cannot check as user alice whether ports published by containers are protected", "", []string{"sudo obied self-check"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHost(t, "")
+			h.writeConfigWith(t, "  mode: "+tt.mode+"\n", tt.enforce)
+			h.forwarding, h.ports = true, web
+			if tt.host != nil {
+				tt.host(h)
+			}
+			c := h.run(t, "firewall")
+			assertCheck(t, c, tt.status, tt.summary, tt.next...)
+			if !strings.Contains(strings.Join(c.Details, "\n"), tt.detail) {
+				t.Errorf("details = %q, want %q", c.Details, tt.detail)
+			}
+			if tt.detail == "" && tt.status == OK && len(c.Details) > 0 {
+				t.Errorf("details = %q, want none", c.Details)
+			}
+		})
+	}
+}
+
 // TestChecksWhenTheNodeRefusesTheUser checks that the checks which ask the
 // node say that this user may not ask it, rather than that it does not run.
 func TestChecksWhenTheNodeRefusesTheUser(t *testing.T) {
@@ -212,8 +315,6 @@ func TestChecksWhenTheNodeRefusesTheUser(t *testing.T) {
 
 func TestCheckSession(t *testing.T) {
 	h := newTestHost(t, "")
-	assertCheck(t, h.run(t, "session"), OK, "no SSH session found")
-
 	h.session = netip.MustParseAddr("10.1.2.3")
 	assertCheck(t, h.run(t, "session"), OK, "your SSH session comes from 10.1.2.3, which is protected (allow-listed: built-in range 10.0.0.0/8")
 

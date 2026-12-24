@@ -17,6 +17,7 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/published"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 )
 
@@ -161,6 +162,15 @@ type Env struct {
 	Fail2BanDir string
 	// NFTables checks whether nftables can be used (nft.Probe).
 	NFTables func(ctx context.Context) error
+	// Forwarding reports whether the kernel forwards packets
+	// (published.Forwarding).
+	Forwarding func() bool
+	// Published returns the ports of this host that lead to a container or
+	// another machine (published.Ports).
+	Published func(ctx context.Context) ([]published.Port, error)
+	// Forwards reports whether the table inet obie blocks forwarded
+	// traffic (nft.Forwards).
+	Forwards func(ctx context.Context) (bool, error)
 	// Session returns the address of the operator's SSH session.
 	Session func() (netip.Addr, bool)
 	// Allowlist is how the allow-list of the configuration learns about

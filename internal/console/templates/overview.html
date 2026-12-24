@@ -93,6 +93,8 @@
   <dl class="facts">
     <dt>Mode</dt>
     <dd><strong>{{.Node.ModeLabel}}</strong>{{with .Node.ModeText}}: {{.}}{{end}}</dd>
+    {{with .Node.BlockingChange}}<dt>Last stop or trial</dt>
+    <dd>{{.}}</dd>{{end}}
     <dt>Peer ID</dt>
     <dd><code class="id">{{.Node.PeerID}}</code></dd>
     <dt>Fingerprint</dt>

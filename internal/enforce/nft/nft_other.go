@@ -34,3 +34,6 @@ func (*Backend) Teardown(context.Context) error { return errUnsupported }
 
 // Probe reports that nftables needs Linux.
 func Probe(context.Context) error { return errUnsupported }
+
+// Forwards reports nothing: nftables exists on Linux only.
+func Forwards(context.Context) (bool, error) { return false, errUnsupported }

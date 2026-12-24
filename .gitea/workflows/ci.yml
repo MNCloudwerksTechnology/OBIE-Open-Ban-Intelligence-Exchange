@@ -4,8 +4,8 @@
 # this pipeline only runs it (and `make -C website ci` for the website), plus
 # the reduced routing simulation (`make sim-routing`) and the packaging checks
 # (`make release`, `check-unit`, `image`, `lab-smoke`, `sandbox-check`,
-# `tutorial-check`, `guides-check`) without publishing anything, and the
-# reduced trust simulation (`make sim-trust`); release.yml
+# `docker-check`, `tutorial-check`, `guides-check`) without publishing
+# anything, and the reduced trust simulation (`make sim-trust`); release.yml
 # publishes on v* tags, website-release.yml the website image on website-v*
 # tags.
 name: ci
@@ -264,6 +264,11 @@ jobs:
       # each output compared with the page (ADR 0029).
       - name: make sandbox-check
         run: make sandbox-check
+
+      # A blocked IPv4 and IPv6 address reaches neither a port of the host nor
+      # one a real Docker container publishes; others reach both (ADR 0039).
+      - name: make docker-check
+        run: make docker-check
 
       # Every command of documentation/getting-started.md on a systemd host
       # in a privileged container, against the release built from this

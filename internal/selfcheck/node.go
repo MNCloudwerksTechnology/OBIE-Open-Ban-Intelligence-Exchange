@@ -33,6 +33,7 @@ type NodeClient interface {
 	Identity(ctx context.Context) (*admin.IdentityResponse, error)
 	Peers(ctx context.Context) (*admin.PeersResponse, error)
 	Explain(ctx context.Context, indicator string) (*admin.DecisionResponse, error)
+	Overrides(ctx context.Context) (*admin.OverridesResponse, error)
 	Indicators(ctx context.Context, q admin.IndicatorsQuery) (*admin.IndicatorsResponse, error)
 }
 

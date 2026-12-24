@@ -114,6 +114,7 @@ internal/           all non-public code (one package per concern listed above)
   console/          local web console: loopback server, request guards, token and sessions, layout, views
   daemon/           wires the obied subsystems together and runs them
   decision/         trust-weighted consensus per indicator, explanations, block and transition streams
+  blocking/         emergency stop and trial above node.mode, kept in the state directory (ADR 0040)
   enforce/          mode gate, reconciler and enforcement backends (dryrun)
   eventtrace/       per-event trace (mesh.trace_path): write, read, join into hop counts and paths
   gossip/           GossipSub topic: validation, dedupe, rate limits, Publish, metrics, tracer, peer scores
@@ -125,6 +126,7 @@ internal/           all non-public code (one package per concern listed above)
   ops/              /healthz, /readyz and Prometheus /metrics
   peercred/         local user of an admin socket or console connection; who may use them
   statedir/         state directory format version (<state_dir>/FORMAT); refuses newer formats
+  published/        ports published by containers, found through the NAT rules; for setup and self-check (ADR 0039)
   selfcheck/        `obied self-check`: read-only checks of the node and its host, text and JSON report
   session/          address of the operator's SSH session, also behind sudo or su
   setup/            first-run assistant core: answers, the commented file they render to, writing it safely
@@ -157,6 +159,7 @@ packaging/          release packaging (ADR 0017)
   sandbox/          newcomer sandbox: three trusted nodes and a stranger, consoles on 127.0.0.1, the `sandbox` script (ADR 0029)
 Dockerfile          multi-stage build of the distroless/static nonroot image (+ lab-init and sandbox-init stages)
 test/
+  docker/           a blocked source in front of real Docker containers; `make docker-check` (ADR 0039)
   e2e/              four complete obied nodes in one process: report → quorum block → revoke (ADR 0016)
   sandbox/          the sandbox's configurations, script and walkthrough; `make sandbox-check` runs documentation/sandbox.md (ADR 0029)
   sim/              routing simulation: real mesh and gossip nodes on a mocknet in virtual time, Sybils, scenarios, reports; `make sim-routing` (ADR 0035)
