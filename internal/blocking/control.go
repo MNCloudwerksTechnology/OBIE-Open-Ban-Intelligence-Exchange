@@ -25,7 +25,7 @@ const (
 	checkInterval = time.Second
 	// withdrawTimeout bounds one attempt to remove the blocks, so that a
 	// stop answers in time.
-	withdrawTimeout = 4 * time.Second
+	withdrawTimeout = 2 * time.Second
 )
 
 // Errors of the operator's requests.
