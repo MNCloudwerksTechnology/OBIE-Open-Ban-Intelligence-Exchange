@@ -109,6 +109,10 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
+// skipLogInterval is the least time between two messages that MaxEntries is
+// reached: while more blocks come than fit, every pass skips new ones.
+const skipLogInterval = 10 * time.Minute
+
 // errPreempted ends a pass that the operator's stop does not wait for.
 var errPreempted = errors.New("blocking was switched off meanwhile")
 
@@ -187,6 +191,8 @@ type Reconciler struct {
 	// skipped are the prefixes skipped in the last pass, by reason, so
 	// only new ones are logged.
 	skipped map[netip.Prefix]string
+	// skipLogged is when the blocks over MaxEntries were last logged.
+	skipLogged time.Time
 	// deferred is set when the last pass deferred additions until the
 	// entries they overlap expired.
 	deferred bool
@@ -708,7 +714,9 @@ func (r *Reconciler) desired(now time.Time) plan {
 			skipped[c.entry.Prefix] = SkipMaxEntries
 			skippedBlocks[SkipMaxEntries] += c.blocks
 		}
-		if len(fresh) > 0 {
+		since := now.Sub(r.skipLogged)
+		if len(fresh) > 0 && (r.skipLogged.IsZero() || since < 0 || since >= skipLogInterval) {
+			r.skipLogged = now
 			r.log.Warn("enforce.max_entries reached; the lowest-score blocks are not applied",
 				"max_entries", r.opts.MaxEntries, "skipped", len(cands)-r.opts.MaxEntries, "newly_skipped_sample", fresh)
 		}

@@ -512,6 +512,30 @@ func TestMaxEntries(t *testing.T) {
 	wantState(t, f.enf, "198.51.100.1/32@1h0m0s 198.51.100.5/32@1h0m0s")
 }
 
+// TestMaxEntriesIsLoggedNowAndThen: while more blocks come than fit, each
+// pass skips new ones, which must not fill the log.
+func TestMaxEntriesIsLoggedNowAndThen(t *testing.T) {
+	f := newFixture(t, config.ModeEnforce, newFake(), Options{MaxEntries: 1})
+	const message = "enforce.max_entries reached"
+	next := 0
+	pass := func(want int, when string) {
+		t.Helper()
+		next++
+		f.add(fmt.Sprintf("198.51.100.%d", next), 2*time.Hour, 1)
+		f.reconcile(t)
+		if got := strings.Count(f.logs.String(), message); got != want {
+			t.Fatalf("%s: logged %d times, want %d:\n%s", when, got, want, f.logs.String())
+		}
+	}
+	pass(0, "while there is room")
+	pass(1, "at once")
+	for range 5 {
+		pass(1, "within ten minutes")
+	}
+	f.now = f.now.Add(skipLogInterval)
+	pass(2, "after ten minutes")
+}
+
 // TestObserveNeverApplies: in observe mode the reconciler neither sets up
 // nor lists nor applies; it withdraws what an earlier run left behind
 // once, and reports "observing".
