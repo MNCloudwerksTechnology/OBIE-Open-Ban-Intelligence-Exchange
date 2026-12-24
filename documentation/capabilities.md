@@ -29,6 +29,7 @@ means it shows what it would block and never blocks anything.
 | **Stop at once, and try it safely.** One command lifts every block within seconds and keeps the node from blocking until you release it, even with a broken configuration. A trial blocks for the time you set and ends by itself unless you confirm it, so a mistake cannot lock you out for good. | Supported | [Stop blocking, and try it out](operations/stop-blocking.md) |
 | **Protect what sits behind your server.** On a router or a host of containers, your node can also block traffic that passes through it to other machines or containers, such as the ports Docker publishes. The setup assistant proposes it where containers publish ports, and the self-check warns if it is missing. | Off by default | [nftables guide](guides/nftables.md#containers-and-published-ports) |
 | **Take back a report.** A [revocation](glossary.md#revocation) withdraws a verdict of your node from the peers it reaches. | Supported | [Fail2Ban guide](guides/fail2ban.md#remove), [federation](operations/federation.md#leave-a-federation) |
+| **Decide how long addresses stay.** One setting limits how long your node keeps an address, in its database and its audit log. One command erases a single address, another withdraws everything your node published before you remove it. Copies on other nodes are not yours to delete. | Off by default | [Privacy](operations/privacy.md) |
 | **See how the node is doing.** Health checks and metrics for your monitoring (Prometheus), and a Grafana dashboard. They are only reachable on the server itself unless you open them. | Supported | [Monitoring](operations/monitoring.md#metrics) |
 | **See what the blocks did.** Your node counts the packets each block drops and remembers whether it or another node reported the address first. A summary of any period gives the numbers without naming anyone. | Supported | [What the blocks did](operations/monitoring.md#what-the-blocks-did) |
 | **Keep an audit trail.** A log of every decision, override and report, in a format security tools (SIEM) read. | Off by default | [Audit log](operations/monitoring.md#audit-log) |
@@ -131,7 +132,7 @@ node of three, while its two peers send it verdicts:
   one costs.** Near 1,000,000, one core could not keep up with 200 a
   second, and the node missed 0.5 % of them.
 - **Disk** counts the node's state and its audit log, if you switch it
-  on. The audit log grows until you rotate it
+  on. The audit log grows until you rotate it or limit its age
   ([rotation](operations/monitoring.md#rotation)).
 - **Limits:** a node keeps at most 1,000,000 verdicts by default, which
   take 2.5 to 3.6 GiB of memory. On a small server the setup proposes

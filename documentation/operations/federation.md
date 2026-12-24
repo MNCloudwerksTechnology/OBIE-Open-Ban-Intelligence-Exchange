@@ -344,16 +344,19 @@ port too; a [closed mesh](#run-a-closed-mesh) cuts it off with the reload.
 
 To **leave for good**, first withdraw what you published, while you are
 still connected, since [revocations](../glossary.md#revocation) sent later
-never arrive:
+never arrive. Stop what reports attacks first, such as Fail2Ban's action,
+or new verdicts follow:
 
 ```sh
-sudo obiectl indicators --mine
-sudo obiectl revoke 85.10.0.7
+sudo obiectl revoke --all
 ```
 
-Then disconnect as above and ask the other operators to remove your peer
-ID from their `trust.publishers`. Verdicts you do not revoke stay valid on
-their nodes until they expire (at most `decision.max_ttl`, 30 days).
+It returns once every withdrawal was sent to a peer, and lists those that were
+not. Then disconnect as above and ask the other operators to remove your peer
+ID from their `trust.publishers`. A node that was offline does not learn of the
+withdrawal and counts your verdicts until they expire (at most
+`decision.max_ttl`, 30 days); [other nodes keep copies](privacy.md#what-other-nodes-keep)
+for longer.
 
 To **change your node's identity**, e.g. after a suspected key theft, see
 [Operations](operations.md#back-up-the-node-key): a new key is a new

@@ -46,6 +46,9 @@ type StatusResponse struct {
 	// Configuration is the running configuration and what became of the
 	// reloads. Omitted by nodes without it.
 	Configuration *ConfigurationStatus `json:"configuration,omitempty"`
+	// Outgoing counts this node's events that wait to be sent to its peers.
+	// Omitted by nodes without it.
+	Outgoing *OutgoingStatus `json:"outgoing,omitempty"`
 }
 
 // Uptime returns the uptime as a duration.
@@ -169,6 +172,11 @@ type Info struct {
 	// Configuration describes the running configuration and the reloads;
 	// the status leaves it out when nil.
 	Configuration func() ConfigurationStatus
+	// Outgoing tells what waits to be sent; the status leaves it out and its
+	// endpoint answers 503 when nil.
+	Outgoing Outgoing
+	// Eraser erases an address; its endpoint answers 503 when nil.
+	Eraser Eraser
 	// ReadOnlyGroup is admin.read_only_group, whose members may make only
 	// the calls of the class AccessRead; empty for none.
 	ReadOnlyGroup string
@@ -226,6 +234,10 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 			c := info.Configuration()
 			resp.Configuration = &c
 		}
+		if info.Outgoing != nil {
+			o := info.Outgoing.Status()
+			resp.Outgoing = &o
+		}
 		writeJSON(w, resp, log)
 	})
 	mux.HandleFunc("GET "+IdentityPath, func(w http.ResponseWriter, _ *http.Request) {
@@ -242,6 +254,8 @@ func Handler(info Info, log *slog.Logger) http.Handler {
 	handleOverrides(mux, info, log)
 	handleBlocking(mux, info, log)
 	handleVerdicts(mux, info, log)
+	handleOutgoing(mux, info, log)
+	handleErasures(mux, info, log)
 	handleEnforced(mux, info, log)
 	handleSummary(mux, info, now, log)
 	handleConsole(mux, info, log)

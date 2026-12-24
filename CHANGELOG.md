@@ -8,6 +8,26 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Added
 
+- **Nothing you withdraw gets lost in a burst.** The node sends its own
+  events no faster than peers accept them, 8 a second by default
+  (`mesh.send_limit`), withdrawals before reports. What waits is on disk and
+  survives a restart; `obiectl status`, `GET /v1/outgoing` and
+  `obie_store_waiting_events` say how much that is. Until now peers ignored
+  part of a large burst for good and kept verdicts that had been withdrawn
+  ([ADR 0050](documentation/adr/0050-paced-persistent-sending.md)).
+- **One limit for how long addresses stay.** `node.retention` limits the age
+  of every stored address: verdicts, withdrawals, ended verdicts and blocks,
+  expired overrides and the audit log, which the node then rotates itself. The
+  default `none` keeps everything as before
+  ([ADR 0051](documentation/adr/0051-retention-limit-and-erasure.md)).
+- **Erase an address.** `obiectl erase <address>` withdraws this node's verdict
+  and removes the address from the database, the firewall and the audit log. It
+  prints what was removed and records the erasure without the address.
+- **A clean exit.** `obiectl revoke --all` withdraws everything the node
+  published, waits until it was sent and lists what was not.
+- **[Privacy page](documentation/operations/privacy.md).** Every place that
+  stores addresses, with its purpose, duration and recipients, and what other
+  nodes keep.
 - **Emergency stop.** `obiectl stop-blocking` removes every block within
   seconds and keeps the node from blocking until
   `obiectl release-blocking` or an optional time limit; restarts, reboots

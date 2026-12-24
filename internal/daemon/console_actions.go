@@ -30,7 +30,7 @@ type reportChecker interface {
 type meshReach interface {
 	TopicPeers() int
 	Held(id string) bool
-	Backlog() (events int, wait time.Duration)
+	Backlog(withdrawals bool) (events int, wait time.Duration)
 	// Ready fails while the mesh does not run.
 	Ready() error
 }
@@ -151,7 +151,7 @@ func (a *consoleActions) Review(req console.ActionRequest) (console.ActionReview
 	}
 	key := act.ind.Key()
 	r := console.ActionReview{Peers: a.mesh.TopicPeers(), Mode: a.mode()}
-	r.Backlog, r.BacklogWait = a.mesh.Backlog()
+	r.Backlog, r.BacklogWait = a.mesh.Backlog(req.Kind == console.ActionRevoke)
 	r.Range, _ = sovereignty.PrefixOf(act.ind)
 	current, err := a.store.Override(key, now)
 	switch {
@@ -275,6 +275,11 @@ func (a *consoleActions) Do(ctx context.Context, req console.ActionRequest, acto
 		out.EventIDs, out.Coalesced = []string{res.Event.ID}, res.Coalesced
 		held = !res.Coalesced && a.mesh.Held(res.Event.ID)
 	case console.ActionRevoke:
+		own, err := a.ownVerdict(act.ind.Key(), a.now())
+		if err != nil {
+			return console.ActionOutcome{}, err
+		}
+		unsent := own != nil && a.mesh.Held(own.ID)
 		events, err := a.verdicts.Revoke(ctx, act.revocation)
 		if err != nil {
 			return console.ActionOutcome{}, actionError(err)
@@ -283,12 +288,13 @@ func (a *consoleActions) Do(ctx context.Context, req console.ActionRequest, acto
 			out.EventIDs = append(out.EventIDs, ev.ID)
 			held = held || a.mesh.Held(ev.ID)
 		}
+		out.Unsent = unsent && !held
 	}
-	// An event held while a peer is on the topic waits behind others that
-	// were held, which may take minutes, and is lost with a restart.
+	// An event held while a peer is on the topic waits for its turn, which
+	// may take minutes.
 	out.Peers, out.Held = a.mesh.TopicPeers(), held
 	if held {
-		out.Backlog, out.BacklogWait = a.mesh.Backlog()
+		out.Backlog, out.BacklogWait = a.mesh.Backlog(req.Kind == console.ActionRevoke)
 	}
 	a.engine.Flush()
 	d, err := a.engine.Explain(act.ind)

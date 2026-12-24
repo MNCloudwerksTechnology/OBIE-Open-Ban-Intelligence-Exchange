@@ -81,6 +81,7 @@ var glossaryGuides = []string{
 	"documentation/operations/troubleshooting.md",
 	"documentation/operations/monitoring.md",
 	"documentation/operations/console.md",
+	"documentation/operations/privacy.md",
 	"documentation/operations/messages.md",
 	"documentation/guides/fail2ban.md",
 	"documentation/guides/web-attacks.md",

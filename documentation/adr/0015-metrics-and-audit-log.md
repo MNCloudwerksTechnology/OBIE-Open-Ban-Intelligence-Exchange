@@ -1,6 +1,8 @@
 # ADR 0015: Prometheus metrics and the decision audit log
 
 - **Status:** Accepted
+- **Amended by:** [ADR 0051](0051-retention-limit-and-erasure.md): the node
+  rotates the audit log itself when `node.retention` is set
 - **Date:** 2026-09-28
 - **Work package:** [#1663](https://openproject.niew.dev/work_packages/1663)
 

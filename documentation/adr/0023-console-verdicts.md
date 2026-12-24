@@ -1,6 +1,8 @@
 # ADR 0023: Console verdicts view — ended verdicts, a verdict index in the engine
 
 - **Status:** Accepted
+- **Amended by:** [ADR 0051](0051-retention-limit-and-erasure.md):
+  `node.retention` limits how long ended verdicts stay
 - **Date:** 2026-09-28
 - **Work package:** [#1686](https://openproject.niew.dev/work_packages/1686)
   (epic [#1680](https://openproject.niew.dev/work_packages/1680)); extends

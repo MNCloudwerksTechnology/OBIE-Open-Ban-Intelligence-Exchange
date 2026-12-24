@@ -38,7 +38,7 @@ func TestBashCompletion(t *testing.T) {
 		want  string
 	}{
 		{"obiectl", []string{"dec"}, "decisions"},
-		{"obiectl", []string{""}, "status peers identity decisions explain indicators show overrides enforced summary allow block unoverride report revoke reload stop-blocking release-blocking try-blocking confirm-blocking console completion help"},
+		{"obiectl", []string{""}, "status peers identity decisions explain indicators show overrides enforced summary allow block unoverride report revoke erase reload stop-blocking release-blocking try-blocking confirm-blocking console completion help"},
 		{"obiectl", []string{"--"}, "--socket --timeout --version --help"},
 		{"obiectl", []string{"--socket", "/run/obie/obie.sock", "sta"}, "status"},
 		{"obiectl", []string{"--timeout", "5s", "decisions", "--st"}, "--state"},

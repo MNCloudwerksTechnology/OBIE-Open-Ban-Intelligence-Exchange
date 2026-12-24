@@ -143,6 +143,7 @@ firewall, [try it in a sandbox](documentation/sandbox.md).
 | Managing or watching nodes with a program: stable calls, read-only access | [Automation](documentation/operations/automation.md) |
 | Connecting to other nodes | [Federation](documentation/operations/federation.md) |
 | Day-2: metrics, audit log, upgrades, backup, uninstall | [Operations](documentation/operations/operations.md), [Monitoring](documentation/operations/monitoring.md) |
+| Personal data: what is stored where and for how long, erasing an address | [Privacy](documentation/operations/privacy.md) |
 | Looking into the node in a browser | [Web console](documentation/operations/console.md) |
 | Install options (tarball, container, lab, sandbox) | [Installing and upgrading](documentation/operations/install.md) |
 | When something is wrong | [Troubleshooting](documentation/operations/troubleshooting.md), [Stop blocking at once](documentation/operations/stop-blocking.md) |
