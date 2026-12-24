@@ -269,6 +269,7 @@ done unless it repeats; then report it with the line.
 | `explaining a decision failed` | error | `obiectl explain` got an error from the node. Report. |
 | `explaining the decision after an override change failed` | warn | The override was set, but its effect could not be shown; `obiectl explain` shows it. |
 | `listing the enforced entries failed` | error | `obiectl enforced` got an error from the node. Report. |
+| `summing up the blocks failed` | error | `obiectl summary` got an error from the node (`error`). Report. |
 | `listing overrides failed` | error | `obiectl overrides` got an error from the node. Report. |
 | `setting an override failed` | error | `obiectl allow` or `block` got an error from the node. Report. |
 | `deleting an override failed` | error | `obiectl unoverride` got an error from the node. Report. |
@@ -281,6 +282,12 @@ done unless it repeats; then report it with the line.
 | `storing the overrides changed while the disk was full failed; the node tries again` | error | The overrides are safe in `db/OVERRIDES` and in effect, but could not move to the database yet (`error`). Report if it repeats. |
 | `the database is left as after a crash, because its disk is full or read-only; the next start recovers it` | warn | The node stopped while its disk took no writes. Nothing is lost; free up disk space before the next start. |
 | `expiry sweep failed` | error | Expired verdicts could not be removed this time; the node tries again. Report if it repeats. |
+| `the counts of blocks cannot be saved; the node tries again` | warn | What the blocks dropped is in memory only for now (`error`), usually because the disk is full. Blocking goes on. Free up disk space. |
+| `some counts of blocks cannot be read; going on without them` | warn | At the start, `records` stored counts could not be read (`first` names one), e.g. because a later version wrote them. Blocking is not affected; [summaries](monitoring.md#what-the-blocks-did) lack what they held. |
+| `the counts of blocks are not kept for this step` | warn | The [boot step](troubleshooting.md#what-happens-at-boot) could not read the counts (`error`). It restores the blocks all the same. |
+| `the counts of blocks were not saved` | warn | As above, when the boot step ended. |
+| `old counts of blocks cannot be forgotten; the node tries again` | warn | As above, for blocks past `store.ended_retention` (`error`). |
+| `dropped packets may be missing from the counts` | warn | Between `from` and `to` the firewall may have dropped packets that were not counted. `reason`: `table_rebuilt` (something deleted or changed the table `inet obie`), `node_stopped` (it was gone when the node started, as after a reboot), `counters_reset` (something reset its counters) or `withdrawn_unread` (it was gone when the node withdrew its blocks, or an emergency stop did not wait for tens of thousands of counters). [Summaries](monitoring.md#what-the-blocks-did) list it. Look for what changes the table if it repeats without a reboot. |
 | `value log GC failed` | warn | The database could not reclaim space this time; it tries again. |
 | `evicting undecodable verdict` | error | A damaged entry in the database was removed. Report. |
 | `dropping expiry of undecodable entry` | error | As above. |

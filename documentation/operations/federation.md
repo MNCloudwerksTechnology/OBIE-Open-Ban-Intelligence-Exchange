@@ -165,6 +165,49 @@ Recommended start:
 `trust` and `decision` take effect on `sudo systemctl reload obied`; every
 decision is re-evaluated at once.
 
+## Count customers, not servers
+
+Three servers with the same faulty setting are not three witnesses. If one
+customer, team or administrator runs several of the publishers you trust,
+give them the same `group`:
+
+```yaml
+trust:
+  publishers:
+    - {peer_id: 12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf, name: north-web-1, weight: 1.0, group: customer-north}
+    - {peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd, name: north-web-2, weight: 1.0, group: customer-north}
+    - {peer_id: 12D3KooWEyoppNCUx8Yx66oV9fJnriXwCcXwDDUA2kj6vnc6iDEp, name: south-shop-1, weight: 1.0, group: customer-south}
+```
+
+A group counts once towards `decision.quorum`, and only the strongest of its
+verdicts adds to the score. An entry without a group counts on its own, as
+does your own node, whose detections still block at once.
+
+[`documentation/examples/fleet/`](../examples/fleet/obie.yaml) is a complete
+example of one operator with several customers: a closed mesh, a
+[roster](#manage-a-fleet-with-a-roster) with a group per customer
+([`roster.yaml`](../examples/fleet/roster.yaml)), `quorum: 2` and
+`threshold: 1.5`. With Fail2Ban's confidence of 0.8:
+
+| Who reports | Score | Counts as | Blocked on the other servers |
+|-------------|-------|-----------|------------------------------|
+| any number of servers of customer-north | 0.8 | 1 | no |
+| one server each of customer-north and customer-south | 1.6 | 2 | yes |
+
+`sudo obiectl explain <address>` shows every publisher's group, how each group
+counts, and `Block prevented: yes` when an address would be blocked if every
+server counted. The [console](console.md#why-an-address-is-or-is-not-blocked)
+shows the same, and the audit log records it as `group-limited`. To see what
+groups held back:
+
+```sh
+sudo grep '"action":"group-limited"' /var/log/obie/audit.jsonl
+```
+
+Labels are compared letter by letter, so `North` and `north` are two groups.
+They are never sent to peers. If several operators share one list, choose
+labels as neutral as the [names](#choose-names).
+
 ## Run a closed mesh
 
 `mesh.membership` decides who may take part in the mesh through your node:

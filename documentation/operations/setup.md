@@ -63,7 +63,8 @@ your own, the suggestions are the values it has now, so Enter keeps them:
 
 - It shows the peers the node has and asks whether to keep them; then you
   add more. Enter the address of a peer the node knows already, and it takes
-  the place of the old one, with the same name and trust weight suggested.
+  the place of the old one, with the same name and trust weight suggested,
+  and stays in its group.
 - If your answer to the last question leaves out networks that the file
   protects now, the assistant asks before it removes them.
 - Settings it does not ask about are kept, such as `decision.quorum` or

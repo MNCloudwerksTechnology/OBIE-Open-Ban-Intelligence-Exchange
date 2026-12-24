@@ -76,6 +76,39 @@ func TestEffectiveWithoutRoster(t *testing.T) {
 	}
 }
 
+// TestGroups: both kinds of trust entries take a group; a roster's group
+// stays when the file gives the peer another weight but no group.
+func TestGroups(t *testing.T) {
+	roster := "peers:\n" + peerEntry(peerA, ", group: acme") + peerEntry(peerB, ", group: acme") + "...\n"
+	path, _ := writeMain(t, "trust: {publishers: [{peer_id: "+peerA+", name: a, weight: 0.9}]}", roster)
+	f, err := LoadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Publisher{{PeerID: peerA, Name: "a", Weight: 0.9, Group: "acme"}, {PeerID: peerB, Name: "a", Weight: 0.5, Group: "acme"}}
+	if got := f.Effective().Trust.Publishers; !slices.Equal(got, want) {
+		t.Errorf("publishers = %+v, want %+v", got, want)
+	}
+	if f.Config.Trust.Publishers[0].Group != "" {
+		t.Error("Effective changed the file's configuration")
+	}
+	path, _ = writeMain(t, "trust: {publishers: [{peer_id: "+peerA+", name: a, weight: 0.5, group: globex}]}", roster)
+	if f, err = LoadFile(path); err != nil || f.Effective().Trust.Publishers[0].Group != "globex" || f.Overruled() != 1 {
+		t.Errorf("the file's own group: %+v, %v; want it to win", f, err)
+	}
+	if v, _ := f.Config.Value("trust.publishers"); v.Items[0] != "{peer_id: "+peerA+", name: a, weight: 0.5, group: globex}" {
+		t.Errorf("shown as %s", v.Items[0])
+	}
+	for group, msg := range map[string]string{"' acme'": "blank", "\"ac\\u200bme\"": "printable", strings.Repeat("x", 65): "at most 64"} {
+		path, _ = writeMain(t, "", "peers:\n"+peerEntry(peerA, ", group: "+group)+"...\n")
+		_, err := LoadFile(path)
+		wantProblem(t, err, "peers[0].group", msg)
+		path, _ = writeMain(t, "trust: {publishers: [{peer_id: "+peerA+", name: a, weight: 0.5, group: "+group+"}]}")
+		_, err = LoadFile(path)
+		wantProblem(t, err, "trust.publishers[0].group", msg)
+	}
+}
+
 // TestRosterRejected: one mistake rejects the roster as a whole and names
 // its file.
 func TestRosterRejected(t *testing.T) {

@@ -65,7 +65,9 @@ type verdictView struct {
 	// Publisher names it; Href links to its peer page, empty for this
 	// node's own verdicts.
 	Publisher, PeerID, ShortID, Href string
-	Local                            bool
+	// Group is its group, if any.
+	Group string
+	Local bool
 	// Weight is its trust weight and WeightFrom where that comes from.
 	Weight, WeightFrom string
 	Action, Confidence string
@@ -86,6 +88,10 @@ type decisionSum struct {
 	Contributors     string
 	Quorum           string
 	QuorumMet        bool
+	// Groups say how each group of publishers counts; Prevented is set if
+	// that keeps the range from being blocked.
+	Groups    []string
+	Prevented bool
 	// Autoblock says whether this node's own verdict decides alone.
 	Autoblock string
 }
@@ -110,6 +116,8 @@ type firewallView struct {
 	// that entry ends; Href links to the explanation of a wider one.
 	Entry, Href string
 	Expires     timestamp
+	// First says who reported it first, Dropped what the entry dropped.
+	First, Dropped string
 	// Pass says when the last enforcement pass ran, and in which mode.
 	Pass string
 }
@@ -156,7 +164,7 @@ func buildDecision(in decisionInput) decisionPage {
 		Sum: decisionSum{
 			Score: score(ex.Score), Threshold: score(ex.Threshold), ScoreMet: ex.Score >= ex.Threshold-scoreTolerance,
 			Contributors: count(ex.Contributors), Quorum: count(ex.Quorum), QuorumMet: ex.Contributors >= ex.Quorum,
-			Autoblock: autoblockText(ex),
+			Autoblock: autoblockText(ex), Groups: groupTexts(ex.Groups), Prevented: ex.GroupsPrevented,
 		},
 		Ruling:      newRulingView(&ex.Ruling),
 		Protection:  protection(&ex.Ruling),
@@ -201,6 +209,9 @@ func decisionSummary(ex *Explanation) summary {
 	default:
 		s.Text = fmt.Sprintf("Score %s of threshold %s, %s of quorum %s.", score(ex.Score), score(ex.Threshold),
 			plural(ex.Contributors, "publisher", "publishers"), count(ex.Quorum))
+		if ex.GroupsPrevented {
+			s.Text += " It would be blocked if every publisher of a group counted; a group counts once."
+		}
 	}
 	return s
 }
@@ -231,10 +242,23 @@ func autoblockText(ex *Explanation) string {
 	}
 }
 
+// groupTexts say how each group counts.
+func groupTexts(groups []GroupTally) []string {
+	var out []string
+	for _, g := range groups {
+		text := g.Group + ": 1 publisher, score " + score(g.Score)
+		if g.Publishers > 1 {
+			text = fmt.Sprintf("%s: %d publishers count once, with the highest score %s", g.Group, g.Publishers, score(g.Score))
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
 // newVerdictView describes publisher c's verdict.
 func newVerdictView(c *Contribution, self string, names map[string]string) verdictView {
 	v := verdictView{
-		PeerID: c.PeerID, ShortID: shortPeerID(c.PeerID), Local: c.Local || c.PeerID == self, Action: c.Action,
+		PeerID: c.PeerID, ShortID: shortPeerID(c.PeerID), Group: c.Group, Local: c.Local || c.PeerID == self, Action: c.Action,
 		Weight: score(c.Weight), Confidence: score(c.Confidence), Score: score(c.Score),
 		Counting: c.Contributes, Reason: reasonText(c.Reason, c.Protocol),
 		Issued: stamp(c.IssuedAt), Expires: stamp(c.ExpiresAt),
@@ -313,7 +337,7 @@ func sourceText(source string) string {
 // in the node mode mode.
 func newFirewallView(ex *Explanation, fw *Firewall, mode string, now time.Time) firewallView {
 	cov, block := &ex.Firewall, ex.State == StateBlock
-	var v firewallView
+	v := firewallView{First: firstReportText(ex.First), Dropped: droppedText(ex.Block)}
 	if pass := fw.Pass; pass != nil {
 		v.Pass = fmt.Sprintf("Last enforcement pass: %s, in %s mode.", stamp(pass.At).Text, pass.Mode)
 		if fw.Facts.Failures > 0 {

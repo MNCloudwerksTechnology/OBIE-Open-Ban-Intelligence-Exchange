@@ -1,0 +1,24 @@
+# Example: a server in a fleet that one operator runs for several customers.
+# A warning of two different customers' servers blocks an address here; any
+# number of one customer's servers alone do not. Keys left out keep their
+# defaults (documentation/examples/obie.yaml). The walkthrough is in
+# documentation/operations/federation.md, "Count customers, not servers".
+
+node:
+  mode: enforce
+
+mesh:
+  # Only the servers in the roster take part.
+  membership: closed
+
+roster:
+  # Every server of the fleet, with its customer as its group.
+  files: [/etc/obie/roster.yaml]
+
+decision:
+  # Two customers must agree. At weight 1.0 and the default confidence of
+  # 0.8 each of them adds 0.8, so two reach 1.6.
+  quorum: 2
+  threshold: 1.5
+  # What this server detects itself it blocks at once, as always.
+  local_autoblock: true

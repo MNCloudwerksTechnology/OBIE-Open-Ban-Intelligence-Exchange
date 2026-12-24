@@ -99,6 +99,9 @@ func Render(a Answers, path string) ([]byte, error) {
 			w("    - peer_id: %s\n", quote(p.PeerID))
 			w("      name: %s\n", quote(p.Name))
 			w("      weight: %s\n", strconv.FormatFloat(p.Weight, 'f', -1, 64))
+			if p.Group != "" {
+				w("      group: %s\n", quote(p.Group))
+			}
 		}
 	}
 	w("%s", a.keptLines("trust.", "  "))

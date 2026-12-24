@@ -51,7 +51,7 @@ func newFuzzHandler(tb testing.TB) http.Handler {
 		return d, nil
 	}
 	info.Overrides = fuzzOverrides{}
-	info.Enforced = func(context.Context) ([]EnforcedEntry, error) { return nil, nil }
+	info.Enforced = func(context.Context) (EnforcedResponse, error) { return EnforcedResponse{}, nil }
 	info.Console = &fakeConsole{}
 	info.Verdicts = verdicts.New(verdicts.Options{
 		Store: db, Publisher: &storePublisher{db: db}, Signer: key,

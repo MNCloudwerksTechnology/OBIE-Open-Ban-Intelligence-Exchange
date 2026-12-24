@@ -13,15 +13,17 @@ func TestEnforcedHandler(t *testing.T) {
 	applied := []EnforcedEntry{{Prefix: "203.0.113.7/32", ExpiresAt: blockedUntil}}
 	tests := []struct {
 		name     string
-		enforced func(context.Context) ([]EnforcedEntry, error)
+		enforced func(context.Context) (EnforcedResponse, error)
 		code     int
 		body     string
 	}{
-		{name: "entries", enforced: func(context.Context) ([]EnforcedEntry, error) { return applied, nil }, code: http.StatusOK,
+		{name: "entries", enforced: func(context.Context) (EnforcedResponse, error) { return EnforcedResponse{Entries: applied}, nil }, code: http.StatusOK,
 			body: `{"mode":"observe","entries":[{"prefix":"203.0.113.7/32","expires_at":"2026-09-27T11:00:00Z"}]}` + "\n"},
-		{name: "none", enforced: func(context.Context) ([]EnforcedEntry, error) { return nil, nil }, code: http.StatusOK,
+		{name: "none", enforced: func(context.Context) (EnforcedResponse, error) { return EnforcedResponse{}, nil }, code: http.StatusOK,
 			body: `{"mode":"observe","entries":[]}` + "\n"},
-		{name: "backend failure", enforced: func(context.Context) ([]EnforcedEntry, error) { return nil, errors.New("netlink: EPERM") },
+		{name: "backend failure", enforced: func(context.Context) (EnforcedResponse, error) {
+			return EnforcedResponse{}, errors.New("netlink: EPERM")
+		},
 			code: http.StatusInternalServerError, body: "listing the enforced entries failed; see the obied log\n"},
 		{name: "no backend", code: http.StatusServiceUnavailable, body: "the enforcement backend is not available\n"},
 	}

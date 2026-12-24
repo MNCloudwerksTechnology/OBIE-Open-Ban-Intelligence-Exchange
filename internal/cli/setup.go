@@ -594,7 +594,7 @@ line when you are done.`)
 				p.Name = q.Name
 			}
 			if !q.Untrusted {
-				p.Weight = q.Weight
+				p.Weight, p.Group = q.Weight, q.Group
 			}
 			if old := q.Addresses(); len(old) > 0 && !slices.Equal(old, []string{p.Address}) {
 				a.printf("  This node knows that peer already; the address replaces %s.\n", strings.Join(old, " "))
@@ -749,6 +749,9 @@ func peerLines(peers []setup.Peer) []string {
 	lines := make([]string, len(peers))
 	for i, p := range peers {
 		name, trust := p.Name, "trust "+strconv.FormatFloat(p.Weight, 'f', -1, 64)
+		if p.Group != "" {
+			trust += ", group " + p.Group
+		}
 		if p.Untrusted {
 			name, trust = p.PeerID, "not trusted"
 		}

@@ -39,6 +39,7 @@ type activityKind struct {
 var activityKinds = []activityKind{
 	{"blocks", "Blocks added, updated or removed", []string{actionBlockAdded, actionBlockUpdated, actionBlockRemoved}},
 	{"allowlist", "Spared by the allow-list", []string{actionAllowed}},
+	{"groups", "Not blocked: a group counts once", []string{actionGroupLimited}},
 	{"overrides", "Overrides set or removed", []string{actionOverrideSet, actionOverrideRemoved}},
 	{"reports", "Reports of this node", []string{actionLocalReport}},
 	{"revocations", "Revocations of this node", []string{actionRevocation}},
@@ -54,6 +55,7 @@ const (
 	actionBlockUpdated     = "block-updated"
 	actionBlockRemoved     = "block-removed"
 	actionAllowed          = "allowed-by-allowlist"
+	actionGroupLimited     = "group-limited"
 	actionOverrideSet      = "override-set"
 	actionOverrideRemoved  = "override-removed"
 	actionLocalReport      = "local-report"
@@ -76,6 +78,7 @@ var actionNames = map[string]struct{ kind, one, many string }{
 	actionBlockUpdated:     {"blocks", "Block updated", "blocks updated"},
 	actionBlockRemoved:     {"blocks", "Block removed", "blocks removed"},
 	actionAllowed:          {"allowlist", "Spared by the allow-list", "addresses spared by the allow-list"},
+	actionGroupLimited:     {"groups", "Not blocked: a group counts once", "addresses not blocked because a group counts once"},
 	actionOverrideSet:      {"overrides", "Override set", "overrides set"},
 	actionOverrideRemoved:  {"overrides", "Override removed", "overrides removed"},
 	actionLocalReport:      {"reports", "Reported by this node", "reports of this node"},

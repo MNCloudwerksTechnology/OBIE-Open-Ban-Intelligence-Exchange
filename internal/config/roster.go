@@ -35,6 +35,8 @@ type RosterPeer struct {
 	PeerID string  `yaml:"peer_id,required"`
 	Name   string  `yaml:"name,required"`
 	Weight float64 `yaml:"weight,required"`
+	// Group is Publisher.Group.
+	Group string `yaml:"group,omitempty"`
 	// Addresses are where the node dials the peer, as transport multiaddrs
 	// with or without the peer's own /p2p/<peer-id>; without any, the peer
 	// connects to this node.
@@ -86,8 +88,10 @@ func (e *RosterError) Unwrap() error { return e.Err }
 // Effective returns the configuration the node runs with: that of the file
 // with the peers of its roster files added to trust.publishers and their
 // addresses to mesh.bootstrap. The file itself wins: the name and weight of
-// a peer that trust.publishers lists are those given there, and a roster
-// never removes an address of mesh.bootstrap. The result shares nothing
+// a peer that trust.publishers lists are those given there, and so is its
+// group if it gives one, else the roster's still applies: servers of one
+// group must not count apart because one of them got its own weight. A
+// roster never removes an address of mesh.bootstrap. The result shares nothing
 // that a later reload changes; it is f.Config itself without roster
 // entries.
 func (f *File) Effective() *Config {
@@ -101,15 +105,20 @@ func (f *File) Effective() *Config {
 	cfg := *f.Config
 	cfg.Trust.Publishers = slices.Grow(slices.Clone(cfg.Trust.Publishers), n)
 	cfg.Mesh.Bootstrap = slices.Clone(cfg.Mesh.Bootstrap)
-	own := f.ownPublishers()
+	index := make(map[string]int, len(cfg.Trust.Publishers)) // of the file's own entries
+	for i, p := range f.Config.Trust.Publishers {
+		index[canonicalOr(p.PeerID)] = i
+	}
 	dialed := make(map[string]bool, len(cfg.Mesh.Bootstrap))
 	for _, addr := range cfg.Mesh.Bootstrap {
 		dialed[addr] = true
 	}
 	for _, r := range f.rosters {
 		for _, p := range r.peers {
-			if _, listed := own[p.PeerID]; !listed {
-				cfg.Trust.Publishers = append(cfg.Trust.Publishers, Publisher{PeerID: p.PeerID, Name: p.Name, Weight: p.Weight})
+			if i, listed := index[p.PeerID]; !listed {
+				cfg.Trust.Publishers = append(cfg.Trust.Publishers, Publisher{PeerID: p.PeerID, Name: p.Name, Weight: p.Weight, Group: p.Group})
+			} else if cfg.Trust.Publishers[i].Group == "" {
+				cfg.Trust.Publishers[i].Group = p.Group
 			}
 			for _, addr := range p.Addresses {
 				if !dialed[addr] {
@@ -122,13 +131,13 @@ func (f *File) Effective() *Config {
 	return &cfg
 }
 
-// Overruled counts the roster entries whose name or weight the
+// Overruled counts the roster entries whose name, weight or group the
 // configuration file overrules in trust.publishers.
 func (f *File) Overruled() int {
 	own, n := f.ownPublishers(), 0
 	for _, r := range f.rosters {
 		for _, p := range r.peers {
-			if o, ok := own[p.PeerID]; ok && (o.Name != p.Name || o.Weight != p.Weight) {
+			if o, ok := own[p.PeerID]; ok && (o.Name != p.Name || o.Weight != p.Weight || (o.Group != "" && o.Group != p.Group)) {
 				n++
 			}
 		}
@@ -140,13 +149,18 @@ func (f *File) Overruled() int {
 func (f *File) ownPublishers() map[string]Publisher {
 	own := make(map[string]Publisher, len(f.Config.Trust.Publishers))
 	for _, p := range f.Config.Trust.Publishers {
-		id, err := canonicalPeerID(p.PeerID)
-		if err != nil {
-			id = p.PeerID
-		}
-		own[id] = p
+		own[canonicalOr(p.PeerID)] = p
 	}
 	return own
+}
+
+// canonicalOr returns id in its canonical form, or id itself if it is no
+// peer ID.
+func canonicalOr(id string) string {
+	if c, err := canonicalPeerID(id); err == nil {
+		return c
+	}
+	return id
 }
 
 // readRosters reads the roster files at paths. They are accepted or
@@ -216,6 +230,7 @@ func rosterComplete(data []byte) bool {
 func (v *validator) rosterPeer(prefix string, p *RosterPeer, path string, listed map[string]string) {
 	v.nonEmpty(prefix+".name", p.Name)
 	v.weight(prefix+".weight", p.Weight)
+	v.group(prefix+".group", p.Group)
 	if !v.peerID(prefix+".peer_id", p.PeerID) {
 		return
 	}

@@ -98,7 +98,8 @@ store:
   # it: one share for all untrusted publishers, one per trusted publisher.
   max_indicators: 1000000
   # How long a revoked or expired verdict is kept after its expiry (1h to
-  # 365d), so that the blocks it caused can be traced back to it. About
+  # 365d), so that the blocks it caused can be traced back to it, and how long
+  # an ended block counts in `obiectl summary`. About
   # 1 KiB each: other publishers' stay within a tenth of max_indicators per
   # state; this node's own are all kept (1,000 a day: about 30 MiB at 30d).
   ended_retention: 30d
@@ -112,10 +113,11 @@ roster:
   #     - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
   #       name: node-0017
   #       weight: 0.8
+  #       group: customer-a                       # optional, see trust below
   #       addresses: [/ip4/192.0.2.17/tcp/4001]   # optional: dial it here
   #   ...
-  # For a peer that trust.publishers lists too, the name and weight given
-  # there apply.
+  # For a peer that trust.publishers lists too, the name, weight and group
+  # given there apply.
   files: []
 
 trust:
@@ -125,6 +127,12 @@ trust:
   #   - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
   #     name: seed.example.org
   #     weight: 0.8
+  #     group: partner-a    # optional
+  # Publishers with the same group count once: together they are one of the
+  # publishers decision.quorum asks for, and only the strongest of their
+  # verdicts adds to the score. Use it for servers that share one
+  # administrator or customer, and so their mistakes. Without a group a
+  # publisher counts on its own.
   publishers: []
   # Weight of publishers not listed above (0..1). 0 ignores unknown peers.
   default_weight: 0
@@ -136,7 +144,7 @@ decision:
   # over the distinct publishers' latest active "ban" verdicts — reaches
   # threshold (> 0) AND at least quorum (>= 1) distinct publishers with a
   # weight above 0 reported it. "watch" verdicts are shown by
-  # `obiectl explain` but never count. The allowlist always wins.
+  # `obiectl explain` but never count. A group of publishers counts once. The allowlist always wins.
   threshold: 1.8
   quorum: 2
   # true: this node's own ban verdicts block on their own, without threshold

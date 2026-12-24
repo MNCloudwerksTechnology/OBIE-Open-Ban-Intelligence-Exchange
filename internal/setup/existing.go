@@ -63,7 +63,7 @@ func peersOf(cfg *config.Config) []Peer {
 			peers = append(peers, Peer{PeerID: pub.PeerID})
 			p = &peers[len(peers)-1]
 		}
-		p.Name, p.Weight, p.Untrusted = pub.Name, pub.Weight, false
+		p.Name, p.Weight, p.Group, p.Untrusted = pub.Name, pub.Weight, pub.Group, false
 	}
 	return peers
 }

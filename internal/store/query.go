@@ -68,6 +68,27 @@ func (s *DB) ActiveVerdicts(indicatorKey string, now time.Time) ([]*obieproto.Ev
 	return out, err
 }
 
+// FirstReports returns when each publisher first reported an indicator;
+// see Store.
+func (s *DB) FirstReports(indicatorKey string, now time.Time) (map[string]time.Time, error) {
+	out := map[string]time.Time{}
+	err := s.view(func(txn *badger.Txn) error {
+		it := txn.NewIterator(badger.IteratorOptions{Prefix: verdictPrefix(indicatorKey)})
+		defer it.Close()
+		for it.Rewind(); it.Valid(); it.Next() {
+			rec, err := decodeRecord(it.Item())
+			if err != nil {
+				return err
+			}
+			if rec.active(now) {
+				out[rec.Event.Publisher.PeerID] = rec.first()
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 // ListIndicators returns a page of indicators with active verdicts; see
 // Store.
 func (s *DB) ListIndicators(now time.Time, filter Filter, page Page) (IndicatorPage, error) {

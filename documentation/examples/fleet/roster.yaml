@@ -1,0 +1,16 @@
+# The roster of documentation/examples/fleet/obie.yaml: every server of the
+# fleet. Servers with the same group count once towards decision.quorum.
+peers:
+  - peer_id: 12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf
+    name: north-web-1
+    weight: 1.0
+    group: customer-north
+  - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
+    name: north-web-2
+    weight: 1.0
+    group: customer-north
+  - peer_id: 12D3KooWEyoppNCUx8Yx66oV9fJnriXwCcXwDDUA2kj6vnc6iDEp
+    name: south-shop-1
+    weight: 1.0
+    group: customer-south
+...

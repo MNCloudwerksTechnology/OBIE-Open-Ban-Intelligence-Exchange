@@ -42,6 +42,8 @@ type firewallPage struct {
 	// Same is set when no difference was found.
 	Same    bool
 	Entries []entryRow
+	// Counted is set if the backend counts what the entries drop.
+	Counted bool
 	Pager   pager
 	// Blocks links to the decided blocks in the decisions list.
 	Blocks string
@@ -86,6 +88,9 @@ type entryRow struct {
 	// matches the entry; Differs is set if it does not.
 	Decision, Note string
 	Differs        bool
+	// Dropped is what it dropped and First who reported it first; empty if
+	// the backend drops nothing.
+	Dropped, First string
 }
 
 // firewallInput is what the firewall view is built from.
@@ -115,6 +120,7 @@ func buildFirewall(in firewallInput) firewallPage {
 		Fragment: "/api/enforcement",
 		Summary:  buildFirewallSummary(in.now, in.mode, fw),
 		ReadAt:   stamp(in.now),
+		Counted:  fw.Dropped != nil,
 		Blocks:   decisionsQuery{state: StateBlock, sort: sortDecided}.href("/decisions"),
 	}
 	if in.entriesErr != nil {
@@ -196,7 +202,11 @@ func entryDifference(e *FirewallEntry, tolerance time.Duration) int {
 // newEntryRow describes the entry e, which differs from its decision as
 // kind says.
 func newEntryRow(e *FirewallEntry, kind int) entryRow {
-	row := entryRow{Href: decisionHref(e.Range), Address: rangeText(e.Range), Expires: stamp(e.Expires), Differs: kind != differsNot}
+	row := entryRow{Href: decisionHref(e.Range), Address: rangeText(e.Range), Expires: stamp(e.Expires), Differs: kind != differsNot,
+		Dropped: droppedText(e.Block)}
+	if e.Block != nil {
+		row.First = firstReportText(e.Block.First)
+	}
 	switch kind {
 	case differsStray:
 		row.Decision, row.Note = strayText(e)
@@ -316,6 +326,11 @@ func buildFirewallSummary(now time.Time, mode string, fw *Firewall) firewallSumm
 		fact{Label: "Left out", Value: count(f.Capped), Note: "blocks over enforce.max_entries, the lowest scores",
 			Href: notApplied.href("/decisions")},
 		fact{Label: "Waiting", Value: count(pass.Deferred), Note: "additions that wait until an entry they overlap expires"})
+	if d := fw.Dropped; d != nil {
+		note := "since " + stamp(d.Since).Text
+		s.Facts = append(s.Facts, fact{Label: "Dropped, IPv4", Value: packets(d.IPv4), Note: note},
+			fact{Label: "Dropped, IPv6", Value: packets(d.IPv6), Note: note})
+	}
 	return s
 }
 

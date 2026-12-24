@@ -56,8 +56,8 @@ type Change struct {
 	Type ChangeType
 	// Key is the indicator's obieproto.Indicator.Key.
 	Key string
-	// Decision is the new decision, without Publishers; for ChangeRemoved
-	// its State is StateNone and Reason says why.
+	// Decision is the new decision, without Publishers and Groups;
+	// for ChangeRemoved its State is StateNone and Reason says why.
 	Decision Decision
 	// Cause is what triggered the evaluation: a store.Reason, CauseStartup,
 	// CauseRefresh, CauseSnapshot or CauseReload.
@@ -70,7 +70,8 @@ type Change struct {
 }
 
 // Transition is an entry of the state transition stream: the decision on
-// an indicator changed its state.
+// an indicator changed its state, or stays StateNone but would be a block
+// now if every publisher of a group counted (Decision.GroupsPrevented).
 type Transition struct {
 	// Key is the indicator's obieproto.Indicator.Key.
 	Key string
@@ -81,6 +82,9 @@ type Transition struct {
 	Decision Decision
 	// Cause is what triggered the evaluation, as in Change.
 	Cause string
+	// Contributors are the verdicts that count in Decision, by publisher,
+	// if Decision.GroupsPrevented is set; nil otherwise.
+	Contributors []Contributor
 }
 
 // Options configures an Engine. Zero fields take their defaults.
@@ -329,7 +333,19 @@ func (e *Engine) ExplainWith(ind obieproto.Indicator, edit func(*Inputs)) (Decis
 	edit(&in)
 	p, r := e.current()
 	r.Overrides = sovereignty.NewOverrides(in.Overrides)
-	return Decide(ind, in.Verdicts, p, r, now), nil
+	d := Decide(ind, in.Verdicts, p, r, now)
+	return d, e.addFirst(&d, now)
+}
+
+// addFirst sets d.First from when the publishers that count in d first
+// reported its indicator.
+func (e *Engine) addFirst(d *Decision, now time.Time) error {
+	first, err := e.store.FirstReports(d.Indicator.Key(), now)
+	if err != nil {
+		return fmt.Errorf("read the first reports of %s: %w", d.Indicator.Key(), err)
+	}
+	d.First = firstReport(d, first)
+	return nil
 }
 
 // Flush evaluates the indicators changed so far right away, rather than
@@ -404,10 +420,15 @@ func (e *Engine) current() (Policy, Rules) {
 	return e.policy, e.rules
 }
 
-// decide decides on ind under the current policy and rules.
-func (e *Engine) decide(ind obieproto.Indicator, verdicts []*obieproto.Event, now time.Time) Decision {
+// decide decides on ind under the current policy and rules, a block with its
+// first report.
+func (e *Engine) decide(ind obieproto.Indicator, verdicts []*obieproto.Event, now time.Time) (Decision, error) {
 	p, r := e.current()
-	return Decide(ind, verdicts, p, r, now)
+	d := Decide(ind, verdicts, p, r, now)
+	if d.State != StateBlock {
+		return d, nil
+	}
+	return d, e.addFirst(&d, now)
 }
 
 // refreshOverrides reads the overrides in effect from the store and returns
@@ -531,7 +552,11 @@ func (e *Engine) load(ctx context.Context) error {
 		}
 		for _, it := range items.Items {
 			loaded[it.Key] = true
-			e.apply(it.Key, e.decide(it.Indicator, it.Verdicts, now), CauseStartup)
+			d, err := e.decide(it.Indicator, it.Verdicts, now)
+			if err != nil {
+				return fmt.Errorf("load indicators: %w", err)
+			}
+			e.apply(it.Key, d, CauseStartup)
 		}
 		if items.Next == "" {
 			break
@@ -541,7 +566,11 @@ func (e *Engine) load(ctx context.Context) error {
 	_, r := e.current()
 	for _, o := range r.Overrides.ForceBlocks() {
 		if key := o.Indicator.Key(); !loaded[key] {
-			e.apply(key, e.decide(o.Indicator, nil, now), CauseStartup)
+			d, err := e.decide(o.Indicator, nil, now)
+			if err != nil {
+				return fmt.Errorf("load overrides: %w", err)
+			}
+			e.apply(key, d, CauseStartup)
 		}
 	}
 	e.publishMetrics()
@@ -690,7 +719,11 @@ func (e *Engine) reevaluate(key, cause string) error {
 	if !ok {
 		return nil // no verdicts or override before or now: nothing to decide
 	}
-	e.apply(key, e.decide(ind, verdicts, now), cause)
+	d, err := e.decide(ind, verdicts, now)
+	if err != nil {
+		return err
+	}
+	e.apply(key, d, cause)
 	return nil
 }
 
@@ -725,7 +758,11 @@ func (e *Engine) apply(key string, d Decision, cause string) {
 	if d.State == StateBlock {
 		contributors = keptContributorsOf(d.Publishers)
 	}
-	d.Publishers = nil
+	var prevented []Contributor
+	if d.GroupsPrevented {
+		prevented = contributorsOf(keptContributorsOf(d.Publishers))
+	}
+	d.Publishers, d.Groups = nil, nil
 	e.mu.Lock()
 	var prev Decision
 	var prevContributors []keptContributor
@@ -771,8 +808,8 @@ func (e *Engine) apply(key string, d Decision, cause string) {
 	}
 	// A decision that is not kept (e.g. allowed without verdicts) is no
 	// transition: it would be announced again at every evaluation.
-	if from != d.State && (active || had) {
-		e.notifyTransition(Transition{Key: key, From: from, Decision: d, Cause: cause})
+	if (from != d.State || (d.GroupsPrevented && !prev.GroupsPrevented)) && (active || had) {
+		e.notifyTransition(Transition{Key: key, From: from, Decision: d, Cause: cause, Contributors: prevented})
 	}
 }
 
