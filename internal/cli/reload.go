@@ -17,7 +17,7 @@ import (
 
 // socketRecord is the file in the unit's runtime directory in which the node
 // leaves the admin socket it serves, for the obiectl reload of ExecReload:
-// the unit does not know admin.socket (ADR 0043).
+// the unit does not know admin.socket (ADR 0045).
 const socketRecord = "admin-socket"
 
 // recordSocket writes the record of a node that starts with cfg.

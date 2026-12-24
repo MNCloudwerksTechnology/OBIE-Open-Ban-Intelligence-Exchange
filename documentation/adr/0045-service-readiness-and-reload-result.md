@@ -1,4 +1,4 @@
-# ADR 0043: The service says when it is ready and what became of a reload
+# ADR 0045: The service says when it is ready and what became of a reload
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

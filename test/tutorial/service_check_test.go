@@ -14,7 +14,7 @@ var noteCommand = regexp.MustCompile(`(?m)^  ((?:sudo|printf) .*)$`)
 
 // TestService installs the release on a systemd host in a container and
 // checks what only systemd can show: that starting, restarting and
-// reloading the service return with the real result (ADR 0043), and that the
+// reloading the service return with the real result (ADR 0045), and that the
 // commands obied setup prints for other directories work as they are.
 func TestService(t *testing.T) {
 	if *cyclonedx == "" {

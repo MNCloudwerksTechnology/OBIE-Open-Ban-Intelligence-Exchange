@@ -55,7 +55,7 @@ the start/stop contract has to exist before those subsystems do.
 
 - New subsystems only implement `Subsystem` and are registered in
   `internal/daemon`; readiness and status reporting come for free.
-- *Amended by [ADR 0043](0043-service-readiness-and-reload-result.md)
+- *Amended by [ADR 0045](0045-service-readiness-and-reload-result.md)
   (2026-12-24): the API reloads the configuration, and the node tells systemd
   when it is ready.*
 - Admin API types are internal; they may change together with `obiectl`

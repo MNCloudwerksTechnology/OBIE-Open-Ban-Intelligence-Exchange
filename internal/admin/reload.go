@@ -8,7 +8,7 @@ import (
 )
 
 // ReloadPath reloads the configuration (POST without a body) and answers
-// once the new one applies (ADR 0043).
+// once the new one applies (ADR 0045).
 const ReloadPath = "/v1/reload"
 
 // ErrReloadRejected marks an error of Info.Reload: the configuration file or
