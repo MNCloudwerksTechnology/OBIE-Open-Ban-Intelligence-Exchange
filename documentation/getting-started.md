@@ -139,6 +139,7 @@ install.sh: created user obie
 install.sh: installed obied and obiectl into /usr/local/bin
 install.sh: installed the manual pages and bash, zsh and fish completions below /usr/local/share
 install.sh: installed /etc/obie/obie.yaml
+install.sh: installed /etc/systemd/system/obied-restore.service
 install.sh: installed /etc/systemd/system/obied.service
 install.sh: installed the Fail2Ban action /etc/fail2ban/action.d/obie.conf (override it in obie.local)
 install.sh: done. Next steps:
@@ -256,6 +257,7 @@ sudo systemctl enable --now obied
 
 ```text
 Created symlink /etc/systemd/system/multi-user.target.wants/obied.service → /etc/systemd/system/obied.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/obied-restore.service → /etc/systemd/system/obied-restore.service.
 ```
 
 Ask the node how it is:

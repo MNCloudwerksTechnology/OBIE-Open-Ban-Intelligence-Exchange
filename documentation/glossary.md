@@ -138,7 +138,8 @@ peer ID tells you who wrote a verdict.
 
 Addresses that no verdict and no override can ever block: loopback,
 private and other special-purpose networks, your node's own addresses and
-the addresses of its [bootstrap peers](#bootstrap-peer). Networks you add
+the addresses you entered for its [bootstrap peers](#bootstrap-peer), not
+their other ones. Networks you add
 to the [allow-list](#allow-list) are safe from your peers' verdicts too.
 
 ## Publisher

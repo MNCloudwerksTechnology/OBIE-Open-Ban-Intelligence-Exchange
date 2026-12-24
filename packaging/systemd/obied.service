@@ -15,7 +15,7 @@
 [Unit]
 Description=OBIE node daemon (Open Ban Intelligence Exchange)
 Documentation=https://github.com/MNCloudwerksTechnology/OBIE-Open-Ban-Intelligence-Exchange
-After=network-online.target nftables.service
+After=network-online.target nftables.service obied-restore.service
 Wants=network-online.target
 
 [Service]
@@ -90,3 +90,5 @@ TasksMax=512
 
 [Install]
 WantedBy=multi-user.target
+# Restores the stored blocks at boot, before the network starts.
+Also=obied-restore.service

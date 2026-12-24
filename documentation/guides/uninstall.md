@@ -75,6 +75,7 @@ sudo systemctl disable --now obied
 ```
 
 ```text
+Removed "/etc/systemd/system/multi-user.target.wants/obied-restore.service".
 Removed "/etc/systemd/system/multi-user.target.wants/obied.service".
 ```
 
@@ -94,7 +95,8 @@ Remove the programs, the service, the manual pages and the shell
 completions:
 
 ```sh
-sudo rm /etc/systemd/system/obied.service /usr/local/bin/obied /usr/local/bin/obiectl
+sudo rm /etc/systemd/system/obied.service /etc/systemd/system/obied-restore.service
+sudo rm /usr/local/bin/obied /usr/local/bin/obiectl
 (cd /usr/local/share && sudo rm -f man/man1/obied.1 man/man1/obiectl.1 \
   bash-completion/completions/obied bash-completion/completions/obiectl \
   zsh/site-functions/_obied zsh/site-functions/_obiectl \

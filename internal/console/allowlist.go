@@ -111,10 +111,10 @@ type allowlistInput struct {
 var allowGroups = []struct{ source, id, title, text string }{
 	{"builtin", "builtin", "Built-in ranges", "Special-purpose address space that is never reachable from the public " +
 		"internet, and so is never blocked on any node."},
-	{"self", "self", "This node's addresses", "The addresses this node listens on in mesh.listen; for an unspecified " +
-		"listen address, the addresses of every network interface."},
-	{"bootstrap", "bootstrap", "Bootstrap peers", "The addresses of the peers in mesh.bootstrap and the roster files, with their DNS names " +
-		"resolved, so the node never cuts itself off from the mesh."},
+	{"self", "self", "This node's addresses", "The addresses of every network interface of this server, whatever " +
+		"the node listens on, and those in mesh.listen."},
+	{"bootstrap", "bootstrap", "Bootstrap peers", "The addresses named in mesh.bootstrap and the roster files, with their DNS names " +
+		"resolved, so the node never cuts itself off from the mesh. Other addresses of these peers are not protected."},
 	{"config", "cidrs", "Configured networks", "The addresses and networks in allowlist.cidrs."},
 }
 
@@ -280,8 +280,8 @@ func warningText(w AllowWarning) string {
 		return fmt.Sprintf("The bootstrap peer %s did not resolve: %s. Its addresses are not protected until a reload "+
 			"resolves them.", w.Subject, w.Err)
 	}
-	return fmt.Sprintf("The interface addresses for %s could not be listed: %s. This node's own addresses are not "+
-		"protected; list its public addresses in allowlist.cidrs.", w.Subject, w.Err)
+	return fmt.Sprintf("The addresses of this server's network interfaces could not be listed: %s. They are not protected; "+
+		"list its public addresses in allowlist.cidrs.", w.Err)
 }
 
 // newLookupView answers "Is this address protected?" for pr.

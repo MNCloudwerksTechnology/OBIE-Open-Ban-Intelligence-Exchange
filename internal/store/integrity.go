@@ -21,6 +21,9 @@ import (
 // ErrCorrupt is returned by Start when the database on disk is damaged.
 var ErrCorrupt = errors.New("event store is corrupt")
 
+// ErrInUse is returned by Start when another process has the database open.
+var ErrInUse = errors.New("it is in use by another process")
+
 // manifestFile is Badger's list of the tables that make up the database.
 const manifestFile = "MANIFEST"
 
@@ -262,7 +265,7 @@ func openError(dir string, err error) error {
 	}
 	switch {
 	case strings.Contains(err.Error(), "Cannot acquire directory lock"):
-		return fmt.Errorf("open database %s: it is in use by another process (is another obied running?): %w", dir, err)
+		return fmt.Errorf("open database %s: %w (is another obied running?): %w", dir, ErrInUse, err)
 	}
 	if !errors.Is(err, ErrCorrupt) {
 		err = fmt.Errorf("%w: %w", ErrCorrupt, err)

@@ -7,10 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
+	"github.com/MNCloudwerksTechnology/obie/internal/logging"
 )
 
 // fakeTeardown replaces the nftables teardown for the test, counting calls
@@ -137,5 +140,61 @@ func TestTeardownFirewallNeedsCapNetAdmin(t *testing.T) {
 	code, _, stderr := runObied(t, "teardown-firewall")
 	if code != ExitFailure || !strings.Contains(stderr, "CAP_NET_ADMIN") {
 		t.Errorf("code %d, stderr %q", code, stderr)
+	}
+}
+
+// TestRestoreFirewall: the boot step says in one line what it did, touches
+// nothing where the node does not block, and fails with a next step.
+func TestRestoreFirewall(t *testing.T) {
+	const enforcing = "node:\n  mode: enforce\nenforce:\n  backend: nftables\n"
+	for _, tt := range []struct {
+		name, config string
+		err          error
+		wantCode     int
+		wantCalls    int
+		wantErr      string
+	}{
+		{"restores", enforcing, nil, ExitOK, 1, "table inet obie holds 3 stored blocks"},
+		{"observe mode", "enforce:\n  backend: nftables\n", nil, ExitOK, 0, "nothing to restore"},
+		{"dryrun backend", "node:\n  mode: enforce\nenforce:\n  backend: dryrun\n", nil, ExitOK, 0, "nothing to restore"},
+		{"invalid configuration", "trust:\n  default_weight: 8\n", nil, ExitInvalidConfig, 0, "is invalid"},
+		{"stopped", enforcing, daemon.ErrStopped, ExitOK, 1, "blocking is stopped until you release it"},
+		{"failure", enforcing, errors.New("store: boom"), ExitFailure, 1, "the stored blocks were not restored: store: boom"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			orig := restoreFirewall
+			restoreFirewall = func(context.Context, *config.Config, *logging.Factory) (int, error) { calls++; return 3, tt.err }
+			t.Cleanup(func() { restoreFirewall = orig })
+			code, stdout, stderr := runObied(t, "restore-firewall", "--config", writeConfig(t, tt.config))
+			if code != tt.wantCode || calls != tt.wantCalls || stdout != "" || !strings.Contains(stderr, tt.wantErr) {
+				t.Errorf("code %d, calls %d, stdout %q, stderr %q", code, calls, stdout, stderr)
+			}
+		})
+	}
+}
+
+// TestRestoreFirewallReadsTheRoster: the peers of the roster files count and
+// their addresses are protected at boot as they are in the running node.
+func TestRestoreFirewallReadsTheRoster(t *testing.T) {
+	const peer = "12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd"
+	roster := filepath.Join(t.TempDir(), "roster.yaml")
+	if err := os.WriteFile(roster, []byte("peers:\n  - {peer_id: "+peer+", name: a, weight: 1, addresses: [/ip4/85.10.0.2/tcp/4001]}\n...\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var got *config.Config
+	orig := restoreFirewall
+	restoreFirewall = func(_ context.Context, cfg *config.Config, _ *logging.Factory) (int, error) { got = cfg; return 0, nil }
+	t.Cleanup(func() { restoreFirewall = orig })
+	code, _, stderr := runObied(t, "restore-firewall", "--config",
+		writeConfig(t, "node:\n  mode: enforce\nenforce:\n  backend: nftables\nroster: {files: ["+roster+"]}\n"))
+	if code != ExitOK || got == nil {
+		t.Fatalf("code %d, stderr %q", code, stderr)
+	}
+	if want := []string{"/ip4/85.10.0.2/tcp/4001/p2p/" + peer}; !slices.Equal(got.Mesh.Bootstrap, want) {
+		t.Errorf("mesh.bootstrap = %q, want %q", got.Mesh.Bootstrap, want)
+	}
+	if trusted := got.Trust.Trusted(); !slices.Equal(trusted, []string{peer}) {
+		t.Errorf("trusted publishers = %q, want the roster's peer", trusted)
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
+	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
 	"github.com/MNCloudwerksTechnology/obie/internal/statedir"
@@ -144,6 +145,25 @@ func teardownProblem(err error) problem {
 		p.what = fmt.Sprintf("cannot remove the table inet %s: the kernel refused", nft.Table)
 		p.why = "changing the firewall needs root (CAP_NET_ADMIN)"
 		p.next = []string{"run it as root: sudo obied teardown-firewall"}
+	}
+	return p
+}
+
+// restoreProblem explains why the stored blocks were not restored.
+func restoreProblem(err error) problem {
+	p := problem{id: "restore-failed", what: fmt.Sprintf("the stored blocks were not restored: %v", err),
+		why:  "until the node has started, addresses it blocks can connect",
+		next: []string{"start the node, which applies its blocks itself: sudo systemctl start obied"}}
+	switch {
+	case errors.Is(err, nft.ErrPermission) || errors.Is(err, fs.ErrPermission) || errors.Is(err, daemon.ErrNotOwner):
+		p.next = []string{"run it as the service, which has the rights it needs: sudo systemctl restart obied-restore, while obied is stopped"}
+	case errors.Is(err, store.ErrInUse):
+		p.why = "a running node keeps the blocks in the firewall itself"
+		p.next = []string{"nothing, if obied runs: sudo obiectl enforced lists its blocks"}
+	case errors.Is(err, daemon.ErrUnknownAddresses):
+		p.why = "the node records its own addresses and those of its peers' names when it starts; before it blocks " +
+			"anything at boot, it must know them all"
+		p.next = []string{"start the node once with this configuration: sudo systemctl start obied; the next boot then restores the blocks"}
 	}
 	return p
 }

@@ -46,8 +46,8 @@ it with a production firewall, and start in
   publishers agree ([quorum](documentation/glossary.md#quorum)).
   `obiectl explain` shows why an address is or is not blocked.
 - **Never blocks what you protect.** Loopback, private, link-local and
-  documentation ranges, the node's own addresses and its bootstrap peers
-  are always allowed; you add your own networks. `obiectl allow` and
+  documentation ranges, the node's own addresses and those you name for its
+  bootstrap peers are always allowed; you add your own networks. `obiectl allow` and
   `obiectl block` overrule the mesh for any address.
 - **Observes before it enforces.** A node starts in `observe` mode and
   only shows what it would block. In `enforce` mode it keeps the
