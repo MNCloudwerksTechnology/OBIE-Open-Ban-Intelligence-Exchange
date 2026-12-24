@@ -10,10 +10,11 @@
 # below $PREFIX/share, the example configuration as /etc/obie/obie.yaml
 # (only if there is none; the current example always goes to
 # /etc/obie/obie.yaml.example), the systemd units obied.service and
-# obied-restore.service and, if Fail2Ban is installed, its action obie.conf.
+# obied-restore.service and, if Fail2Ban is installed, its action obie.conf and
+# its filters and jails for websites, which are switched off.
 # Running it again upgrades the binaries, the manual pages, the completions,
-# the units and the action, enables obied-restore.service if that is new and
-# obied is enabled,
+# the units and the Fail2Ban files, enables obied-restore.service if that is
+# new and obied is enabled,
 # and changes nothing else, so it is also the upgrade path. It never starts
 # or restarts obied.
 #
@@ -32,7 +33,7 @@ bindir="$DESTDIR$PREFIX/bin"
 sharedir="$DESTDIR$PREFIX/share"
 confdir="$DESTDIR/etc/obie"
 unitdir="$DESTDIR/etc/systemd/system"
-f2bdir="$DESTDIR/etc/fail2ban/action.d"
+f2bdir="$DESTDIR/etc/fail2ban"
 
 log() { echo "install.sh: $*"; }
 die() {
@@ -66,8 +67,16 @@ bash-completion/completions/obied bash-completion/completions/obiectl
 zsh/site-functions/_obied zsh/site-functions/_obiectl
 fish/vendor_completions.d/obied.fish fish/vendor_completions.d/obiectl.fish"
 
-for f in bin/obied bin/obiectl etc/obie.yaml systemd/obied.service systemd/obied-restore.service fail2ban/action.d/obie.conf; do
+# OBIE's action, and its filters and jails for websites, below fail2ban/ in
+# the tarball and below /etc/fail2ban once installed.
+f2bfiles="action.d/obie.conf filter.d/obie-caddy-common.conf filter.d/obie-caddy-login.conf
+filter.d/obie-caddy-scan.conf jail.d/obie-web.conf"
+
+for f in bin/obied bin/obiectl etc/obie.yaml systemd/obied.service systemd/obied-restore.service; do
 	[ -f "$src/$f" ] || die "$src/$f is missing; run install.sh from an extracted release tarball"
+done
+for f in $f2bfiles; do
+	[ -f "$src/fail2ban/$f" ] || die "$src/fail2ban/$f is missing; run install.sh from an extracted release tarball"
 done
 for f in $docs; do
 	[ -f "$src/share/$f" ] || die "$src/share/$f is missing; run install.sh from an extracted release tarball"
@@ -127,11 +136,15 @@ for unit in obied-restore.service obied.service; do
 	log "installed $unitdir/$unit"
 done
 
-if [ -d "$f2bdir" ]; then
-	install -m 0644 "$src/fail2ban/action.d/obie.conf" "$f2bdir/obie.conf"
-	log "installed the Fail2Ban action $f2bdir/obie.conf (override it in obie.local)"
+if [ -d "$f2bdir/action.d" ]; then
+	for f in $f2bfiles; do
+		install -d -m 0755 "$f2bdir/${f%/*}"
+		install -m 0644 "$src/fail2ban/$f" "$f2bdir/$f"
+	done
+	log "installed the Fail2Ban action $f2bdir/action.d/obie.conf (override it in obie.local)"
+	log "installed Fail2Ban jails for websites, switched off: $f2bdir/jail.d/obie-web.conf"
 else
-	log "Fail2Ban not found; its action is in $src/fail2ban/action.d/obie.conf"
+	log "Fail2Ban not found; its action, filters and jails are in $src/fail2ban"
 fi
 
 # Only where systemd runs: in an image build or a container without it,
