@@ -56,12 +56,51 @@ func (k *key) PublicKey() ed25519.PublicKey { return k.private.Public().(ed25519
 func (k *key) Sign(msg []byte) []byte       { return ed25519.Sign(k.private, msg) }
 
 // seenStore is a client's store. It remembers the IDs of the events it
-// took, which is all that the mesh asks of a store; the rest of the
-// interface is not there.
+// took and its own events that wait to be sent, which is all that the mesh
+// asks of a store; the rest of the interface is not there.
 type seenStore struct {
 	store.Store
-	mu   sync.Mutex
-	seen map[string]struct{}
+	mu    sync.Mutex
+	seen  map[string]struct{}
+	queue []*obieproto.Event
+}
+
+func (s *seenStore) PutOutgoing(ev *obieproto.Event) (bool, error) {
+	accepted, err := s.Put(ev)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if accepted {
+		s.queue = append(s.queue, ev)
+	}
+	return accepted, err
+}
+
+func (s *seenStore) NextOutgoing() (*obieproto.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.queue) == 0 {
+		return nil, store.ErrNotFound
+	}
+	return s.queue[0], nil
+}
+
+func (s *seenStore) Sent(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.queue = slices.DeleteFunc(s.queue, func(ev *obieproto.Event) bool { return ev.ID == id })
+	return nil
+}
+
+func (s *seenStore) Waiting(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.queue, func(ev *obieproto.Event) bool { return ev.ID == id })
+}
+
+func (s *seenStore) Outgoing() store.Outgoing {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return store.Outgoing{Reports: len(s.queue)}
 }
 
 func (s *seenStore) Put(ev *obieproto.Event) (bool, error) {

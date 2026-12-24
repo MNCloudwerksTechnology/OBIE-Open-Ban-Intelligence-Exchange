@@ -9,16 +9,19 @@ import (
 	"net/netip"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/connmgr"
+	"github.com/libp2p/go-libp2p/core/crypto"
+	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
+	basicconnmgr "github.com/libp2p/go-libp2p/p2p/net/connmgr"
 	mocknet "github.com/libp2p/go-libp2p/p2p/net/mock"
 	"github.com/libp2p/go-libp2p/p2p/protocol/identify"
 	"github.com/libp2p/go-libp2p/p2p/protocol/ping"
@@ -224,74 +227,88 @@ func TestLimitsRefuse(t *testing.T) {
 	}
 }
 
-// TestKnownPeersAreNeverTrimmed fills a node above its high mark: it closes
-// connections of strangers until those of the low mark are left and counts them, and keeps
-// every peer the configuration names, also one a reload added. A peer that
-// a reload removed is a stranger.
-func TestKnownPeersAreNeverTrimmed(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		mn := mocknet.New()
-		defer func() { _ = mn.Close() }()
-		const known, strangers, low = 6, 6, 2
-		var publishers []config.Publisher
-		add := func() peer.ID {
-			h, err := mn.GenPeer()
-			if err != nil {
-				t.Fatal(err)
-			}
-			return h.ID()
-		}
-		var named, unnamed []peer.ID
-		for range known {
-			id := add()
-			named = append(named, id)
-			publishers = append(publishers, config.Publisher{PeerID: id.String(), Name: "known"})
-		}
-		for range strangers {
-			unnamed = append(unnamed, add())
-		}
-		removed := config.Publisher{PeerID: unnamed[0].String(), Name: "removed"}
-		var cm connmgr.ConnManager
-		hub := startMesh(t, newIdentity(t), Options{
-			// At first the list lacks the last known peer and has one more.
-			Trust: config.Trust{Publishers: append(publishers[:known-1:known-1], removed)},
-			// A ping at the moment of the trim would dial on the mocknet, which
-			// ignores that it must not.
-			PingInterval: time.Hour,
+// fakeConn is a connection the connection manager can only close.
+type fakeConn struct {
+	network.Conn
+	id     peer.ID
+	closed atomic.Bool
+	gone   func(network.Conn)
+}
 
-			Limits:  config.Connections{Low: low, High: known + low + 1},
-			Testing: Testing{NewHost: mocknetHost(mn, "/ip4/10.0.0.1/tcp/4001", &cm)},
-		})
-		if err := hub.SetPeers(Peering{Trust: config.Trust{Publishers: publishers}}); err != nil {
+func (c *fakeConn) RemotePeer() peer.ID           { return c.id }
+func (c *fakeConn) RemoteMultiaddr() ma.Multiaddr { return ma.StringCast("/ip4/10.0.0.2/tcp/4001") }
+func (c *fakeConn) Stat() network.ConnStats       { return network.ConnStats{} }
+func (c *fakeConn) GetStreams() []network.Stream  { return nil }
+func (c *fakeConn) IsClosed() bool                { return c.closed.Load() }
+func (c *fakeConn) CloseWithError(network.ConnErrorCode) error {
+	if !c.closed.Swap(true) {
+		c.gone(c)
+	}
+	return nil
+}
+
+// TestKnownPeersAreNeverTrimmed fills a node above its high mark: it closes
+// connections of strangers until those of the low mark are left and counts
+// them, and keeps every peer the configuration names, also one a reload
+// added. A peer that a reload removed is a stranger.
+func TestKnownPeersAreNeverTrimmed(t *testing.T) {
+	mn := mocknet.New()
+	t.Cleanup(func() { _ = mn.Close() })
+	const known, strangers, low = 6, 6, 2
+	var peers []peer.ID // the known ones first
+	var publishers []config.Publisher
+	for range known + strangers {
+		id := newIdentity(t).PeerID()
+		p, err := peer.Decode(id)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if err := mn.LinkAll(); err != nil {
-			t.Fatal(err)
-		}
-		before := testutil.ToFloat64(peersTrimmed.WithLabelValues(trimmedAboveHigh))
-		self := hub.currentHost().ID()
-		for _, id := range append(append([]peer.ID{}, named...), unnamed...) {
-			if _, err := mn.ConnectPeers(id, self); err != nil {
-				t.Fatal(err)
-			}
-		}
-		time.Sleep(connGracePeriod / 2)
-		if got := hub.PeerCounts().Connected; got != known+strangers {
-			t.Fatalf("%d peers connected within the grace period, want all %d", got, known+strangers)
-		}
-		time.Sleep(2 * connGracePeriod)
-		for _, id := range named {
-			if hub.currentHost().Network().Connectedness(id) != network.Connected {
-				t.Error("a peer named in the configuration was trimmed")
-			}
-		}
-		if got := hub.PeerCounts().Connected; got != known+low {
-			t.Errorf("%d peers connected after trimming, want %d", got, known+low)
-		}
-		if got := testutil.ToFloat64(peersTrimmed.WithLabelValues(trimmedAboveHigh)) - before; got != strangers-low {
-			t.Errorf("obie_peers_trimmed_total grew by %g, want %d", got, strangers-low)
-		}
+		peers = append(peers, p)
+		publishers = append(publishers, config.Publisher{PeerID: id, Name: "peer"})
+	}
+	// The mesh's own connection manager spares every peer for a minute.
+	basic, err := basicconnmgr.NewConnManager(low, known+low+1, basicconnmgr.WithGracePeriod(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm := trimCounter{ConnManager: basic}
+	hub := startMesh(t, newIdentity(t), Options{
+		// At first the list lacks the last known peer and has a stranger.
+		Trust: config.Trust{Publishers: append(publishers[:known-1:known-1], publishers[known])},
+		Testing: Testing{NewHost: func(key crypto.PrivKey, own connmgr.ConnManager) (host.Host, error) {
+			_ = own.Close()
+			return mocknetHost(mn, "/ip4/10.0.0.1/tcp/4001", &own)(key, cm)
+		}},
 	})
+	if err := hub.SetPeers(Peering{Trust: config.Trust{Publishers: publishers[:known]}}); err != nil {
+		t.Fatal(err)
+	}
+
+	before := testutil.ToFloat64(peersTrimmed.WithLabelValues(trimmedAboveHigh))
+	var conns []*fakeConn
+	for _, id := range peers {
+		c := &fakeConn{id: id, gone: func(c network.Conn) { cm.Notifee().Disconnected(nil, c) }}
+		conns = append(conns, c)
+		cm.Notifee().Connected(nil, c)
+	}
+	connected := func(of []*fakeConn) (n int) {
+		for _, c := range of {
+			if !c.IsClosed() {
+				n++
+			}
+		}
+		return n
+	}
+	cm.TrimOpenConns(context.Background())
+	if got := connected(conns[:known]); got != known {
+		t.Errorf("%d of %d peers named in the configuration are left", got, known)
+	}
+	if got := connected(conns[known:]); got != low {
+		t.Errorf("%d strangers are left, want %d", got, low)
+	}
+	if got := testutil.ToFloat64(peersTrimmed.WithLabelValues(trimmedAboveHigh)) - before; got != strangers-low {
+		t.Errorf("obie_peers_trimmed_total grew by %g, want %d", got, strangers-low)
+	}
 }
 
 // TestPingDoesNotDial: the latency of a peer that was just trimmed or left is
@@ -310,28 +327,26 @@ func TestPingDoesNotDial(t *testing.T) {
 // TestMeshProtection: GossipSub protects the peers of its mesh, except on a
 // hub, whose mesh holds every peer.
 func TestMeshProtection(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		mn := mocknet.New()
-		defer func() { _ = mn.Close() }()
-		for i, tc := range []struct {
-			relayPeers int
-			want       bool
-		}{{0, true}, {config.DefaultRelayPeers, true}, {config.DefaultRelayPeers + 1, false}} {
-			var cm connmgr.ConnManager
-			startMesh(t, newIdentity(t), Options{RelayPeers: tc.relayPeers,
-				Testing: Testing{NewHost: mocknetHost(mn, fmt.Sprintf("/ip4/10.0.0.%d/tcp/4001", i+1), &cm)}})
-			cm.Protect("a peer", "pubsub:topic")
-			if got := cm.IsProtected("a peer", ""); got != tc.want {
-				t.Errorf("relay_peers %d: a peer of the gossip mesh is protected: %v, want %v", tc.relayPeers, got, tc.want)
-			}
+	mn := mocknet.New()
+	t.Cleanup(func() { _ = mn.Close() })
+	for i, tc := range []struct {
+		relayPeers int
+		want       bool
+	}{{0, true}, {config.DefaultRelayPeers, true}, {config.DefaultRelayPeers + 1, false}} {
+		var cm connmgr.ConnManager
+		startMesh(t, newIdentity(t), Options{RelayPeers: tc.relayPeers,
+			Testing: Testing{NewHost: mocknetHost(mn, fmt.Sprintf("/ip4/10.0.0.%d/tcp/4001", i+1), &cm)}})
+		cm.Protect("a peer", "pubsub:topic")
+		if got := cm.IsProtected("a peer", ""); got != tc.want {
+			t.Errorf("relay_peers %d: a peer of the gossip mesh is protected: %v, want %v", tc.relayPeers, got, tc.want)
 		}
-	})
+	}
 }
 
 // TestHubReachesEveryPeer lets one of 25 servers publish through a hub that
 // is the only node each of them knows: twice as many as GossipSub's mesh
 // takes in by default. It runs in real time, because the race detector of Go
-// 1.26 crashes on the many timers of the mocknet in a synctest bubble.
+// 1.26 often crashes on libp2p's timers in a synctest bubble.
 func TestHubReachesEveryPeer(t *testing.T) {
 	mn := mocknet.New()
 	t.Cleanup(func() { _ = mn.Close() })
@@ -368,6 +383,8 @@ func TestHubReachesEveryPeer(t *testing.T) {
 			t.Fatal(err)
 		}
 		ids = append(ids, ev.ID)
+		// A verdict takes the place of one on the same address that waits.
+		waitFor(t, 10*time.Second, "the event to be sent", func() bool { return !servers[0].Held(ev.ID) })
 	}
 	missing := func() (n int) {
 		for _, s := range stores {
