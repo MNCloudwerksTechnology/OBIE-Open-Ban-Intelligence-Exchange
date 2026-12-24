@@ -183,6 +183,8 @@ type Tally struct {
 	// reading.
 	pass  uint64
 	fresh bool
+	// due is set while the counts of the whole table should be saved.
+	due bool
 	// perEntry is set if the kernel counts per entry.
 	perEntry bool
 	// saved and pruned are when that was last done; failing is set while
@@ -214,7 +216,7 @@ func (t *Tally) Start(context.Context) error {
 	}
 	now := t.opts.Now()
 	t.state, t.days, t.gaps, t.over = state{Started: now}, map[uint16]*day{}, nil, nil
-	t.blocks, t.kept, t.fresh, t.saved = map[netip.Prefix]*block{}, 0, true, now
+	t.blocks, t.kept, t.fresh, t.due, t.saved = map[netip.Prefix]*block{}, 0, true, false, now
 	if err := t.load(); err != nil {
 		return err
 	}
@@ -224,42 +226,66 @@ func (t *Tally) Start(context.Context) error {
 	return nil
 }
 
-// load reads every record but the ended blocks, which it only counts.
+// load reads every record but the ended blocks, which it only counts. A
+// record it cannot read, e.g. of a later version, is left out: the counts
+// must not keep the node from starting and blocking.
 func (t *Tally) load() error {
+	unread := 0
+	var firstErr error
 	err := t.records.Tally("", func(key string, value []byte) error {
-		kind, rest := key[:min(2, len(key))], key[min(2, len(key)):]
-		var err error
-		switch kind {
-		case keyState:
-			err = json.Unmarshal(value, &t.state)
-		case keyDay:
-			var at time.Time
-			if at, err = time.Parse(time.DateOnly, rest); err == nil {
-				d := &day{}
-				t.days[dayOf(at)] = d
-				err = json.Unmarshal(value, d)
+		if err := t.loadRecord(key, value); err != nil {
+			unread++
+			if firstErr == nil {
+				firstErr = fmt.Errorf("record %q: %w", key, err)
 			}
-		case keyGap:
-			var g Gap
-			if err = json.Unmarshal(value, &g); err == nil {
-				t.gaps = append(t.gaps, g)
-			}
-		case keyActive:
-			var p netip.Prefix
-			if p, err = netip.ParsePrefix(rest); err == nil {
-				b := &block{}
-				t.blocks[p] = b
-				err = json.Unmarshal(value, b)
-			}
-		case keyEnded:
-			t.kept++
-		}
-		if err != nil {
-			return fmt.Errorf("record %q: %w", key, err)
 		}
 		return nil
 	})
+	if unread > 0 {
+		t.log.Warn("some counts of blocks cannot be read; going on without them", "records", unread, "first", firstErr)
+	}
 	return err
+}
+
+func (t *Tally) loadRecord(key string, value []byte) error {
+	kind, rest := key[:min(2, len(key))], key[min(2, len(key)):]
+	switch kind {
+	case keyState:
+		s := t.state
+		if err := json.Unmarshal(value, &s); err != nil {
+			return err
+		}
+		t.state = s
+	case keyDay:
+		at, err := time.Parse(time.DateOnly, rest)
+		if err != nil {
+			return err
+		}
+		d := &day{}
+		if err := json.Unmarshal(value, d); err != nil {
+			return err
+		}
+		t.days[dayOf(at)] = d
+	case keyGap:
+		var g Gap
+		if err := json.Unmarshal(value, &g); err != nil {
+			return err
+		}
+		t.gaps = append(t.gaps, g)
+	case keyActive:
+		p, err := netip.ParsePrefix(rest)
+		if err != nil {
+			return err
+		}
+		b := &block{}
+		if err := json.Unmarshal(value, b); err != nil {
+			return err
+		}
+		t.blocks[p] = b
+	case keyEnded:
+		t.kept++
+	}
+	return nil
 }
 
 // Stop saves the counts.
@@ -330,8 +356,20 @@ func (t *Tally) Read(at time.Time, r enforce.Reading, entries []enforce.Entry) {
 		}
 		today.Counted = today.Counted.Plus(delta)
 	}
-	if t.fresh || reason != "" || at.Sub(t.saved) >= SaveInterval {
-		t.fresh = false
+	t.due = t.due || t.fresh || reason != "" || at.Sub(t.saved) >= SaveInterval
+	t.fresh = false
+}
+
+// Save saves the counts if that is due, and forgets what is past the
+// retention. Read does not do it, because the disk may be slow or stuck and
+// an emergency stop must not wait for it.
+func (t *Tally) Save(at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.running {
+		return
+	}
+	if t.due {
 		t.trySave(true)
 	}
 	if at.Sub(t.pruned) >= pruneInterval {
@@ -570,7 +608,7 @@ func (t *Tally) save(all bool) error {
 	t.kept += len(t.over)
 	t.over = nil
 	if all {
-		t.saved = t.state.Read
+		t.saved, t.due = t.state.Read, false
 		for _, d := range t.days {
 			d.dirty = false
 		}

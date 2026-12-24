@@ -34,8 +34,10 @@ type kernel struct {
 	created bool
 	blind   bool
 	stuck   bool // List does not answer
-	entries map[netip.Prefix]enforce.Entry
-	rules   [2]enforce.Count
+	// tornDown, if set, is closed by Teardown.
+	tornDown chan struct{}
+	entries  map[netip.Prefix]enforce.Entry
+	rules    [2]enforce.Count
 }
 
 func (k *kernel) Setup(context.Context) error {
@@ -82,6 +84,9 @@ func (k *kernel) Apply(_ context.Context, add, remove []enforce.Entry) error {
 
 func (k *kernel) Teardown(context.Context) error {
 	k.exists, k.entries = false, nil
+	if k.tornDown != nil {
+		close(k.tornDown)
+	}
 	return nil
 }
 
@@ -533,6 +538,66 @@ func TestStuckReadingDoesNotHoldUpAWithdrawal(t *testing.T) {
 	}
 }
 
+// stuckStore is a store whose writes wait for release.
+type stuckStore struct {
+	*store.DB
+	release chan struct{}
+}
+
+func (s *stuckStore) SaveTally(r []store.TallyRecord) error {
+	<-s.release
+	return s.DB.SaveTally(r)
+}
+
+// TestStuckDiskDoesNotHoldUpAWithdrawal: an emergency stop removes the
+// blocks before it writes what they dropped.
+func TestStuckDiskDoesNotHoldUpAWithdrawal(t *testing.T) {
+	n := newNode(t)
+	n.block(addrA, 3*time.Hour, there(t0))
+	n.kernel.send(t, addrA, 2)
+	n.now = n.now.Add(2 * time.Hour) // saving and pruning are due
+	disk := &stuckStore{DB: n.db, release: make(chan struct{})}
+	n.tally.records = disk
+	tornDown := make(chan struct{})
+	n.kernel.tornDown = tornDown
+	n.gate.SetMode(config.ModeObserve)
+	done := make(chan error, 1)
+	go func() { done <- n.rec.Withdraw(context.Background()) }()
+	select {
+	case <-tornDown:
+	case <-time.After(5 * time.Second):
+		t.Error("the blocks wait for the disk")
+	}
+	close(disk.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if s := n.summary(t0, t0); s.IPv4.Packets != 2 || s.Tried != 1 || len(s.Gaps) != 0 {
+		t.Errorf("summary = %+v, want the 2 packets and no gap", s)
+	}
+}
+
+// TestUnreadableRecords: records the node cannot read cost their counts,
+// not the start.
+func TestUnreadableRecords(t *testing.T) {
+	n := newNode(t)
+	n.block(addrA, time.Hour, here(t0))
+	n.kernel.send(t, addrA, 3)
+	n.stop()
+	if err := n.db.SaveTally([]store.TallyRecord{
+		{Key: keyDay + "someday", Value: []byte(`{}`)}, {Key: keyGap + "x", Value: []byte(`[`)},
+		{Key: keyActive + prefix(addrB).String(), Value: []byte(`{"since":"x"}`)}, {Key: "z/later", Value: []byte(`?`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	n.start()
+	n.pass()
+	n.wantDropped(addrA, 3)
+	if s := n.summary(t0, t0); s.Blocked != 1 || len(s.Gaps) != 0 {
+		t.Errorf("summary = %+v, want the block that can be read", s)
+	}
+}
+
 // BenchmarkPass100k measures what a pass costs beyond the backend with
 // 100,000 entries, of which every tenth dropped something since the last.
 func BenchmarkPass100k(b *testing.B) {
@@ -554,6 +619,7 @@ func BenchmarkPass100k(b *testing.B) {
 		first[i] = there(t0)
 	}
 	tl.Read(now, enforce.Reading{New: true, PerEntry: true}, nil)
+	tl.Save(now)
 	start := time.Now()
 	tl.Applied(now, entries, entries, nil, entries, first)
 	b.Logf("100,000 new entries took %v", time.Since(start))
@@ -564,6 +630,7 @@ func BenchmarkPass100k(b *testing.B) {
 			entries[i].Dropped.Bytes += 60
 		}
 		tl.Read(now, enforce.Reading{PerEntry: true}, entries)
+		tl.Save(now)
 		tl.Applied(now, entries, nil, nil, entries, first)
 	}
 	if _, err := tl.Summarize(t0, now); err != nil {

@@ -111,8 +111,10 @@ func (o Options) withDefaults() Options {
 // calls it concurrently.
 type Tally interface {
 	// Read takes what the backend counted, and entries, which it listed at
-	// at.
+	// at. It does not wait for the disk.
 	Read(at time.Time, r Reading, entries []Entry)
+	// Save may write what the Reads before gathered.
+	Save(at time.Time)
 	// Applied takes what the backend holds after a pass, which began with a
 	// Read: held, once remove and then add were applied. first are the first
 	// reports of the desired entries in want. All are ordered by prefix.
@@ -268,9 +270,18 @@ func (r *Reconciler) lastReading(ctx context.Context) {
 	}
 }
 
-// list lists the applied entries and hands what they dropped to the Tally.
-// Callers hold enfMu.
+// list lists the applied entries and hands what they dropped to the Tally,
+// which may save it. Callers hold enfMu.
 func (r *Reconciler) list(ctx context.Context) ([]Entry, error) {
+	entries, err := r.read(ctx)
+	if err == nil && r.opts.Tally != nil {
+		r.opts.Tally.Save(r.opts.Now())
+	}
+	return entries, err
+}
+
+// read is list without saving. Callers hold enfMu.
+func (r *Reconciler) read(ctx context.Context) ([]Entry, error) {
 	entries, err := r.enf.List(ctx)
 	if err != nil {
 		return nil, err
@@ -483,7 +494,9 @@ func (r *Reconciler) observe(ctx context.Context) error {
 		read := false
 		if r.opts.Tally != nil {
 			rctx, cancel := context.WithTimeout(ctx, lastReadTimeout)
-			_, err := r.list(rctx) // fails if there is no table
+			// Withdrawn saves once the blocks are gone: a stuck disk must not
+			// hold them up. It fails if there is no table.
+			_, err := r.read(rctx)
 			cancel()
 			read = err == nil
 		}
