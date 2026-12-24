@@ -1,4 +1,4 @@
-# ADR 0048: Web jails count a client address only if nobody could have invented it
+# ADR 0049: Web jails count a client address only if nobody could have invented it
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
