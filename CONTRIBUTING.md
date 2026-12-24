@@ -73,7 +73,10 @@ is a byte-identical copy for the public GitHub mirror — change both together;
   `make tutorial-check` (every command of
   the [getting-started tutorial](documentation/getting-started.md) runs on
   a systemd host in a privileged container, against the release built from
-  the change, and prints what the page shows). Nothing is pushed.
+  the change, and prints what the page shows; on another such host,
+  `systemctl start`, `restart` and `reload` return the real result, and the
+  commands of `obied setup` for other directories work as printed). Nothing
+  is pushed.
 - **trust simulation (reduced)** — `make sim-trust SCENARIO=reduced`: the
   reduced scenario of the [trust simulation](#trust-simulation), 20 seeds,
   checked against what v0.1's static weights guarantee; the report is

@@ -98,11 +98,7 @@ func TestTutorial(t *testing.T) {
 	if *cyclonedx == "" {
 		t.Fatal("-tutorial.cyclonedx is not set; run the check with make tutorial-check")
 	}
-	root, err := filepath.Abs(repoRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &check{t: t, root: root, name: checkName, version: releaseOf(t, p), host: checkName}
+	c := &check{t: t, root: absRoot(t), name: checkName, version: releaseOf(t, p), host: checkName}
 	t.Cleanup(c.remove)
 	c.removeContainers() // what an interrupted run left
 	c.release = t.TempDir()
@@ -123,6 +119,16 @@ func TestTutorial(t *testing.T) {
 		}
 	}
 	c.takeTheWaysBack(p)
+}
+
+// absRoot returns the absolute path of the repository.
+func absRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs(repoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 // takeTheWaysBack runs the two ways back of step 10 again, now that the
