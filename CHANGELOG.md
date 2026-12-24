@@ -88,6 +88,9 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **`obiectl indicators` refuses a wrong publisher or cursor** and names it,
   instead of answering "No active verdicts" with exit status 0; so does
   `GET /v1/indicators`.
+- **`obied teardown-firewall` says when there was no table** instead of
+  claiming to have removed one; the exit status is 0 in both cases. The same
+  holds for `obiectl stop-blocking` without a running node.
 
 ## [0.1.0] - 2026-10-01
 

@@ -206,7 +206,7 @@ completions that `install.sh` put there (below `$PREFIX/share` if you
 installed with another `PREFIX`).
 
 `obied teardown-firewall` deletes the nftables table `inet obie` with
-every block; it does nothing if there is none. Skip it and the blocks stay
+every block, or says that there is none to remove. Skip it and the blocks stay
 in the kernel until their timeouts run out (up to `decision.max_ttl`).
 
 To also remove the identity, the event store, the configuration, the logs

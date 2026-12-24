@@ -32,6 +32,9 @@ func (*Backend) Apply(context.Context, []enforce.Entry, []enforce.Entry) error {
 // Teardown fails: nftables needs Linux.
 func (*Backend) Teardown(context.Context) error { return errUnsupported }
 
+// Remove fails: nftables needs Linux.
+func (*Backend) Remove(context.Context) (bool, error) { return false, errUnsupported }
+
 // Probe reports that nftables needs Linux.
 func Probe(context.Context) error { return errUnsupported }
 

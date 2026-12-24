@@ -14,9 +14,10 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
 )
 
-// teardownFirewall removes the nftables table inet obie; tests replace it.
-var teardownFirewall = func(ctx context.Context) error {
-	return nft.New(nft.Options{}, slog.New(slog.DiscardHandler)).Teardown(ctx)
+// teardownFirewall removes the nftables table inet obie and reports whether
+// there was one; tests replace it.
+var teardownFirewall = func(ctx context.Context) (removed bool, err error) {
+	return nft.New(nft.Options{}, slog.New(slog.DiscardHandler)).Remove(ctx)
 }
 
 // teardownRecord is the file in the unit's runtime directory in which the
@@ -104,9 +105,14 @@ func runTeardownFirewall(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), enforce.PassTimeout)
 	defer cancel()
-	if err := teardownFirewall(ctx); err != nil {
+	removed, err := teardownFirewall(ctx)
+	if err != nil {
 		teardownProblem(err).write(stderr, program)
 		return ExitFailure
+	}
+	if !removed {
+		_, _ = fmt.Fprintf(stderr, "%s: there is no table inet %s, so there was nothing to remove; nothing is blocked by OBIE\n", program, nft.Table)
+		return ExitOK
 	}
 	_, _ = fmt.Fprintf(stderr, "%s: table inet %s removed; nothing is blocked by OBIE anymore\n", program, nft.Table)
 	return ExitOK

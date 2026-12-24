@@ -152,6 +152,9 @@ func (c *check) takeTheWaysBack(p page) {
 	}
 	noTable := func(out string) bool { return !strings.Contains(out, "table inet obie") }
 
+	// The page shows the command before the node blocks, when there is no
+	// table yet; now there is one.
+	teardown.want = "obied teardown-firewall: table inet obie removed; nothing is blocked by OBIE anymore"
 	c.until("sudo obiectl enforced", "the node blocks nothing before the ways back are taken", blocking)
 	for _, s := range []step{stop, teardown} {
 		for _, cmd := range s.commands {

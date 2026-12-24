@@ -731,12 +731,13 @@ sudo obied teardown-firewall
 ```
 
 ```text
-obied teardown-firewall: table inet obie removed; nothing is blocked by OBIE anymore
+obied teardown-firewall: there is no table inet obie, so there was nothing to remove; nothing is blocked by OBIE
 ```
 
 Try them now, while the node blocks nothing: they change nothing yet, and
-you have run them once before you need them. Your own firewall rules are
-never touched. Then start the node again:
+you have run them once before you need them. When there are blocks, the
+last command says `table inet obie removed` instead. Your own firewall
+rules are never touched. Then start the node again:
 
 ```sh
 sudo systemctl start obied
