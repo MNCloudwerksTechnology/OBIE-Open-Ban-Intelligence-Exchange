@@ -125,6 +125,7 @@ internal/           all non-public code (one package per concern listed above)
   logging/          slog JSON handler; per-component loggers
   memory/           what limits fit the memory of the server (ADR 0047)
   mesh/             go-libp2p host, bootstrap peers with backoff, connection gate, peer view
+  mocknet/          in-memory libp2p network for tests and the routing simulation: a copy of go-libp2p's that leaves no streams behind (ADR 0035)
   ops/              /healthz, /readyz and Prometheus /metrics
   peercred/         local user of an admin socket or console connection; who may use them
   statedir/         state directory format version (<state_dir>/FORMAT); refuses newer formats

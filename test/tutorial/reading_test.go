@@ -160,6 +160,8 @@ func TestReadsOnly(t *testing.T) {
 		"sudo obiectl explain 85.10.0.7":                        true,
 		"sudo grep -A 1 'name: \"friend\"' /etc/obie/obie.yaml": true,
 		"docker exec obie obiectl status":                       true,
+		"sudo fail2ban-client get sshd actions":                 true,
+		"sudo fail2ban-client set sshd banip 203.0.113.7":       false,
 		"sudo obiectl allow 85.10.0.7":                          false,
 		"sudo systemctl restart obied":                          false,
 		"sudo grep -q '^enforce:' /etc/obie/obie.yaml || printf 'x' | sudo tee -a /etc/obie/obie.yaml": false,

@@ -306,6 +306,9 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Power loss while installing.** `install.sh` replaces each file in one step
   and reports success only once everything is on disk, so a power loss during
   or right after an upgrade no longer leaves damaged programs.
+- **The tutorial waits for Fail2Ban after its restart.** The test ban right
+  after the restart could fail with "Failed to access socket path"; the page
+  now first asks for the actions of the jail.
 
 ## [0.1.0] - 2026-10-01
 

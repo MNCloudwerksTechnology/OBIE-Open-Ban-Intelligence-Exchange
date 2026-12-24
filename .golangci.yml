@@ -25,6 +25,7 @@ run:
 linters:
   default: none
   enable:
+    - depguard
     - errcheck
     - errorlint
     - gosec
@@ -36,10 +37,17 @@ linters:
     - unused
   exclusions:
     paths:
-      # A copy of go-libp2p's mocknet for the routing simulation (ADR 0035),
-      # kept close to upstream; formatting still applies.
-      - test/sim/internal/mocknet
+      # A copy of go-libp2p's mocknet for the tests and the routing
+      # simulation (ADR 0035), kept close to upstream; formatting still
+      # applies.
+      - internal/mocknet
   settings:
+    depguard:
+      rules:
+        mocknet:
+          deny:
+            - pkg: github.com/libp2p/go-libp2p/p2p/net/mock
+              desc: it leaves streams behind that fail goleak; use internal/mocknet
     misspell:
       locale: US
       # MITRE (ATT&CK) is a proper noun, not a misspelling of "miter".
