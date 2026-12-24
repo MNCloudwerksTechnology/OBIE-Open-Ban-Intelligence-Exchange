@@ -80,10 +80,21 @@ func Losses(old, next *config.Config) []string {
 			continue
 		}
 		for _, item := range was.Items {
-			if !slices.Contains(is.Items, item) {
+			if !slices.ContainsFunc(is.Items, func(other string) bool { return sameItem(key, item, other) }) {
 				out = append(out, key+": without "+item)
 			}
 		}
 	}
 	return out
+}
+
+// sameItem reports whether a and b are the same entry of the list key; a
+// network counts as the same however it is written, such as 2001:DB8::/32.
+func sameItem(key, a, b string) bool {
+	if key != "allowlist.cidrs" {
+		return a == b
+	}
+	pa, errA := ParseAllow(a)
+	pb, errB := ParseAllow(b)
+	return errA == nil && errB == nil && pa == pb
 }

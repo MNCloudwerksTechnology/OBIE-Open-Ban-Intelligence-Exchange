@@ -178,6 +178,10 @@ func TestCheckFail2BanLastReport(t *testing.T) {
 		{"refusal, then a failure", refused + sshdFails, Problem, "the last report failed: could not report 85.10.0.7", []string{"load the installed one with sudo fail2ban-client reload"}},
 		{"success of another jail", sshdFails + nginxWorks, Problem, "the last report failed: could not report 85.10.0.7", []string{"fail2ban-reports-do-not-arrive"}},
 		{"two jails fail", sshdWorks + sshdFails + nginxFails, Problem, "the last report failed: could not report 85.10.0.9", []string{"fail2ban-reports-do-not-arrive"}},
+		{"the answer names another jail", sshdWorks + "could not report 85.10.0.7 of jail sshd to OBIE (obiectl exit code 1): the peer of jail x is gone\n", Problem, "the last report failed: could not report 85.10.0.7", []string{"fail2ban-reports-do-not-arrive"}},
+		{"failed withdrawal", sshdWorks + "could not revoke the OBIE verdict on 85.10.0.7 of jail sshd (obiectl exit code 1): x\n", Problem, "the last withdrawal of a report failed: could not revoke", []string{"fail2ban-reports-do-not-arrive"}},
+		// The action revokes the verdict then, so nothing is missing.
+		{"unreadable ban database", sshdWorks + "could not read whether Fail2Ban keeps the ban on 85.10.0.7 of jail sshd from its database x\n", OK, "the last report reached the node: reported 85.10.0.8", nil},
 		{"a jail without the action", "could not report 85.10.0.7 of jail recidive to OBIE (obiectl exit code 1): x\n", OK, "no report has failed", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -163,8 +163,9 @@ func (r *run) runningActions(client, jail string) (actions []string, known bool,
 	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }), true, nil
 }
 
-// reportMessage matches what the Fail2Ban action logs about a ban of a jail.
-var reportMessage = regexp.MustCompile(`^(reported|could not) .* of jail (\S+)`)
+// reportMessage matches what the Fail2Ban action logs about a ban it reported
+// or withdrew. The jail is the first one named: what follows quotes obiectl.
+var reportMessage = regexp.MustCompile(`^(reported|could not report|could not revoke) .*? of jail (\S+)`)
 
 // reportFindings say whether the bans of jails reach the node. The last
 // message of the action about each jail decides: verdicts the node holds may
@@ -198,14 +199,17 @@ func (r *run) reportFindings(jails []string) []finding {
 		if !strings.HasPrefix(message, "could not") || isRefusedAsIntended(message) {
 			continue
 		}
-		next := nextReportsFail
+		what, next := "the last report failed: ", nextReportsFail
+		if strings.HasPrefix(message, "could not revoke") {
+			what = "the last withdrawal of a report failed: "
+		}
 		if !arrived {
 			// Before OBIE's action logged reports that arrive, only failures
 			// were in the log; Fail2Ban runs the old action until a reload.
 			next += "; if bans have reached the node since, Fail2Ban runs an older version of OBIE's action, which logs only failures: " +
 				"load the installed one with sudo fail2ban-client reload"
 		}
-		failed = append(failed, problem("the last report failed: "+message, next))
+		failed = append(failed, problem(what+message, next))
 	}
 	switch {
 	case len(failed) > 0:
