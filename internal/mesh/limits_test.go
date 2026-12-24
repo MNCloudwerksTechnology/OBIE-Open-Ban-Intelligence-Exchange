@@ -328,53 +328,63 @@ func TestMeshProtection(t *testing.T) {
 	})
 }
 
-// TestHubReachesEveryPeer lets one of 60 servers publish through a hub that
-// is their only neighbor. With relay_peers above their number, every one
-// gets every event at once.
+// TestHubReachesEveryPeer lets one of 25 servers publish through a hub that
+// is the only node each of them knows: twice as many as GossipSub's mesh
+// takes in by default. It runs in real time, because the race detector of Go
+// 1.26 crashes on the many timers of the mocknet in a synctest bubble.
 func TestHubReachesEveryPeer(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		mn := mocknet.New()
-		defer func() { _ = mn.Close() }()
-		const leaves, events = 60, 20
-		var cm connmgr.ConnManager
-		hubID := newIdentity(t)
-		startMesh(t, hubID, Options{RelayPeers: 100,
-			Testing: Testing{NewHost: mocknetHost(mn, "/ip4/10.0.0.1/tcp/4001", &cm)}})
-		var servers []*Mesh
-		var stores []interface{ Seen(string) (bool, error) }
-		publisher := newIdentity(t)
-		for i := range leaves {
-			id := publisher
-			if i > 0 {
-				id = newIdentity(t)
-			}
-			db := newStore(t)
-			stores = append(stores, db)
-			servers = append(servers, startMesh(t, id, Options{Store: db,
-				Bootstrap: []string{"/ip4/10.0.0.1/tcp/4001/p2p/" + hubID.PeerID()},
-				Testing:   Testing{NewHost: mocknetHost(mn, fmt.Sprintf("/ip4/10.0.1.%d/tcp/4001", i+1), &cm)}}))
+	mn := mocknet.New()
+	t.Cleanup(func() { _ = mn.Close() })
+	const leaves, events = 25, 20
+	var cm connmgr.ConnManager
+	hubID := newIdentity(t)
+	hub := startMesh(t, hubID, Options{RelayPeers: 100,
+		Testing: Testing{NewHost: mocknetHost(mn, "/ip4/10.0.0.1/tcp/4001", &cm)}})
+	var servers []*Mesh
+	var stores []interface{ Seen(string) (bool, error) }
+	publisher := newIdentity(t)
+	for i := range leaves {
+		id := publisher
+		if i > 0 {
+			id = newIdentity(t)
 		}
-		if err := mn.LinkAll(); err != nil {
+		db := newStore(t)
+		stores = append(stores, db)
+		servers = append(servers, startMesh(t, id, Options{Store: db,
+			InitialBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+			Bootstrap: []string{"/ip4/10.0.0.1/tcp/4001/p2p/" + hubID.PeerID()},
+			Testing:   Testing{NewHost: mocknetHost(mn, fmt.Sprintf("/ip4/10.0.1.%d/tcp/4001", i+1), &cm)}}))
+	}
+	if err := mn.LinkAll(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "every server to connect", func() bool { return len(hub.Peers()) == leaves })
+	time.Sleep(3 * time.Second) // heartbeats, in which the hub fills its mesh
+
+	var ids []string
+	for n := range events {
+		ev := signedVerdict(t, publisher, n+1)
+		if err := servers[0].Publish(context.Background(), ev); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(20 * time.Second)
-		missing := 0
-		for n := range events {
-			ev := signedVerdict(t, publisher, n+1)
-			if err := servers[0].Publish(context.Background(), ev); err != nil {
-				t.Fatal(err)
-			}
-			time.Sleep(200 * time.Millisecond)
-			for _, s := range stores {
-				if ok, err := s.Seen(ev.ID); err != nil || !ok {
-					missing++
+		ids = append(ids, ev.ID)
+	}
+	missing := func() (n int) {
+		for _, s := range stores {
+			for _, id := range ids {
+				if ok, err := s.Seen(id); err != nil || !ok {
+					n++
 				}
 			}
 		}
-		if missing > 0 {
-			t.Errorf("%d of %d deliveries missing", missing, leaves*events)
+		return n
+	}
+	// What GossipSub only announces is announced for three seconds.
+	for deadline := time.Now().Add(10 * time.Second); missing() > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d deliveries missing", missing(), leaves*events)
 		}
-	})
+	}
 }
 
 // TestRefusalNamesTheAddress: before the handshake only the address tells

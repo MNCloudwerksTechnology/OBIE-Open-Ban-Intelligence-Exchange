@@ -130,7 +130,7 @@ func TestCapacity(t *testing.T) {
 		}()
 		begin := time.Now()
 		act()
-		watch(t, ctx, f, all, name)
+		watch(ctx, t, f, all, name)
 		<-done
 		p.took = time.Since(begin)
 		after := use(t, all)
@@ -151,8 +151,9 @@ func TestCapacity(t *testing.T) {
 		measure("hub back", 2**lost, func() {
 			all[0].start(t, obied)
 			back := time.Now()
-			awaitConnected(t, f, all, 2**lost)
-			t.Logf("every server was connected to every hub again after %s", time.Since(back).Round(100*time.Millisecond))
+			if awaitConnected(t, f, all, 2**lost) {
+				t.Logf("every server was connected to every hub again after %s", time.Since(back).Round(100*time.Millisecond))
+			}
 		})
 	}
 
@@ -180,8 +181,8 @@ func TestCapacity(t *testing.T) {
 }
 
 // awaitConnected waits until every client is connected to every hub, and
-// every hub knows it.
-func awaitConnected(t *testing.T, f *fleet, all []*hub, bound time.Duration) {
+// every hub knows it. It reports whether that happened within bound.
+func awaitConnected(t *testing.T, f *fleet, all []*hub, bound time.Duration) bool {
 	t.Helper()
 	deadline := time.Now().Add(bound)
 	for f.connected(len(all)) < len(f.clients) {
@@ -191,14 +192,15 @@ func awaitConnected(t *testing.T, f *fleet, all []*hub, bound time.Duration) {
 			}
 			t.Errorf("%d of %d servers are connected to all hubs after %s, %d to one or more",
 				f.connected(len(all)), len(f.clients), bound, f.connected(1))
-			return
+			return false
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	return true
 }
 
 // watch logs the state of the fleet once a minute until ctx ends.
-func watch(t *testing.T, ctx context.Context, f *fleet, all []*hub, name string) {
+func watch(ctx context.Context, t *testing.T, f *fleet, all []*hub, name string) {
 	t.Helper()
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -232,6 +234,9 @@ func (p *phase) rows(f *fleet, all []*hub, after []usage) string {
 	verdicts, revocations := f.deliveries(p)
 	ms := func(d time.Duration) string { return fmt.Sprintf("%.0f ms", float64(d)/float64(time.Millisecond)) }
 	delivered := func(d delivery) string {
+		if d.expected == 0 {
+			return "none sent"
+		}
 		return fmt.Sprintf("%.4f %% (%d of %d missing, %d events)", 100*math.Floor(d.share()*1e6)/1e6, d.missing, d.expected, d.events)
 	}
 	for i := range all {
@@ -422,7 +427,7 @@ func use(t *testing.T, all []*hub) []usage {
 // read reads the memory, processor time and open files of the process pid.
 func (u *usage) read(pid int) error {
 	proc := fmt.Sprintf("/proc/%d/", pid)
-	status, err := os.ReadFile(proc + "status")
+	status, err := os.ReadFile(proc + "status") // #nosec G304 -- a file in /proc.
 	if err != nil {
 		return err
 	}
@@ -436,7 +441,7 @@ func (u *usage) read(pid int) error {
 			u.peak = kib << 10
 		}
 	}
-	stat, err := os.ReadFile(proc + "stat")
+	stat, err := os.ReadFile(proc + "stat") // #nosec G304 -- a file in /proc.
 	if err != nil {
 		return err
 	}

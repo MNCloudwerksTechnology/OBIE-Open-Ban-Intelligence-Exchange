@@ -306,12 +306,12 @@ func (f *fleet) traffic(ctx context.Context, p *phase, rate float64, burst int, 
 		case <-ctx.Done():
 			return
 		case <-bursts.C:
-			for _, i := range rand.Perm(len(f.clients))[:min(burst, len(f.clients))] {
+			for _, i := range rand.Perm(len(f.clients))[:min(burst, len(f.clients))] { // #nosec G404 -- a workload, not a secret.
 				publish(i, false)
 			}
 		case <-next.C:
-			publish(rand.IntN(len(f.clients)), rand.IntN(10) == 0)
-			at = at.Add(time.Duration(-math.Log(1-rand.Float64()) / rate * float64(time.Second)))
+			publish(rand.IntN(len(f.clients)), rand.IntN(10) == 0)                                // #nosec G404 -- a workload, not a secret.
+			at = at.Add(time.Duration(-math.Log(1-rand.Float64()) / rate * float64(time.Second))) // #nosec G404 -- a workload, not a secret.
 			next.Reset(time.Until(at))
 		}
 	}
