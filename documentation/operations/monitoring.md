@@ -23,6 +23,8 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 |---|---|---|---|
 | `obie_build_info` | gauge | `version` | Always 1; the build version. |
 | `obie_node_mode` | gauge | `mode` (`observe`, `enforce`) | 1 for the mode in effect: `node.mode`, or the one an emergency stop or a trial replaces it with. |
+| `obie_config_last_reload_success` | gauge | | 1 if the last reload of the configuration was accepted, 0 if it was rejected; 1 before the first. |
+| `obie_config_last_reload_timestamp_seconds` | gauge | | When that reload was; before the first, the time of the start. `obiectl status --json` has [the details](automation.md#see-which-configuration-runs). |
 | `obie_blocking_state` | gauge | `state` (`normal`, `stopped`, `trial`) | 1 for whether `node.mode` decides, blocking is stopped or it is [on trial](stop-blocking.md). |
 | `obie_blocking_last_change_timestamp_seconds` | gauge | `action` (the audit action, e.g. `blocking-stopped`), `origin` (`admin-api`, `stop-file`, `time-limit`, `trial`, `restart`, `reload`, `state-file`) | When a stop, release, trial or confirmation last happened this way; no series before the first. The note is in `obiectl status` and the audit log. |
 | `obie_peers_connected` | gauge | | Connected mesh peers. |
@@ -66,6 +68,7 @@ Useful queries:
 
 ```promql
 obie_peers_connected == 0                                    # isolated node
+obie_config_last_reload_success == 0                         # the changed configuration is not in effect
 rate(obie_events_received_total{outcome=~"invalid_.*"}[5m])  # peers sending garbage
 rate(obie_enforcer_apply_total{result="error"}[5m]) > 0      # enforcement failing
 histogram_quantile(0.95, sum by (le) (rate(obie_propagation_delay_seconds_bucket[15m])))

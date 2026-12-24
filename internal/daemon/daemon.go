@@ -73,6 +73,8 @@ type Options struct {
 	File *config.File
 	// LoadConfig reads the configuration file again, for Reload and the
 	// reload call of the admin API; without it that call is not available.
+	// With an error it may return what it could decode, as config.CheckFile
+	// does, so that a rejection names the problems of every file.
 	LoadConfig func() (*config.File, error)
 	// Env is how the allow-list learns the host's addresses; the zero
 	// value uses the real host.
@@ -160,6 +162,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		return fmt.Errorf("allow-list: %w", err)
 	}
 	log.Info("allow-list loaded", "entries", len(allow.Entries()))
+	loads.rec.Digest = configDigest(running, allow) // nothing reads it before the start
 	saveLearned(cfg.Node.StateDir, allow, log)
 
 	db := nodeStore(cfg, id.PeerID(), logs)
@@ -333,6 +336,9 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		Verdicts:  audited,
 		Console:   consoleService{console: con},
 		Reload:    reload,
+
+		Configuration: loads.status,
+		ReadOnlyGroup: cfg.Admin.ReadOnlyGroup,
 	}, logs.Logger(admin.Name)))
 
 	control.Start()

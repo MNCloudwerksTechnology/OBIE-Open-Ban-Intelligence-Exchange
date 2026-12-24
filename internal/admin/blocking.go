@@ -46,7 +46,7 @@ type Blocking interface {
 var _ Blocking = (*blocking.Control)(nil)
 
 // handleBlocking registers the endpoints of the blocking switch on mux.
-func handleBlocking(mux *http.ServeMux, info Info, log *slog.Logger) {
+func handleBlocking(mux router, info Info, log *slog.Logger) {
 	available := func(w http.ResponseWriter) bool {
 		if info.Blocking == nil {
 			http.Error(w, "the blocking switch is not available", http.StatusServiceUnavailable)

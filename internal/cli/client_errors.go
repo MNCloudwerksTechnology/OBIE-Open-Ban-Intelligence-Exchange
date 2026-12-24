@@ -151,11 +151,22 @@ func permissionProblem(socket string) problem {
 		next: []string{"run the command as root, with sudo in front of it", join}}
 }
 
+// readOnlyProblem explains that this user may read, but not run program.
+func readOnlyProblem(program string) problem {
+	return problem{id: "admin-read-only",
+		what: fmt.Sprintf("permission denied: user %s has read-only access to the node, and %s needs more", currentUserName(), program),
+		why:  "members of admin.read_only_group may look at everything but change nothing, and not see the token of the web console",
+		next: []string{"run the command as root, with sudo in front of it"}}
+}
+
 // apiProblem explains a refusal of the admin API.
 func apiProblem(program, socket string, e *admin.APIError) problem {
 	msg, ctl := e.Message, ctlCommandLine(socket)
 	switch e.StatusCode {
 	case http.StatusForbidden:
+		if strings.HasPrefix(msg, admin.ReadOnlyRefusal) {
+			return readOnlyProblem(program)
+		}
 		return permissionProblem(socket)
 	case http.StatusUnprocessableEntity:
 		return protectedProblem(ctl, strings.TrimPrefix(msg, "refused: "))

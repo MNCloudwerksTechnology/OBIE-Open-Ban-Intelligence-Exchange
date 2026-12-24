@@ -1,0 +1,2517 @@
+{
+  "components": {
+    "schemas": {
+      "BlockingChange": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "user_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "origin",
+          "action"
+        ],
+        "type": "object"
+      },
+      "BlockingRequest": {
+        "properties": {
+          "for_seconds": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "BlockingStatus": {
+        "properties": {
+          "configured_mode": {
+            "type": "string"
+          },
+          "last_change": {
+            "$ref": "#/components/schemas/BlockingChange"
+          },
+          "save_error": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "stop": {
+            "$ref": "#/components/schemas/BlockingStop"
+          },
+          "trial": {
+            "$ref": "#/components/schemas/BlockingTrial"
+          },
+          "withdraw_error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "configured_mode"
+        ],
+        "type": "object"
+      },
+      "BlockingStop": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "file": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "user_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "origin"
+        ],
+        "type": "object"
+      },
+      "BlockingTrial": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "user_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "origin",
+          "until"
+        ],
+        "type": "object"
+      },
+      "ConfigProblem": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "ConfigurationStatus": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "last_rejected_reload": {
+            "$ref": "#/components/schemas/RejectedStatus"
+          },
+          "last_reload": {
+            "$ref": "#/components/schemas/ReloadStatus"
+          },
+          "loaded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "restart_required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "digest",
+          "loaded_at",
+          "restart_required"
+        ],
+        "type": "object"
+      },
+      "ContributionResponse": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number"
+          },
+          "contributes": {
+            "type": "boolean"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "issued_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "local": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "peer_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          },
+          "weight": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "peer_id",
+          "local",
+          "event_id",
+          "action",
+          "weight",
+          "confidence",
+          "score",
+          "contributes",
+          "issued_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "CountResponse": {
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "packets": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "packets",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "DecisionResponse": {
+        "properties": {
+          "contributors": {
+            "type": "integer"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/EnforcedEntry"
+          },
+          "evaluated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "first_report": {
+            "$ref": "#/components/schemas/FirstReport"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupResponse"
+            },
+            "type": "array"
+          },
+          "groups_prevented_block": {
+            "type": "boolean"
+          },
+          "indicator": {
+            "$ref": "#/components/schemas/Indicator"
+          },
+          "local_autoblock": {
+            "type": "boolean"
+          },
+          "publishers": {
+            "items": {
+              "$ref": "#/components/schemas/ContributionResponse"
+            },
+            "type": "array"
+          },
+          "quorum": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          },
+          "sovereignty": {
+            "$ref": "#/components/schemas/SovereigntyResponse"
+          },
+          "state": {
+            "type": "string"
+          },
+          "threshold": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "indicator",
+          "state",
+          "score",
+          "threshold",
+          "contributors",
+          "quorum",
+          "local_autoblock",
+          "reason",
+          "evaluated_at"
+        ],
+        "type": "object"
+      },
+      "DecisionsResponse": {
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "decisions"
+        ],
+        "type": "object"
+      },
+      "DroppedResponse": {
+        "properties": {
+          "ipv4": {
+            "$ref": "#/components/schemas/CountResponse"
+          },
+          "ipv6": {
+            "$ref": "#/components/schemas/CountResponse"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ipv4",
+          "ipv6",
+          "since"
+        ],
+        "type": "object"
+      },
+      "EnforcedEntry": {
+        "properties": {
+          "blocked_since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dropped": {
+            "$ref": "#/components/schemas/CountResponse"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "first_report": {
+            "$ref": "#/components/schemas/FirstReport"
+          },
+          "last_dropped_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prefix",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "EnforcedResponse": {
+        "properties": {
+          "dropped": {
+            "$ref": "#/components/schemas/DroppedResponse"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EnforcedEntry"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "FirstReport": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "type": "object"
+      },
+      "FirstReportedResponse": {
+        "properties": {
+          "operator": {
+            "type": "integer"
+          },
+          "other_nodes": {
+            "type": "integer"
+          },
+          "this_node": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "this_node",
+          "other_nodes",
+          "operator"
+        ],
+        "type": "object"
+      },
+      "GapResponse": {
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "GossipScoreResponse": {
+        "properties": {
+          "app_specific_score": {
+            "type": "number"
+          },
+          "behavior_penalty": {
+            "type": "number"
+          },
+          "below": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "first_message_deliveries": {
+            "type": "number"
+          },
+          "invalid_message_deliveries": {
+            "type": "number"
+          },
+          "ip_colocation_factor": {
+            "type": "number"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          },
+          "time_in_mesh_seconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "score",
+          "below",
+          "time_in_mesh_seconds",
+          "first_message_deliveries",
+          "invalid_message_deliveries",
+          "ip_colocation_factor",
+          "behavior_penalty",
+          "app_specific_score",
+          "read_at"
+        ],
+        "type": "object"
+      },
+      "GroupResponse": {
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "publishers": {
+            "type": "integer"
+          },
+          "score": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "group",
+          "publishers",
+          "score"
+        ],
+        "type": "object"
+      },
+      "IdentityResponse": {
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "peer_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "peer_id",
+          "fingerprint"
+        ],
+        "type": "object"
+      },
+      "Indicator": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "IndicatorResponse": {
+        "properties": {
+          "indicator": {
+            "$ref": "#/components/schemas/Indicator"
+          },
+          "verdicts": {
+            "items": {
+              "$ref": "#/components/schemas/VerdictResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "indicator",
+          "verdicts"
+        ],
+        "type": "object"
+      },
+      "IndicatorsResponse": {
+        "properties": {
+          "indicators": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorResponse"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "indicators"
+        ],
+        "type": "object"
+      },
+      "OverrideRequest": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "indicator": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "indicator",
+          "action"
+        ],
+        "type": "object"
+      },
+      "OverrideResponse": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "indicator": {
+            "$ref": "#/components/schemas/Indicator"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "indicator",
+          "action",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "OverrideResult": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionResponse"
+          },
+          "override": {
+            "$ref": "#/components/schemas/OverrideResponse"
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "OverridesResponse": {
+        "properties": {
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/OverrideResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "overrides"
+        ],
+        "type": "object"
+      },
+      "PeerResponse": {
+        "properties": {
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bootstrap": {
+            "type": "boolean"
+          },
+          "connected_since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "gossip_score": {
+            "$ref": "#/components/schemas/GossipScoreResponse"
+          },
+          "latency_seconds": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "peer_id": {
+            "type": "string"
+          },
+          "trust_weight": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "peer_id",
+          "addresses",
+          "connected_since",
+          "trust_weight",
+          "bootstrap"
+        ],
+        "type": "object"
+      },
+      "PeersResponse": {
+        "properties": {
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/PeerResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "peers"
+        ],
+        "type": "object"
+      },
+      "PeriodDroppedResponse": {
+        "properties": {
+          "ipv4": {
+            "$ref": "#/components/schemas/CountResponse"
+          },
+          "ipv6": {
+            "$ref": "#/components/schemas/CountResponse"
+          }
+        },
+        "required": [
+          "ipv4",
+          "ipv6"
+        ],
+        "type": "object"
+      },
+      "RejectedReload": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigProblem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "problems"
+        ],
+        "type": "object"
+      },
+      "RejectedStatus": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigProblem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "error",
+          "problems"
+        ],
+        "type": "object"
+      },
+      "ReloadResponse": {
+        "properties": {
+          "applied": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "firewall_error": {
+            "type": "string"
+          },
+          "loaded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "restart_required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "restart_required",
+          "digest",
+          "loaded_at"
+        ],
+        "type": "object"
+      },
+      "ReloadStatus": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "success"
+        ],
+        "type": "object"
+      },
+      "ReportRequest": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "cidr": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number"
+          },
+          "events": {
+            "type": "integer"
+          },
+          "evidence_lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "mitre": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "ttl": {
+            "description": "Whole seconds, or a duration such as \"12h\" or \"7d\".",
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "protocol",
+          "reason",
+          "events"
+        ],
+        "type": "object"
+      },
+      "ReportResponse": {
+        "properties": {
+          "coalesced": {
+            "type": "boolean"
+          },
+          "event": {
+            "$ref": "obie-0.1.schema.json"
+          },
+          "supersedes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "coalesced"
+        ],
+        "type": "object"
+      },
+      "RevocationRequest": {
+        "properties": {
+          "event_id": {
+            "type": "string"
+          },
+          "indicator": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RevocationsResponse": {
+        "properties": {
+          "revocations": {
+            "items": {
+              "$ref": "obie-0.1.schema.json"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "revocations"
+        ],
+        "type": "object"
+      },
+      "SovereigntyResponse": {
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "effect": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "match": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "override_note": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied",
+          "note"
+        ],
+        "type": "object"
+      },
+      "StatusResponse": {
+        "properties": {
+          "blocking": {
+            "$ref": "#/components/schemas/BlockingStatus"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/ConfigurationStatus"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "subsystems": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SubsystemStatus"
+            },
+            "type": "object"
+          },
+          "uptime_seconds": {
+            "type": "number"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "mode",
+          "started_at",
+          "uptime_seconds",
+          "ready",
+          "subsystems"
+        ],
+        "type": "object"
+      },
+      "SubsystemStatus": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "ready"
+        ],
+        "type": "object"
+      },
+      "SummaryResponse": {
+        "properties": {
+          "blocked": {
+            "type": "integer"
+          },
+          "complete_from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dropped": {
+            "$ref": "#/components/schemas/PeriodDroppedResponse"
+          },
+          "first_reported": {
+            "$ref": "#/components/schemas/FirstReportedResponse"
+          },
+          "first_reported_elsewhere_share": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/GapResponse"
+            },
+            "type": "array"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "tried_while_blocked": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unassigned_packets": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "complete_from",
+          "blocked",
+          "tried_while_blocked",
+          "first_reported",
+          "first_reported_elsewhere_share",
+          "dropped",
+          "unassigned_packets",
+          "gaps"
+        ],
+        "type": "object"
+      },
+      "VerdictResponse": {
+        "properties": {
+          "event": {
+            "$ref": "obie-0.1.schema.json"
+          },
+          "local": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "local",
+          "event"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "The stable calls of obied's admin API: HTTP on the Unix socket admin.socket, by default /run/obie/obie.sock. New calls, new optional parameters and new fields may appear at any time, so ignore fields you do not know. What goes away is marked as deprecated first. See documentation/operations/automation.md.",
+    "title": "OBIE admin API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/blocking": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockingStatus"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "The emergency stop and the trial.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/blocking/confirm": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockingStatus"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "409": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Conflict, with the reason as text."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "Confirm the trial.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/blocking/release": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockingStatus"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "409": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Conflict, with the reason as text."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "End a stop or a trial.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/blocking/stop": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockingStatus"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "409": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Conflict, with the reason as text."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "Stop blocking; for_seconds limits the stop.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/blocking/trial": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockingStatus"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "409": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Conflict, with the reason as text."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "Block on trial for for_seconds.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/decisions": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Only decisions in this state: block, none or allowed.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionsResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          }
+        },
+        "summary": "The decisions the node keeps.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/decisions/{indicator}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "An IPv4 or IPv6 address, a range in CIDR notation (its slash may be written as %2F) or a key such as ipv4:203.0.113.7.",
+            "in": "path",
+            "name": "indicator",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "The decision on an address or range, explained.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/enforced": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnforcedResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "The entries in the firewall and what they dropped.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/identity": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          }
+        },
+        "summary": "The node's peer ID and key fingerprint.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/indicators": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Only those with a verdict of this peer ID.",
+            "in": "query",
+            "name": "publisher",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The most to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "next_cursor of the page before.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only true is accepted, which is the default.",
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorsResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "The addresses and ranges with active verdicts, in pages.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/indicators/{indicator}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "An IPv4 or IPv6 address, a range in CIDR notation (its slash may be written as %2F) or a key such as ipv4:203.0.113.7.",
+            "in": "path",
+            "name": "indicator",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "The active verdicts on an address or range.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/overrides": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverridesResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "The operator's overrides.",
+        "x-obie-access": "read"
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideResult"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          },
+          "507": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Insufficient Storage, with the reason as text."
+          }
+        },
+        "summary": "Set or replace an override.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/overrides/{indicator}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "An IPv4 or IPv6 address, a range in CIDR notation (its slash may be written as %2F) or a key such as ipv4:203.0.113.7.",
+            "in": "path",
+            "name": "indicator",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideResult"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "404": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Not Found, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          },
+          "507": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Insufficient Storage, with the reason as text."
+          }
+        },
+        "summary": "Remove an override.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/peers": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeersResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          }
+        },
+        "summary": "The connected peers.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/reload": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReloadResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectedReload"
+                }
+              }
+            },
+            "description": "Rejected; nothing changed."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "Reload the configuration; answers once it applies. 422 if the node rejects it and keeps the one it runs with.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/reports": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with the reason as text."
+          },
+          "422": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unprocessable Entity, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          },
+          "507": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Insufficient Storage, with the reason as text."
+          }
+        },
+        "summary": "Publish a verdict on an address or range. 200 instead of 201 if the report was added to a verdict less than a minute old.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/revocations": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevocationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevocationsResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevocationsResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "404": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Not Found, with the reason as text."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with the reason as text."
+          },
+          "422": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unprocessable Entity, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          },
+          "507": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Insufficient Storage, with the reason as text."
+          }
+        },
+        "summary": "Withdraw this node's verdicts.",
+        "x-obie-access": "change"
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          }
+        },
+        "summary": "The node: mode, version, readiness, configuration and subsystems.",
+        "x-obie-access": "read"
+      }
+    },
+    "/v1/summary": {
+      "get": {
+        "parameters": [
+          {
+            "description": "The first day, such as 2026-12-01.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The last day; today without one.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryResponse"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Bad Request, with the reason as text."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden, with the reason as text."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Internal Server Error, with the reason as text."
+          },
+          "503": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Service Unavailable, with the reason as text."
+          }
+        },
+        "summary": "What the blocks did in a period of whole days (UTC).",
+        "x-obie-access": "read"
+      }
+    }
+  },
+  "servers": [
+    {
+      "description": "The host is ignored; connect to the Unix socket.",
+      "url": "http://obied"
+    }
+  ]
+}
