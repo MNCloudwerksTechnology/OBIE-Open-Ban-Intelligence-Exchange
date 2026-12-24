@@ -63,7 +63,10 @@ a proxy missing in the configuration, or an attacker who added the header.
 
 - Until an operator sets `proxy=none`, an attacker can stay undetected with a
   forged header. The self-check says that such requests are left out, and the
-  guide sets the parameter in its first example.
+  guide sets the parameter as its own step.
+- An operator who sets `proxy=none` although a proxy is in front, and does
+  not list it, has it reported. The self-check warns once most requests
+  carry a forwarding header.
 - A public proxy that adds no header, and is neither trusted by Caddy nor on
   the allow-list, looks like a visitor and would be reported. The guide asks
   to put every proxy on the allow-list.

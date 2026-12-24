@@ -92,7 +92,31 @@ otherwise let the server accept web traffic only from the proxy.
 
 ## Switch the jails on
 
-In `/etc/fail2ban/jail.local`, for a server without a proxy:
+In `/etc/fail2ban/jail.local`:
+
+```ini
+[obie-caddy-login]
+enabled = true
+
+[obie-caddy-scan]
+enabled = true
+```
+
+Set `logpath` in each jail if your log is elsewhere. Then check and restart
+Fail2Ban:
+
+```sh
+sudo fail2ban-client -t
+sudo systemctl restart fail2ban
+sudo obied self-check
+```
+
+The self-check reads the last requests in the log. It says if the jails
+cannot read it, and if a proxy hides your visitors.
+
+If nothing is in front of Caddy, and only then, say so in each jail and
+restart Fail2Ban again. Behind a proxy that Caddy does not know, this
+setting would have the proxy reported:
 
 ```ini
 [obie-caddy-login]
@@ -104,19 +128,8 @@ enabled = true
 filter  = obie-caddy-scan[proxy=none]
 ```
 
-Behind a proxy, leave out the `filter` lines. The jail for `xmlrpc.php`
-takes both parameters: `obie-caddy-login[page=xmlrpc, proxy=none]`. Set
-`logpath` in each jail if your log is elsewhere. Then check and restart
-Fail2Ban:
-
-```sh
-sudo fail2ban-client -t
-sudo systemctl restart fail2ban
-sudo obied self-check
-```
-
-The self-check reads the last requests in the log. It says if the jails
-cannot read it, and if a proxy hides your visitors.
+The jail for `xmlrpc.php` takes both parameters:
+`obie-caddy-login[page=xmlrpc, proxy=none]`.
 
 The verdict lasts as long as the ban, 10 minutes by default. Raise `bantime`
 in the jail if you want attackers to stay blocked longer.
@@ -157,6 +170,8 @@ the top of the Caddyfile:
   reports or blocks it, even if Caddy forgets it. This is the only
   protection for a public proxy that adds no header at all: nothing in the
   log tells it from a visitor.
+  Fail2Ban has a list of its own: add the proxy to `ignoreip` in
+  `/etc/fail2ban/jail.local`, so that Fail2Ban does not ban it either.
 
 If the proxy is missing in `trusted_proxies`, its requests carry a header
 that Caddy does not follow. The jails skip them, nothing is reported, and

@@ -139,8 +139,9 @@ func (r *run) jailFindings(client string, lookErr error) []finding {
 			"so its bans are not reported", strings.Join(stale, ", ")), nextRestartFail2Ban)
 	}
 	web := webJails(string(out), names)
-	findings := append([]finding{jails}, r.reportFindings(names, web)...)
-	return append(findings, r.webFindings(web)...)
+	// What keeps attacks from being seen explains why no report arrived.
+	findings := append([]finding{jails}, r.webFindings(web)...)
+	return append(findings, r.reportFindings(names, web)...)
 }
 
 // command runs a program within commandTimeout.
