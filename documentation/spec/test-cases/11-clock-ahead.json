@@ -1,0 +1,39 @@
+{
+  "name": "11-clock-ahead",
+  "description": "An event may be dated up to 300 seconds ahead of the receiver's clock. One further ahead is dropped, and accepted when it arrives again later.",
+  "level": "must",
+  "requirements": [
+    "ENV-4"
+  ],
+  "steps": [
+    {
+      "note": "301 seconds ahead",
+      "at": "2126-09-27T12:00:00Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:05:01Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91\",\"signature\":\"ed25519:KD8sNBgNEXZ0AcOjoQ5Nc9fnpEkkpiMMwWp0uGA4DwAJR5P0Qgm9FV6ExrSZckFfaNsXyycEfJTryoKRhaaQBQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": false,
+      "gossipsub": [
+        "ignore"
+      ],
+      "in_effect": []
+    },
+    {
+      "note": "300 seconds ahead",
+      "at": "2126-09-27T12:00:00Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:05:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:DR-JfYXA1BpY07_Kqxt7kQjDpgw8E0EiKbeM8KVGDwUERKMSF7087__xvBbVVEkwXJTaqEZneH6WuzDIIXAKCg\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    },
+    {
+      "note": "the dropped one, a second later",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:05:01Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91\",\"signature\":\"ed25519:KD8sNBgNEXZ0AcOjoQ5Nc9fnpEkkpiMMwWp0uGA4DwAJR5P0Qgm9FV6ExrSZckFfaNsXyycEfJTryoKRhaaQBQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001",
+        "0199a1b2-c3d4-7000-8000-000000000002"
+      ]
+    }
+  ]
+}

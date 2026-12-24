@@ -1,0 +1,40 @@
+{
+  "name": "05-independent",
+  "description": "Verdicts of different publishers, and on a network and an address in it, do not replace each other.",
+  "level": "must",
+  "requirements": [
+    "SEM-2"
+  ],
+  "steps": [
+    {
+      "note": "publisher 1 on an address",
+      "at": "2126-09-27T12:00:01Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000001\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:00Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:Sw6JybXA5hTAsFVuYqKwcnkEAsyioUbR55LoCE6oRIc3vqexXmm2XnTbEm3Oe0R-M7mUl3NHqy6du9_4XvIMAw\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001"
+      ]
+    },
+    {
+      "note": "publisher 2 on the same address",
+      "at": "2126-09-27T12:00:11Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000002\",\"indicator\":{\"kind\":\"ipv4\",\"scope\":\"/32\",\"value\":\"85.10.20.30\"},\"issued_at\":\"2126-09-27T12:00:10Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91\",\"signature\":\"ed25519:9uSb0-NtHeAOTeipwMdZcvenaR4QgFaw_uWn0_-g2Ilp8PCpHDgfiGJurWjkSVAj1DATvXU3LtbemBmzfLbmCg\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001",
+        "0199a1b2-c3d4-7000-8000-000000000002"
+      ]
+    },
+    {
+      "note": "publisher 1 on the network around it",
+      "at": "2126-09-27T12:00:21Z",
+      "message": "{\"evidence\":{\"events\":47,\"honeypot\":false,\"reason\":\"password_bruteforce\"},\"id\":\"0199a1b2-c3d4-7000-8000-000000000003\",\"indicator\":{\"kind\":\"cidr\",\"scope\":\"/24\",\"value\":\"85.10.20.0/24\"},\"issued_at\":\"2126-09-27T12:00:20Z\",\"protocol\":\"ssh\",\"publisher\":{\"peer_id\":\"12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV\",\"signature\":\"ed25519:szLdnIlosf-Rc1fATX4DqGARsq8Fv90d20jNyih5LmD1sznkiM9Qf37JfOOeyuvIirVUUt8RDXHZx1O22LMnAQ\"},\"spec\":\"obie/0.1\",\"type\":\"indicator.verdict\",\"verdict\":{\"confidence\":0.9,\"suggested_action\":\"ban\",\"ttl_seconds\":3600}}",
+      "accept": true,
+      "in_effect": [
+        "0199a1b2-c3d4-7000-8000-000000000001",
+        "0199a1b2-c3d4-7000-8000-000000000002",
+        "0199a1b2-c3d4-7000-8000-000000000003"
+      ]
+    }
+  ]
+}

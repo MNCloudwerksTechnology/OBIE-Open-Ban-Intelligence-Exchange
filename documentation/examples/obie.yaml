@@ -1,0 +1,341 @@
+# OBIE node configuration — /etc/obie/obie.yaml
+#
+# Every key is optional: an omitted key takes the default shown here, so this
+# file configures exactly the same node as an empty one. Validate changes
+# before restarting or reloading the node:
+#
+#   obied --config /etc/obie/obie.yaml --check-config
+#
+# SIGHUP makes obied re-read this file: node.mode, mesh.bootstrap,
+# mesh.membership, roster (including the roster.files), trust, decision,
+# allowlist (including the allowlist.files) and console take effect at
+# once; changes to other keys need a restart and are logged as such. An invalid file is
+# rejected and the running configuration kept.
+#
+# Unknown keys, values of the wrong type and invalid values are errors that
+# name the offending key path (e.g. "trust.publishers[1].weight"); obied
+# refuses to start until they are fixed.
+#
+# Durations are written in Go syntax ("10s", "90m", "36h") or as whole days
+# ("7d"). Paths must be absolute.
+
+node:
+  # Directory for persistent node state (identity key; the event store lives
+  # in <state_dir>/db, created with mode 0700).
+  state_dir: /var/lib/obie
+  # observe: decide, log and show decisions, but never block anything.
+  # enforce: additionally push blocks to the enforcement backend.
+  # The mode changes only here: edit it and reload obied (or restart).
+  # sudo obiectl stop-blocking stops blocking at once, whatever is set here;
+  # sudo obiectl try-blocking --for 10m tries it and ends by itself.
+  mode: observe
+  # Longest time a graceful shutdown (SIGTERM/SIGINT) may take before obied
+  # gives up waiting for its subsystems and exits non-zero (> 0).
+  shutdown_timeout: 10s
+  # Memory the node stays within, e.g. 290MiB (at least 210MiB); none for no
+  # limit. Set store.max_indicators to match: on a server with little memory
+  # `obied setup` proposes both, and `obied self-check` checks them.
+  memory_limit: none
+  # The most time the node keeps an address, e.g. 62d (1h to 3650d); none for
+  # no limit. It covers verdicts and withdrawals, ended verdicts, ended blocks,
+  # expired overrides and the audit log, which the node then rotates itself.
+  # Overrides in effect and the allow-list stay. No verdict of this node lives
+  # longer at the peers either. See documentation/operations/privacy.md.
+  retention: none
+
+admin:
+  # Unix socket of the local admin API used by obiectl. Its directory must
+  # exist and should be accessible only to the obie user and group.
+  socket: /run/obie/obie.sock
+  # Group that owns the socket; members may run obiectl. Under the shipped
+  # systemd unit it must be the unit's Group= (obie): its system call
+  # filter does not allow obied to change the socket's group. obied also checks
+  # the connecting process (SO_PEERCRED): only root, its own user and members
+  # of this group are served.
+  socket_group: obie
+  # Group whose members may look at everything with obiectl, for example a
+  # monitoring agent, but change nothing and never see the web console's
+  # token. The group must exist and differ from socket_group. Empty: nobody.
+  read_only_group: ""
+
+mesh:
+  # libp2p multiaddrs to listen on. They must not contain /p2p/<peer-id>:
+  # the node listens under its own identity.
+  listen:
+    - /ip4/0.0.0.0/tcp/4001
+    - /ip4/0.0.0.0/udp/4001/quic-v1
+    - /ip6/::/tcp/4001
+    - /ip6/::/udp/4001/quic-v1
+  # Peers to dial and stay connected to. A reload dials added peers and
+  # leaves removed ones. Each entry is a transport address ending in the
+  # peer's ID, so the connection is authenticated. For example:
+  #   - /dns4/seed.example.org/tcp/4001/p2p/12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
+  bootstrap: []
+  # open: every node that reaches this one may connect; it receives this
+  # node's events, and its own are stored and relayed but count for nothing
+  # unless you trust it.
+  # closed: only the listed peers may connect, and only the events they
+  # signed are stored and relayed. Listed are the peers in bootstrap above,
+  # in the roster files and in trust.publishers, whatever their weight.
+  membership: open
+  # Token buckets that bound the gossiped events the node accepts: on
+  # average events_per_second, at most burst at once. Events beyond a limit
+  # are dropped and not relayed; the peer that forwarded them is not
+  # penalized. An event counts against both limits only if both admit it.
+  rate_limit:
+    # Events signed by one publisher.
+    publisher:
+      events_per_second: 10
+      burst: 50
+    # Events forwarded by one directly connected peer. A peer relays the
+    # events of every publisher, each up to the publisher limit, so keep
+    # this well above it: a relay that forwards a flooding publisher's
+    # admitted events must not use up the room for everyone else's.
+    peer:
+      events_per_second: 50
+      burst: 250
+  # How many peers the node is connected to. The defaults suit a node among a
+  # few dozen others; a hub that many servers connect to needs more (see
+  # "Size a hub" in documentation/operations/federation.md).
+  connections:
+    # At high connected peers the node makes room: it disconnects peers that
+    # this file and the roster files do not name,
+    # until low of those are left. Peers named there are never disconnected.
+    # low must be less than high. Every connection above 128 takes about
+    # 0.21 MiB of memory; see node.memory_limit.
+    low: 32
+    high: 128
+    # Most connections other nodes may open to this one; further ones are
+    # refused. 0 derives it from the server's memory: 64, plus 8 for each GiB
+    # (80 at 2 GiB, 128 at 8 GiB), but not below a high raised above 128.
+    # Otherwise at least high. In an open mesh a quarter of them is kept for
+    # the peers named here and in the roster files, if there are any.
+    max_inbound: 0
+    # Most connections from one IPv4 address or one IPv6 /56 network; an IPv6
+    # /48 may have eight times as many. Raise it only if the node sees many
+    # peers under one address, behind a proxy or address translation.
+    per_address: 8
+  # Most peers the node passes every event on to at once (12 or more). Peers
+  # beyond it are only told that there is an event, some of them never. A hub
+  # needs at least as many as it has servers; each costs it one more copy of
+  # every event.
+  relay_peers: 12
+  # true: this node sends its own reports to its peers. false: they count and
+  # block on this node only, and nobody learns of them; the node still
+  # receives and relays the events of others.
+  publish: true
+  # How fast this node sends its own events. A peer ignores for good what
+  # exceeds its rate_limit.publisher, so more wait on disk, withdrawals
+  # first; `obiectl status` counts them. Raise it only after the publisher
+  # limit of every peer. The node never sends faster than 80 % of its own
+  # rate_limit.publisher, and at most half that burst at once.
+  send_limit:
+    events_per_second: 8
+    burst: 16
+  # File the node appends one JSON line to for every copy of an event it
+  # receives and every event it publishes (node, event, from, at, outcome),
+  # for simulations and short diagnostics; about 230 bytes per copy, never
+  # rotated. Empty switches it off.
+  trace_path: ""
+
+external:
+  # A second group of peers next to the mesh: nodes of other operators. The
+  # node keeps the two apart, passes nothing between them by default, and so
+  # needs an address of its own for them, such as /ip4/0.0.0.0/tcp/4002.
+  # Empty: no such group. It needs mesh.membership: closed. See "Exchange
+  # with other operators" in documentation/operations/federation.md.
+  listen: []
+  # The only peers admitted there, and never to the mesh. For example:
+  #   - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
+  #     name: partner-1
+  #     weight: 0.5
+  #     group: partner                          # optional, see trust below
+  #     addresses: [/ip4/192.0.2.17/tcp/4002]   # optional: dial it here
+  peers: []
+  # Whose events go to them: none; opted_in: only those of publishers listed
+  # with "export: true" in trust.publishers or a roster file; all: those of
+  # every publisher of the mesh. This node's own count like any other's: list
+  # its peer ID. A withdrawal follows every verdict that went out, whatever
+  # is set here later.
+  export: none
+  # true: the events the external peers signed are stored, count with the
+  # weight above and are passed on to the mesh. false: they are ignored.
+  import: false
+
+store:
+  # Most verdicts the event store holds (>= 1): one per publisher and
+  # indicator, so a flood of unique indicators — even from a trusted peer —
+  # cannot fill the disk. When the store is full, one that matters less to
+  # this node makes room, else the new verdict is refused: publishers without
+  # trust never replace trusted ones, and what enough trusted publishers agree
+  # on stays blocked (watch obie_store_trusted_losses_total). This node's own
+  # verdicts are never evicted or refused, so only they can exceed the limit.
+  # About 0.7 KiB of disk and 3 KiB of
+  # memory per verdict (measured in documentation/operations/performance.md).
+  # Withdrawals of verdicts the node has not seen are kept within a tenth of
+  # it: one share for all untrusted publishers, one per trusted publisher.
+  max_indicators: 1000000
+  # How long a revoked or expired verdict is kept after its expiry (1h to
+  # 365d), so that the blocks it caused can be traced back to it, and how long
+  # an ended block counts in `obiectl summary`. About
+  # 1 KiB each: other publishers' stay within a tenth of max_indicators per
+  # state; this node's own are all kept (1,000 a day: about 30 MiB at 30d).
+  # node.retention ends it earlier if that is shorter.
+  ended_retention: 30d
+
+roster:
+  # Absolute paths of files that list peers, for lists a program writes. They
+  # are read at start and on every reload; one mistake in any of them rejects
+  # the reload as a whole. Each file ends with a line "...", so that a cut-off
+  # file is noticed:
+  #   peers:
+  #     - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
+  #       name: node-0017
+  #       weight: 0.8
+  #       group: customer-a                       # optional, see trust below
+  #       export: true                            # optional, see external above
+  #       external: false                         # optional, see trust below
+  #       addresses: [/ip4/192.0.2.17/tcp/4001]   # optional: dial it here
+  #   ...
+  # For a peer that trust.publishers lists too, the name, weight and group
+  # given there apply.
+  files: []
+
+trust:
+  # Publishers whose verdicts count towards a decision, each with a weight
+  # between 0 (ignored) and 1 (fully trusted). Peer IDs must be unique.
+  # For example:
+  #   - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
+  #     name: seed.example.org
+  #     weight: 0.8
+  #     group: partner-a    # optional
+  #     export: true        # optional: it agreed to external.export
+  #     external: false     # optional; true: a node of another operator whose
+  #                         # verdicts a hub delivers. They count, but it may
+  #                         # not connect here. Needs mesh.membership: closed
+  # Publishers with the same group count once: together they are one of the
+  # publishers decision.quorum asks for, and only the strongest of their
+  # verdicts adds to the score. Use it for servers that share one
+  # administrator or customer, and so their mistakes. Without a group a
+  # publisher counts on its own.
+  publishers: []
+  # Weight of publishers not listed above (0..1). 0 ignores unknown peers.
+  default_weight: 0
+  # Weight of this node's own observations (0..1).
+  local_weight: 1.0
+
+decision:
+  # An address is blocked when its score — the sum of weight x confidence
+  # over the distinct publishers' latest active "ban" verdicts — reaches
+  # threshold (> 0) AND at least quorum (>= 1) distinct publishers with a
+  # weight above 0 reported it. "watch" verdicts are shown by
+  # `obiectl explain` but never count. A group of publishers counts once. The allowlist always wins.
+  threshold: 1.8
+  quorum: 2
+  # true: this node's own ban verdicts block on their own, without threshold
+  # and quorum, so local detections protect this host immediately (only
+  # while trust.local_weight > 0).
+  local_autoblock: true
+  # Longest time a block may last from the moment it is decided, whatever
+  # the verdicts request; also caps the TTL of verdicts reported with
+  # `obiectl report`.
+  max_ttl: 30d
+  # Block duration when a verdict requests none, and the TTL of verdicts
+  # reported with `obiectl report` without --ttl; must not exceed max_ttl.
+  default_ttl: 7d
+
+allowlist:
+  # Addresses that are never blocked, whatever the mesh reports. Built in,
+  # always: loopback, private (RFC 1918), CGNAT (100.64.0.0/10), link-local,
+  # ULA (fc00::/7), multicast, unspecified and the documentation ranges;
+  # also every interface address of this server, whatever mesh.listen says,
+  # and the addresses named in mesh.bootstrap (a peer's other addresses, e.g.
+  # its IPv6 one, are not: list them below). All are read at start and on
+  # every reload. An indicator overlapping an allow-listed range is
+  # "allowed" regardless of its score. An operator force-block override
+  # (`obiectl block`) beats the entries below, but never the built-in,
+  # own or bootstrap addresses. `obiectl allow` beats everything. `obiectl
+  # report`, the Fail2Ban action and the web console refuse to publish
+  # verdicts on any allow-listed indicator; a reload changes that, too.
+  #
+  # Networks in CIDR notation without host bits, e.g. [192.0.2.0/24,
+  # 2001:db8::/32]. Add your own management networks, and this node's
+  # public address if it is not on an interface (e.g. behind NAT).
+  cidrs: []
+  # Absolute paths of files with one IP address or CIDR range per line
+  # (blank lines and # comments allowed), e.g. [/etc/obie/allowlist.txt].
+  # They are re-read on SIGHUP; a missing file or an invalid line keeps
+  # obied from starting, and a reload with one is rejected.
+  files: []
+  # Host names whose current addresses are never blocked, e.g.
+  # [{name: Office, host: office.example.org}]. If a name does not resolve,
+  # its last known addresses stay protected.
+  hosts: []
+  # Absolute paths of provider sets, e.g. [/etc/obie/sets/example-cdn.yaml]:
+  # the networks of a provider with their source and date. The node never
+  # fetches them; a stale or unreadable set is warned about and stays
+  # protected (format: documentation/operations/configuration.md).
+  sets: []
+  # How often the hosts are resolved and the sets read again (>= 30s).
+  refresh_interval: 5m
+
+enforce:
+  # Only used in node.mode enforce. dryrun: keep the blocks in memory and
+  # log every add/remove as JSON, blocking nothing. nftables: drop blocked
+  # sources through the sets of the table `inet obie` (Linux, needs
+  # CAP_NET_ADMIN); no other table is ever touched.
+  backend: dryrun
+  # Upper bound on simultaneously blocked addresses/ranges (>= 1). Beyond
+  # it the lowest-score blocks are skipped, logged and counted.
+  max_entries: 100000
+  # How often the backend is reconciled with the decided state (> 0), in
+  # addition to right after every decision change; also the longest retry
+  # delay after a failed apply.
+  reconcile_interval: 10s
+  nftables:
+    # Also drop blocked sources in a `forward` chain (routers, container
+    # hosts), not only in the `input` chain. Set it to true wherever Docker
+    # or another runtime publishes ports: with false, blocked addresses
+    # still reach those. obied self-check warns about it.
+    forward: false
+    # Remove the table inet obie when the systemd unit stops (its
+    # ExecStopPost runs `obied teardown-firewall --on-stop`). false keeps
+    # the blocks across restarts until their timeout. The value obied was
+    # started with decides, so restart it after a change.
+    teardown_on_stop: false
+
+metrics:
+  # ip:port of the Prometheus metrics (/metrics, namespace obie_) and health
+  # endpoints (/healthz, /readyz). Use an IP address, not a hostname;
+  # ":9464" listens on all interfaces.
+  listen: 127.0.0.1:9464
+
+console:
+  # Local web console that shows what the node is doing. Off unless you
+  # switch it on; a reload (SIGHUP) starts, stops or moves it without
+  # touching anything else. Sign in with the token that `obiectl console`
+  # shows.
+  enabled: false
+  # Loopback ip:port it listens on: 127.0.0.1 or ::1 only, so that it is
+  # reachable from this host alone. Any other address is refused. From
+  # another machine, forward the port over SSH:
+  #   ssh -L 9465:127.0.0.1:9465 <this host>
+  listen: 127.0.0.1:9465
+  # Let the console allow, block, remove overrides, report and revoke,
+  # each after a confirmation, like obiectl and recorded in the audit log.
+  # false keeps the console strictly read-only.
+  actions: true
+
+audit:
+  # JSON-lines audit log of every decision change, peer connection, reload
+  # and mode change, with ECS field names (see
+  # documentation/operations/monitoring.md); the web console's activity
+  # timeline reads it back. Empty disables it; otherwise an absolute file
+  # path in an existing directory, e.g. /var/log/obie/audit.jsonl. SIGHUP
+  # reopens it (logrotate). With node.retention the node rotates it itself and
+  # removes older records, also from the files logrotate made.
+  path: ""
+
+log:
+  # Minimum level of the JSON logs written to stderr: debug, info, warn or error.
+  level: info

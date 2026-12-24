@@ -1,0 +1,88 @@
+# golangci-lint v2 configuration. The linter version is pinned in the Makefile
+# (GOLANGCI_LINT_VERSION); run it via `make lint`.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+  # The soak test (make soak), the resource measurement (make resources),
+  # the sandbox walkthrough check (make sandbox-check), the tutorial check
+  # (make tutorial-check), the Docker check (make docker-check), the routing
+  # simulation (make sim-routing), the signing check (make signing-check) and
+  # the check of the vulnerability scan (make vuln-watch-check) are linted
+  # like every other test.
+  build-tags:
+    - soak
+    - resources
+    - capacity
+    - sandbox
+    - tutorial
+    - docker
+    - sim
+    - signing
+    - vulnwatch
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - errcheck
+    - errorlint
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - revive
+    - staticcheck
+    - unused
+  exclusions:
+    paths:
+      # A copy of go-libp2p's mocknet for the tests and the routing
+      # simulation (ADR 0035), kept close to upstream; formatting still
+      # applies.
+      - internal/mocknet
+  settings:
+    depguard:
+      rules:
+        mocknet:
+          deny:
+            - pkg: github.com/libp2p/go-libp2p/p2p/net/mock
+              desc: it leaves streams behind that fail goleak; use internal/mocknet
+    misspell:
+      locale: US
+      # MITRE (ATT&CK) is a proper noun, not a misspelling of "miter".
+      ignore-rules:
+        - mitre
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: indent-error-flow
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: errorf
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: receiver-naming
+        - name: increment-decrement
+        - name: unexported-return
+        - name: unreachable-code
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/MNCloudwerksTechnology/obie
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
