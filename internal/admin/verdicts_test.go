@@ -18,6 +18,7 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/identity"
 	"github.com/MNCloudwerksTechnology/obie/internal/lifecycle"
+	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
 	"github.com/MNCloudwerksTechnology/obie/internal/verdicts"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
@@ -94,7 +95,9 @@ func newVerdictFixture(t *testing.T) *verdictFixture {
 	svc := verdicts.New(verdicts.Options{
 		Store: db, Publisher: pub, Signer: key,
 		DefaultTTL: 7 * 24 * time.Hour, MaxTTL: 30 * 24 * time.Hour,
-		Allowlist: []netip.Prefix{netip.MustParsePrefix("85.20.0.0/16")},
+		Allowlist: func() *sovereignty.Allowlist {
+			return sovereignty.NewAllowlist(sovereignty.Entry{Prefix: netip.MustParsePrefix("85.20.0.0/16"), Source: sovereignty.SourceConfig})
+		},
 	}, log)
 	info := testInfo(lifecycle.Status{Name: "admin", State: lifecycle.StateRunning, Ready: true})
 	info.Verdicts = svc

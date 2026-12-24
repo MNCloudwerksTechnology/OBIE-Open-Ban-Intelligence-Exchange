@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-09-28
+- **Amended by:** [ADR 0041](0041-reports-follow-the-allow-list.md) (which addresses are refused)
 - **Work package:** [#1657](https://openproject.niew.dev/work_packages/1657)
 
 ## Context

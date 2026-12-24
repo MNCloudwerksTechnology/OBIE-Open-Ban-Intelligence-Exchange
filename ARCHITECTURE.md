@@ -365,8 +365,10 @@ Only the packages that exist today are listed in detail; the remaining
   confidence 0.8, action `ban` and TTL `decision.default_ttl`, capped at
   `decision.max_ttl`. `evidence_lines` are hashed (`sha256` over the lines
   joined with `\n`) into `evidence.log_hash` and dropped — never stored,
-  published or logged. Allow-listed (`allowlist.cidrs`) and non-public
-  indicators are refused with 422. A report on an indicator this node already
+  published or logged. Non-public indicators and those that overlap the
+  decision engine's current allow-list — own and bootstrap addresses,
+  `allowlist.cidrs` and `allowlist.files`, as of the last start or reload —
+  are refused with 422 (ADR 0041). A report on an indicator this node already
   has an active verdict on refreshes it (new ID and expiry, cumulative
   counts); within 60 s of the last verdict a report is coalesced into the
   next refresh. `obiectl revoke` (`POST /v1/revocations`) withdraws this

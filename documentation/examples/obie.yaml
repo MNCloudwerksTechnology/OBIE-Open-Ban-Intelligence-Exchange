@@ -158,7 +158,8 @@ allowlist:
   # "allowed" regardless of its score. An operator force-block override
   # (`obiectl block`) beats the entries below, but never the built-in,
   # own or bootstrap addresses. `obiectl allow` beats everything. `obiectl
-  # report` refuses to publish verdicts on allow-listed indicators.
+  # report`, the Fail2Ban action and the web console refuse to publish
+  # verdicts on any allow-listed indicator; a reload changes that, too.
   #
   # Networks in CIDR notation without host bits, e.g. [192.0.2.0/24,
   # 2001:db8::/32]. Add your own management networks, and this node's
