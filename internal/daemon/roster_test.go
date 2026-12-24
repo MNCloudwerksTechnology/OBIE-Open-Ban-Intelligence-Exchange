@@ -40,7 +40,9 @@ func fleet(tb testing.TB, n int) string {
 }
 
 // TestReloadOfALargeRoster: 5,000 peers reload in under 5 seconds, also
-// while DNS takes 20 ms per name.
+// while DNS takes 20 ms per name. The time counts without the race detector
+// only, which measures the detector and how busy the machine is: make
+// test-timing.
 func TestReloadOfALargeRoster(t *testing.T) {
 	f := newReloadFixture(t)
 	f.rl.log = slog.New(slog.DiscardHandler)
@@ -59,7 +61,7 @@ func TestReloadOfALargeRoster(t *testing.T) {
 	if err := f.rl.reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 5*time.Second && !raceDetector {
 		t.Errorf("the reload took %v, want under 5s", took)
 	} else {
 		t.Logf("the reload took %v", took)

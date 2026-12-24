@@ -115,6 +115,9 @@ rotated files, also records whose note names it. A range, such as
   nothing about the address, until the verdict would have expired. A *new*
   report of the same address is new and is stored. To keep an address from
   being blocked again, use `sudo obiectl allow`; that stores it, of course.
+- **Records that arrive meanwhile may stay.** The audit log is erased up to
+  where it was when the command began, so that it ends during an attack, too. If
+  the address is still attacking you, run the command again afterwards.
 - **Ranges stay.** A verdict or a rule on a wider range that contains the
   address is not removed. `sudo obiectl explain 203.0.113.7` shows whether one
   applies.
