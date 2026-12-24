@@ -294,67 +294,64 @@ func wantCounts(t *testing.T, rec *Reconciler, blocks, applied, covered, refused
 	}
 }
 
-// TestDeferNearExpiry: an entry about to expire is left to expire, not
-// removed, and an addition overlapping it waits until it is gone.
-func TestDeferNearExpiry(t *testing.T) {
+// TestNearExpiry: an entry about to expire is left to expire, not removed,
+// unless it is renewed or an addition needs its range; then it is replaced at
+// once, so that no address in both is free in between.
+func TestNearExpiry(t *testing.T) {
 	f := newFixture(t, config.ModeEnforce, newFake(), Options{})
+	last := func() (add, remove string) {
+		a := f.enf.applies[len(f.enf.applies)-1]
+		return entriesString(a[0]), entriesString(a[1])
+	}
 	f.add("198.51.100.0/24", time.Hour, 1)
 	f.add("198.51.100.0/25", 2*time.Hour, 1)
 	f.add("192.0.2.1", time.Hour, 1)
+	f.add("203.0.113.7", time.Hour, 1)
 	f.reconcile(t)
-	wantState(t, f.enf, "192.0.2.1/32@1h0m0s 198.51.100.0/24@1h0m0s")
+	wantState(t, f.enf, "192.0.2.1/32@1h0m0s 198.51.100.0/24@1h0m0s 203.0.113.7/32@1h0m0s")
 
-	f.now = t0.Add(time.Hour - 800*time.Millisecond)
+	// A wider range takes the place of the dying 203.0.113.7.
+	f.now = t0.Add(time.Hour - 3*time.Second)
 	f.gate.Handle(block("192.0.2.1", decision.ChangeRemoved, time.Time{}))
+	f.add("203.0.113.0/24", 2*time.Hour, 1)
 	f.reconcile(t)
-	wantState(t, f.enf, "192.0.2.1/32@1h0m0s 198.51.100.0/24@1h0m0s") // neither removed nor the /25 added
-	if !f.rec.deferredAdditions() {
-		t.Error("the /25 is not reported deferred")
+	if add, remove := last(); add != "203.0.113.0/24@2h0m0s" || remove != "203.0.113.7/32@1h0m0s" {
+		t.Errorf("replaced by adding %s and removing %s", add, remove)
 	}
+	wantState(t, f.enf, "192.0.2.1/32@1h0m0s 198.51.100.0/24@1h0m0s 203.0.113.0/24@2h0m0s") // 192.0.2.1 is not removed
 
-	// The dying 192.0.2.1 is renewed at once by replacing it: an addition
-	// alone would keep its old end on kernels before Linux 6.12.
+	// The dying 192.0.2.1 is renewed by replacing it: an addition alone
+	// would keep its old end on kernels before Linux 6.12.
 	f.add("192.0.2.1", 3*time.Hour, 1)
 	f.reconcile(t)
-	last := f.enf.applies[len(f.enf.applies)-1]
-	if add, remove := entriesString(last[0]), entriesString(last[1]); add != "192.0.2.1/32@3h0m0s" || remove != "192.0.2.1/32@1h0m0s" {
+	if add, remove := last(); add != "192.0.2.1/32@3h0m0s" || remove != "192.0.2.1/32@1h0m0s" {
 		t.Errorf("renewed by adding %s and removing %s", add, remove)
 	}
-	wantState(t, f.enf, "192.0.2.1/32@3h0m0s 198.51.100.0/24@1h0m0s")
-	f.gate.Handle(block("192.0.2.1", decision.ChangeRemoved, time.Time{}))
 
-	f.now = t0.Add(time.Hour)
+	// The /24 is too short to be applied anew: the /25 it covered, which
+	// outlives it, takes its place.
+	f.now = t0.Add(time.Hour - 800*time.Millisecond)
 	f.reconcile(t)
-	wantState(t, f.enf, "198.51.100.0/25@2h0m0s")
-	if f.rec.deferredAdditions() {
-		t.Error("still deferring")
-	}
+	wantState(t, f.enf, "192.0.2.1/32@3h0m0s 198.51.100.0/25@2h0m0s 203.0.113.0/24@2h0m0s")
 }
 
 func TestSettle(t *testing.T) {
 	e := func(p string, left time.Duration) Entry {
 		return Entry{Prefix: netip.MustParsePrefix(p), Expires: t0.Add(left)}
 	}
-	have := []Entry{e("192.0.2.1/32", time.Second), e("198.51.100.0/24", 3*time.Second), e("203.0.113.0/24", time.Hour),
-		e("2001:db8::/32", time.Hour)}
-	add := []Entry{
-		e("192.0.2.1/32", time.Hour),      // renews a dying entry: replaced
-		e("198.51.100.128/25", time.Hour), // inside a dying entry: deferred
-		e("203.0.113.0/25", time.Hour),    // inside a replaced entry: added
-		e("2001:db8:1::/48", time.Hour),   // inside a staying entry: deferred
-		e("2001::/16", time.Hour),         // around a staying entry: deferred
-		e("198.51.101.0/24", time.Hour),   // adjacent: added
+	remove := []Entry{
+		e("192.0.2.1/32", time.Second),      // renewed: replaced
+		e("192.0.2.2/32", time.Second),      // dying: left to expire
+		e("192.0.2.3/32", ExpiryTolerance),  // removed
+		e("198.51.100.0/24", 3*time.Second), // around an addition: replaced
+		e("203.0.113.0/24", time.Hour),      // around an addition: replaced
+		e("2001:db8::1/128", time.Second),   // inside an addition: replaced
+		e("2001:db8:1::/48", time.Second),   // adjacent to it: left to expire
 	}
-	remove := []Entry{have[0], have[1], have[2]}
-	gotAdd, gotRemove, deferred := settle(add, remove, have, t0)
-	if got := entriesString(gotAdd); got != "192.0.2.1/32@1h0m0s 203.0.113.0/25@1h0m0s 198.51.101.0/24@1h0m0s" {
-		t.Errorf("add = %s", got)
-	}
-	if got := entriesString(gotRemove); got != "192.0.2.1/32@1s 203.0.113.0/24@1h0m0s" {
-		t.Errorf("remove = %s", got)
-	}
-	if got := fmt.Sprint(deferred); got != "[198.51.100.128/25 2001::/16 2001:db8:1::/48]" {
-		t.Errorf("deferred = %s", got)
+	add := []Entry{e("192.0.2.1/32", time.Hour), e("198.51.100.128/25", time.Hour), e("203.0.113.0/25", time.Hour), e("2001:db8::/48", time.Hour)}
+	want := "192.0.2.1/32@1s 192.0.2.3/32@5s 198.51.100.0/24@3s 203.0.113.0/24@1h0m0s 2001:db8::1/128@1s"
+	if got := entriesString(settle(add, remove, t0)); got != want {
+		t.Errorf("remove = %s\nwant     %s", got, want)
 	}
 }
 

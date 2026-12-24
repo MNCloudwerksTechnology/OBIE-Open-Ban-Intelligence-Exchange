@@ -324,9 +324,8 @@ decisions, is recorded in
 - **Firewall.** *Applied* (by its own entry, or through the entry of a
   wider network that contains it), or not and why: *observe mode*
   (nothing is applied, by design), *Refused* by the allow-list right
-  before apply, *Left out* over `enforce.max_entries`, *Waiting* until an
-  entry it overlaps expires, or *Not applied yet* (decided after the last
-  pass; the next one applies it). A decision that is not a block but lies
+  before apply, *Left out* over `enforce.max_entries`, or *Not applied yet*
+  (decided after the last pass; the next one applies it). A decision that is not a block but lies
   inside a blocked network says *Applied*: that network's entry wins.
 
 The tabs above the list show *All*, *Block*, *Allowed* or *None*, each with
@@ -376,8 +375,7 @@ that changes while the page is open shows the change:
   says whether the address would be protected.
 - **Firewall.** Whether the firewall applies it — by its own entry or the
   entry of a wider network, until when — and if not, why: observe mode,
-  the allow-list, `enforce.max_entries`, an overlapping entry about to
-  expire, or not applied yet. Who reported it first and when, what its entry
+  the allow-list, `enforce.max_entries`, or not applied yet. Who reported it first and when, what its entry
   [dropped](monitoring.md#what-the-blocks-did), and the last enforcement pass
   and its mode.
 - **Networks around it.** The decisions the node holds on networks that
@@ -398,7 +396,7 @@ backend (`enforce.backend`), the entry limit (`enforce.max_entries`), the
 last enforcement pass, the entries the backend holds after it, and how
 the decided blocks came to them: *Covered* by another block's entry (the
 same range or a wider one), *Refused* by the allow-list, *Left out* over
-the entry limit, *Waiting* for an overlapping entry to expire; and with
+the entry limit; and with
 `enforce.backend: nftables` the packets *Dropped* so far. A failing
 backend is shown with its error and the next attempt.
 

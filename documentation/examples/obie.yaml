@@ -101,7 +101,8 @@ mesh:
     # At high connected peers the node makes room: it disconnects peers that
     # this file and the roster files do not name,
     # until low of those are left. Peers named there are never disconnected.
-    # low must be less than high.
+    # low must be less than high. Every connection above 128 takes about
+    # 0.21 MiB of memory; see node.memory_limit.
     low: 32
     high: 128
     # Most connections other nodes may open to this one; further ones are

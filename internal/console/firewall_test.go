@@ -39,7 +39,7 @@ func firewallNode(c *Console) *fakeDecisions {
 }
 
 func TestFirewallSummary(t *testing.T) {
-	pass := &FirewallPass{Mode: "enforce", At: decisionsNow.Add(-time.Minute), Entries: 12, Deferred: 1}
+	pass := &FirewallPass{Mode: "enforce", At: decisionsNow.Add(-time.Minute), Entries: 12}
 	for _, tc := range []struct {
 		name  string
 		mode  string
@@ -74,7 +74,7 @@ func TestFirewallSummary(t *testing.T) {
 		facts = append(facts, f.Label+"="+f.Value)
 	}
 	if got := strings.Join(facts, " "); got != "Mode=Enforce Backend=dryrun Entry limit=100,000 Last pass=2026-09-28 11:59:00 UTC "+
-		"Entries applied=12 Decided blocks=14 Covered=2 Refused=1 Left out=0 Waiting=1" {
+		"Entries applied=12 Decided blocks=14 Covered=2 Refused=1 Left out=0" {
 		t.Errorf("facts = %s", got)
 	}
 	fine.Dropped = &DroppedFacts{IPv4: 1234, IPv6: 1, Since: decisionsNow}

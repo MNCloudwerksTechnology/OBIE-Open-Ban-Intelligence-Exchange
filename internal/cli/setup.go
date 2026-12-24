@@ -107,7 +107,7 @@ func proposedLimits(total config.Size, now memory.Limits) (limits memory.Limits,
 	if total == 0 || now.Fits(total) {
 		return memory.Limits{}, false
 	}
-	limits = memory.Propose(total)
+	limits = memory.Propose(total, now.Connections)
 	limits.MaxIndicators = min(limits.MaxIndicators, now.MaxIndicators)
 	limits.MaxEntries = min(limits.MaxEntries, now.MaxEntries)
 	return limits, true
@@ -370,10 +370,10 @@ func limitsFromFlag(value string, total config.Size, a *setup.Answers) (proposed
 	if err := limit.UnmarshalText([]byte(value)); err != nil {
 		return false, fmt.Errorf("%q is not an answer; give auto, none or a size such as 290MiB", value)
 	}
-	if limit < memory.Least {
-		return false, fmt.Errorf("a node needs at least %s", memory.Least)
+	if least := memory.Least(0); limit < least {
+		return false, fmt.Errorf("a node needs at least %s", least)
 	}
-	a.Limits = memory.For(limit)
+	a.Limits = memory.For(limit, 0)
 	return false, nil
 }
 

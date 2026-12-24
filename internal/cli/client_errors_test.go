@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/audit"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
 )
@@ -118,6 +119,10 @@ func TestClientProblems(t *testing.T) {
 		{name: "full disk", program: "obiectl report", socket: stale, err: api(http.StatusInsufficientStorage, (&store.SpaceError{Dir: "/var/lib/obie/db"}).Error()),
 			id: "node-disk-full", what: "the node cannot store the change: the disk is full", why: "allow and block work on a full disk",
 			next: []string{"free up disk space", "df -h", ctl + " status"}},
+		{name: "full disk of the audit log", program: "obiectl erase", socket: stale,
+			err: api(http.StatusInsufficientStorage, admin.AuditNotErased+(&audit.SpaceError{Path: "/var/log/obie/audit.jsonl", Need: 5 << 20}).Error()),
+			id:  "erasure-disk-full", what: "the address is still in the audit log: the disk is full: a second copy of /var/log/obie/audit.jsonl needs up to 5.0 MiB",
+			why: "erased everywhere else", next: []string{"free up disk space (sudo df -h /var/log/obie", ctl + " erase <address>"}},
 		{name: "other status", program: "obiectl report", socket: stale, err: api(http.StatusTeapot, "tea"),
 			id: "node-error", what: "the node answered 418 I'm a teapot: tea", next: []string{"journalctl"}},
 		{name: "timeout repeats the arguments", program: "obiectl unoverride", socket: stale,

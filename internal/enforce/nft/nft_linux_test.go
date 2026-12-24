@@ -105,8 +105,8 @@ func TestChunks(t *testing.T) {
 	}
 }
 
-// TestGroups: an entry renewed shortly before it expires is added before it
-// is replaced, so that its removal finds it even if it is gone by then, in
+// TestGroups: an entry replaced shortly before it expires is added before it
+// is removed, so that its removal finds it even if it is gone by then, in
 // transactions an emergency stop need not wait long for.
 func TestGroups(t *testing.T) {
 	now := time.Now()
@@ -125,6 +125,9 @@ func TestGroups(t *testing.T) {
 			[][]string{{"delete 192.0.2.1", "add 192.0.2.1"}}},
 		{"about to expire", []enforce.Entry{e("192.0.2.1/32", time.Hour)}, []enforce.Entry{e("192.0.2.1/32", time.Second)},
 			[][]string{{"add 192.0.2.1", "delete 192.0.2.1", "add 192.0.2.1"}}},
+		{"a wider range instead of one about to expire", []enforce.Entry{e("192.0.2.0/24", time.Hour)},
+			[]enforce.Entry{e("192.0.2.1/32", -time.Second), e("192.0.2.9/32", time.Minute)},
+			[][]string{{"add 192.0.2.1", "delete 192.0.2.1 192.0.2.9", "add 192.0.2.0"}}},
 		{"both", []enforce.Entry{e("192.0.2.1/32", time.Hour), e("192.0.2.9/32", time.Hour), e("2001:db8::/32", time.Hour)},
 			[]enforce.Entry{e("192.0.2.1/32", time.Second), e("192.0.2.5/32", time.Hour), e("2001:db8::/32", -time.Second)},
 			[][]string{{"add 192.0.2.1", "add 2001:db8::", "delete 192.0.2.1", "delete 2001:db8::", "add 192.0.2.1", "add 2001:db8::"},
@@ -147,7 +150,7 @@ func TestGroups(t *testing.T) {
 					for _, el := range c.elems {
 						if a, _ := netip.AddrFromSlice(el.Key); !el.IntervalEnd {
 							s += " " + a.String()
-							if !c.del && el.Timeout != time.Hour {
+							if !c.del && el.Timeout != time.Hour && el.Timeout != enforce.ExpiryTolerance {
 								t.Errorf("%s is added for %v", a, el.Timeout)
 							}
 						}

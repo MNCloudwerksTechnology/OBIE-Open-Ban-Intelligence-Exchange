@@ -25,12 +25,9 @@ type Snapshot struct {
 	// Skipped holds the ranges of the decided blocks the pass did not
 	// apply, with the skip reason.
 	Skipped map[netip.Prefix]string
-	// Deferred holds the ranges, ordered by prefix, whose addition waits
-	// until an entry they overlap expired.
-	Deferred []netip.Prefix
-	// Seq changes whenever the mode, the entries, the skipped or the
-	// deferred ranges change, an entry's expiry only when it moved by more
-	// than ExpiryTolerance.
+	// Seq changes whenever the mode, the entries or the skipped ranges
+	// change, an entry's expiry only when it moved by more than
+	// ExpiryTolerance.
 	Seq uint64
 
 	// held indexes Entries (see index).
@@ -155,9 +152,6 @@ type Coverage struct {
 	// one.
 	Skipped string
 	Within  netip.Prefix
-	// Deferred is set if its addition waits until an entry it overlaps
-	// expired.
-	Deferred bool
 }
 
 // Applies reports whether an entry holds p: its own or a wider one. It
@@ -167,8 +161,8 @@ func (s *Snapshot) Applies(p netip.Prefix) bool {
 	return ok
 }
 
-// Lookup returns how the pass left p. A range that is neither applied,
-// skipped nor deferred was not part of the pass: decided after it, with
+// Lookup returns how the pass left p. A range that is neither applied nor
+// skipped was not part of the pass: decided after it, with
 // less than MinTimeout left, or not a block.
 func (s *Snapshot) Lookup(p netip.Prefix) Coverage {
 	if e, ok := s.holder(p); ok {
@@ -186,8 +180,7 @@ func (s *Snapshot) Lookup(p netip.Prefix) Coverage {
 			return Coverage{Skipped: SkipMaxEntries, Within: w}
 		}
 	}
-	_, deferred := slices.BinarySearchFunc(s.Deferred, p, comparePrefix)
-	return Coverage{Deferred: deferred}
+	return Coverage{}
 }
 
 // holder returns the entry holding p.
@@ -201,7 +194,7 @@ func (s *Snapshot) holder(p netip.Prefix) (Entry, bool) {
 // same reports whether o left the same as s, expiries within
 // ExpiryTolerance.
 func (s *Snapshot) same(o *Snapshot) bool {
-	return s.Mode == o.Mode && maps.Equal(s.Skipped, o.Skipped) && slices.Equal(s.Deferred, o.Deferred) &&
+	return s.Mode == o.Mode && maps.Equal(s.Skipped, o.Skipped) &&
 		slices.EqualFunc(s.Entries, o.Entries, func(a, b Entry) bool {
 			return a.Prefix == b.Prefix && a.Expires.Sub(b.Expires).Abs() <= ExpiryTolerance
 		})

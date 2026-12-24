@@ -20,9 +20,9 @@ All notable changes to OBIE are recorded in this file. The format follows
   what a receiver does with replaced, withdrawn, expired and broken events
   ([test cases](documentation/spec/test-cases/README.md)), and `make
   interop-check` checks topic, message ID and relaying of any program over the
-  network ([how to use it](test/interop/README.md)). A release is only made after
-  a cross-test with another implementation, and its notes say which protocol
-  versions it sends and accepts.
+  network ([how to use it](test/interop/README.md)). The release procedure
+  includes a cross-test with another implementation, without which a release is
+  not signed. Release notes say which protocol versions are sent and accepted.
 - **Names of services and reasons.** The
   [specification](documentation/spec/obie-0.1.md#43-names-of-services-and-reasons)
   lists them with their meaning, and `any` for no single service. Unknown names
@@ -30,6 +30,10 @@ All notable changes to OBIE are recorded in this file. The format follows
 - **Keep reports to yourself.** With `mesh.publish: false` a node's own reports
   block on it alone, and no peer learns of them
   ([guide](documentation/operations/federation.md#keep-reports-to-yourself)).
+- **A warning when a hub has too little memory.** `obied --check-config` and
+  `obied self-check` say if `node.memory_limit` is too small for the configured
+  connections and verdicts, and name values that fit
+  ([Size a hub](documentation/operations/federation.md#size-a-hub)).
 - **Nothing you withdraw gets lost in a burst.** The node sends its own
   events no faster than peers accept them, 8 a second by default
   (`mesh.send_limit`), withdrawals before reports. What waits is on disk and
@@ -191,6 +195,15 @@ All notable changes to OBIE are recorded in this file. The format follows
   up to `enforce.reconcile_interval` later. The supported kernels and the limits
   that remain are in the
   [nftables guide](documentation/guides/nftables.md#what-obied-creates).
+- **An address stays blocked when a range takes over.** If a range was blocked
+  while the block of an address in it was in its last five seconds, the address
+  could reach the server for up to about six seconds. The console no longer
+  shows *Waiting* for such blocks: none waits any more.
+- **No audit record is lost when an erasure meets a log rotation.** If
+  `obiectl erase`, or `node.retention`, rewrote a file that logrotate had just
+  moved, the records written until the node opened the new log were gone, and
+  not counted. The same could happen when the node was reloaded during an
+  erasure. If the disk has no room for an erasure, the message now says so.
 - **A node with many own reports takes new ones faster.** With 50,000 reports
   it took about half as many a second as with none; the work per report no
   longer grows as much with their number

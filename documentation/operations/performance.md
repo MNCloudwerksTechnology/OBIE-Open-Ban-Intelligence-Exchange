@@ -481,7 +481,10 @@ delivery arrived as well.
   1,009,989 in 2 minutes with 1,000 servers.
 - **The memory is that of the connections.** Add what the
   [verdicts held](#resource-usage-of-one-node) take; here they were at most
-  3,400.
+  3,400. From 100 to 1,000 servers it grew by 188 MiB, 0.21 MiB for each. The
+  node uses this figure when it
+  [checks the memory limit](federation.md#size-a-hub) of a hub, for every
+  connection above the default of 128.
 
 **One hour with 1,000 servers.** The run of 61 minutes was made three times.
 The third is of the merged code, built from `2468a29`:

@@ -146,6 +146,7 @@ func runNode(ctx context.Context, reload <-chan struct{}, program string, args [
 		return ExitInvalidConfig
 	}
 	if *checkOnly {
+		warnMemoryLimit(*configPath, file.Config, stderr, program)
 		warnNamedAllowlist(ctx, *configPath, file.Config, stderr, program)
 		if _, err := fmt.Fprintf(stdout, "%s: configuration %s is valid\n", program, *configPath); err != nil {
 			_, _ = fmt.Fprintf(stderr, "%s: writing result: %v\n", program, err)
@@ -192,6 +193,20 @@ func parse(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (code int,
 		return ExitOK, true
 	}
 	return 0, false
+}
+
+// warnMemoryLimit warns if node.memory_limit is too small for the verdicts and
+// connections cfg allows, and names values that fit. Whether they fit the
+// server is for the self-check to say: this may be another one.
+func warnMemoryLimit(path string, cfg *config.Config, stderr io.Writer, program string) {
+	limits := memory.Of(cfg)
+	if !limits.TooSmall() {
+		return
+	}
+	total := hostMemory()
+	problem{id: "memory-limit-small", what: "warning: " + limits.Problem(total),
+		why:  "a node that needs more than its limit spends the processor on freeing memory, and exceeds the limit all the same",
+		next: []string{limits.Next(path, total)}}.write(stderr, program)
 }
 
 // warnNamedAllowlist names the host names and provider sets of the

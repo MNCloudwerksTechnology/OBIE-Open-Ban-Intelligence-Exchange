@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/audit"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
 	"github.com/MNCloudwerksTechnology/obie/internal/verdicts"
@@ -434,10 +435,15 @@ func writeServiceError(w http.ResponseWriter, action string, err error, log *slo
 // was that.
 func writeStorageError(w http.ResponseWriter, err error) bool {
 	var space *store.SpaceError
-	if !errors.As(err, &space) {
+	var log *audit.SpaceError
+	switch {
+	case errors.As(err, &space):
+		http.Error(w, space.Error(), http.StatusInsufficientStorage)
+	case errors.As(err, &log):
+		http.Error(w, AuditNotErased+log.Error(), http.StatusInsufficientStorage)
+	default:
 		return false
 	}
-	http.Error(w, space.Error(), http.StatusInsufficientStorage)
 	return true
 }
 

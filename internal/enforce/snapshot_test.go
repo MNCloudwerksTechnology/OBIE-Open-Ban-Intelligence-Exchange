@@ -14,8 +14,8 @@ import (
 )
 
 // TestSnapshotLookup: the snapshot of a pass tells for any range whether
-// its own or a wider entry applies it, why it was skipped, or that it
-// waits for an entry to expire.
+// its own or a wider entry applies it, why it was skipped, or
+// that it was not part of the pass.
 func TestSnapshotLookup(t *testing.T) {
 	allow := sovereignty.NewAllowlist(sovereignty.Entry{Prefix: netip.MustParsePrefix("192.0.2.9/32"), Source: sovereignty.SourceConfig})
 	f := newFixture(t, config.ModeEnforce, newFake(entry("203.0.113.0/24", t0.Add(time.Second))),
@@ -25,7 +25,7 @@ func TestSnapshotLookup(t *testing.T) {
 	f.add("192.0.2.1", time.Hour, 4)
 	f.add("192.0.2.9", time.Hour, 9)          // refused by the allow-list
 	f.add("2001:db8::/48", time.Hour, 3)      // IPv6
-	f.add("203.0.113.128/25", 2*time.Hour, 3) // inside a dying entry: deferred
+	f.add("203.0.113.128/25", 2*time.Hour, 3) // inside a dying entry: replaces it
 	f.add("198.18.0.0/16", time.Hour, 1)      // over the cap
 	f.add("198.18.0.0/24", time.Hour, 1)      // inside the capped /16
 	if s := f.rec.Snapshot(); s != nil {
@@ -48,7 +48,7 @@ func TestSnapshotLookup(t *testing.T) {
 		{"198.51.100.7/32", Coverage{Applied: true, Entry: Entry{Prefix: p("198.51.100.0/24"), Expires: t0.Add(time.Hour)}}},
 		{"198.51.100.0/25", Coverage{Applied: true, Entry: Entry{Prefix: p("198.51.100.0/24"), Expires: t0.Add(time.Hour)}}},
 		{"2001:db8::1/128", Coverage{Applied: true, Entry: Entry{Prefix: p("2001:db8::/48"), Expires: t0.Add(time.Hour)}}},
-		{"203.0.113.200/32", Coverage{Applied: true, Entry: Entry{Prefix: p("203.0.113.0/24"), Expires: t0.Add(time.Second)}}},
+		{"203.0.113.200/32", Coverage{Applied: true, Entry: Entry{Prefix: p("203.0.113.128/25"), Expires: t0.Add(2 * time.Hour)}}},
 		{"192.0.2.9/32", Coverage{Skipped: SkipAllowlist, Within: p("192.0.2.9/32")}},
 		{"198.18.0.0/16", Coverage{Skipped: SkipMaxEntries, Within: p("198.18.0.0/16")}},
 		{"198.18.0.0/24", Coverage{Skipped: SkipMaxEntries, Within: p("198.18.0.0/16")}},
@@ -64,20 +64,6 @@ func TestSnapshotLookup(t *testing.T) {
 		if got := s.Applies(p(tc.prefix)); got != tc.want.Applied {
 			t.Errorf("Applies(%s) = %v", tc.prefix, got)
 		}
-	}
-
-	// The dying entry holds the /25 whose addition waits for it; once it
-	// is gone, the /25 is added.
-	if got := s.Lookup(p("203.0.113.128/25")); !got.Applied || got.Entry.Prefix != p("203.0.113.0/24") {
-		t.Errorf("Lookup(deferred under a dying entry) = %+v", got)
-	}
-	if !slices.Contains(s.Deferred, p("203.0.113.128/25")) {
-		t.Errorf("Deferred = %v", s.Deferred)
-	}
-	f.now = t0.Add(time.Second)
-	f.reconcile(t)
-	if got := f.rec.Snapshot().Lookup(p("203.0.113.128/25")); !got.Applied || got.Entry.Prefix != p("203.0.113.128/25") {
-		t.Errorf("Lookup(the /25 after the /24 expired) = %+v", got)
 	}
 
 	var none *Snapshot
@@ -133,14 +119,14 @@ func TestEntryIndex(t *testing.T) {
 	}
 }
 
-// TestSnapshotDeferredLookup: a range whose addition waits for an entry
-// it overlaps, which does not hold it, is reported deferred.
-func TestSnapshotDeferredLookup(t *testing.T) {
+// TestSnapshotOfAReplacedEntry: a range that replaces an entry about to
+// expire inside it is reported applied at once.
+func TestSnapshotOfAReplacedEntry(t *testing.T) {
 	f := newFixture(t, config.ModeEnforce, newFake(entry("203.0.113.7/32", t0.Add(time.Second))), Options{})
 	f.add("203.0.113.0/24", time.Hour, 1)
 	f.reconcile(t)
-	if got := f.rec.Snapshot().Lookup(netip.MustParsePrefix("203.0.113.0/24")); got != (Coverage{Deferred: true}) {
-		t.Errorf("Lookup = %+v, want deferred", got)
+	if got := f.rec.Snapshot().Lookup(netip.MustParsePrefix("203.0.113.7/32")); !got.Applied || got.Entry.Prefix != netip.MustParsePrefix("203.0.113.0/24") {
+		t.Errorf("Lookup = %+v, want the range applied", got)
 	}
 }
 
