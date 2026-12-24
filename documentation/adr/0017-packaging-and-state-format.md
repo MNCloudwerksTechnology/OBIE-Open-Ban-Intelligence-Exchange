@@ -92,6 +92,8 @@ state when a newer version is rolled back.
 - Releases are cut by pushing a `v*` tag; nothing is published from branch
   pushes. Verifying a download is `sha256sum -c SHA256SUMS`; signing the
   artefacts is future work (out of scope for v0.1).
+  *Extended by [ADR 0052](0052-releases-signed-outside-ci.md): releases are
+  signed outside CI once the repository holds a release key.*
 - Operators get one supported install path per environment: tarball and
   `install.sh` with systemd (the only one that enforces with nftables), or
   the container image in observe or dryrun setups.

@@ -5,9 +5,11 @@
 # the firewall tests (`make test-privileged`), the reduced routing
 # simulation (`make sim-routing`) and the packaging checks (`make release`,
 # `check-unit`, `image`, `lab-smoke`, `sandbox-check`, `docker-check`,
-# `tutorial-check`, `guides-check`) without publishing anything, and the reduced trust simulation (`make sim-trust`); release.yml
-# publishes on v* tags, website-release.yml the website image on website-v*
-# tags.
+# `tutorial-check`, `guides-check`) without publishing anything, the reduced
+# trust simulation (`make sim-trust`) and the checks of signing and of the
+# vulnerability scan (`make signing-check`, `make vuln-watch-check`);
+# release.yml publishes on v* tags, website-release.yml the website image on
+# website-v* tags, and vulnerability-watch.yml scans what was released.
 name: ci
 
 on:
@@ -284,6 +286,60 @@ jobs:
       # compared with the page (ADR 0031).
       - name: make guides-check
         run: make guides-check
+
+  supply-chain:
+    name: release signing and vulnerability scan
+    # A release signed with a throw-away key, on registries of its own on the
+    # runner (ADR 0052): a tampered file and an unsigned image must fail. And
+    # a release with a known vulnerable module, which the scan of the
+    # releases must report (ADR 0053).
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: Cache pinned tools
+        uses: actions/cache@v4
+        with:
+          path: bin/tools
+          key: supply-chain-tools-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
+      - name: make signing-check
+        run: make signing-check
+
+      - name: make vuln-watch-check
+        run: make vuln-watch-check
+
+  vulnerability-watch-alive:
+    name: vulnerability watch still runs
+    # The scheduled scan of the releases on GitHub stops when GitHub switches
+    # the schedule off. Not on pull requests: a contributor cannot repair it.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: make vuln-watch-status
+        env:
+          # Only GitHub's own token is of use on GitHub.
+          TOKEN: ${{ github.server_url == 'https://github.com' && github.token || '' }}
+        run: make vuln-watch-status
 
   website:
     name: website
