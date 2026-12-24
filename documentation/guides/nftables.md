@@ -129,6 +129,10 @@ runtime directory (the unit's `RuntimeDirectory=`) when it starts, so a
 mistake made in the configuration since then does not keep the blocks.
 Without that directory the configuration file decides.
 
+After a reboot, the unit `obied-restore.service` puts the stored blocks back
+before the network starts
+([what happens at boot](../operations/troubleshooting.md#what-happens-at-boot)).
+
 ## Uninstall
 
 Stop the service, then remove the table with every block:

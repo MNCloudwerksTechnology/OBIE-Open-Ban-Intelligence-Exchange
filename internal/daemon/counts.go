@@ -6,18 +6,30 @@ import (
 	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/admin"
+	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/console"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce"
+	"github.com/MNCloudwerksTechnology/obie/internal/logging"
 	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
+	"github.com/MNCloudwerksTechnology/obie/internal/store"
 	"github.com/MNCloudwerksTechnology/obie/internal/tally"
 )
 
 // blockCounts shows what the blocks did, for the admin API and the console
-// (ADR 0043). tally is nil if the backend drops nothing.
+// (ADR 0044). tally is nil if the backend drops nothing.
 type blockCounts struct {
 	tally      *tally.Tally
 	reconciler *enforce.Reconciler
+}
+
+// newTally returns the Tally of what backend drops, kept in db; nil if
+// backend does not count.
+func newTally(backend enforce.Enforcer, db *store.DB, cfg *config.Config, logs *logging.Factory) *tally.Tally {
+	if _, ok := backend.(enforce.Meter); !ok {
+		return nil
+	}
+	return tally.New(db, tally.Options{Retention: cfg.Store.EndedRetention.Std()}, logs.Logger(tally.Name))
 }
 
 // enforced lists the entries the backend applies, with what they did.

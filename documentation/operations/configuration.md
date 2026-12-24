@@ -43,7 +43,7 @@ parsed and compared with the built-in default.
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `node.state_dir` | `/var/lib/obie` | restart | Directory of the persistent state: the identity key `node.key`, the event store `db/`, the state of the [emergency stop](stop-blocking.md) and the format marker `FORMAT`. Created with mode 0700. Back it up (see [Operations](operations.md#back-up-the-node-key)). |
+| `node.state_dir` | `/var/lib/obie` | restart | Directory of the persistent state: the identity key `node.key`, the event store `db/`, the protected addresses last seen (`addresses.json`, for the [boot step](install.md#the-boot-step)), the state of the [emergency stop](stop-blocking.md) and the format marker `FORMAT`. Created with mode 0700. Back it up (see [Operations](operations.md#back-up-the-node-key)). |
 | `node.mode` | `observe` | reload | `observe`: decide, log and show decisions, block nothing. `enforce`: also apply the blocks with `enforce.backend`. Switching back to `observe` removes every block. An [emergency stop or a trial](stop-blocking.md) takes precedence until it ends. |
 | `node.shutdown_timeout` | `10s` | restart | Longest time a graceful shutdown may take before `obied` stops waiting for its subsystems and exits non-zero. Must be greater than 0. |
 
@@ -59,7 +59,7 @@ parsed and compared with the built-in default.
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
 | `mesh.listen` | `[/ip4/0.0.0.0/tcp/4001, /ip4/0.0.0.0/udp/4001/quic-v1, /ip6/::/tcp/4001, /ip6/::/udp/4001/quic-v1]` | restart | libp2p multiaddrs to listen on (TCP and QUIC on port 4001). They must not contain `/p2p/<peer-id>`. Open these ports in your firewall for the peers you federate with. |
-| `mesh.bootstrap` | `[]` | reload | Peers to connect to and keep connected. A reload dials added peers at once, closes the connections it opened to removed ones, and leaves every other connection alone. Each is a transport address ending in the peer's ID, e.g. `/dns4/obie.example.org/tcp/4001/p2p/12D3KooW…`. The IPs of these peers are never blocked. See [Federation](federation.md). |
+| `mesh.bootstrap` | `[]` | reload | Peers to connect to and keep connected. A reload dials added peers at once, closes the connections it opened to removed ones, and leaves every other connection alone. Each is a transport address ending in the peer's ID, e.g. `/dns4/obie.example.org/tcp/4001/p2p/12D3KooW…`. Only the addresses named here are never blocked (a DNS name: those it resolves to at start and at every reload), not the peer's other ones: if you name its IPv4 address, add its IPv6 address to `allowlist.cidrs`. See [Federation](federation.md). |
 | `mesh.membership` | `open` | reload | `open`: any node that reaches this one may connect; it receives every event, and its own are stored and relayed, but count only if you trust it. `closed`: only listed peers may connect, and only events signed by a listed peer (or this node) are stored and relayed. Listed are the peers in `mesh.bootstrap`, `trust.publishers` and the [roster files](#roster), also with weight 0. See [Closed mesh](federation.md#run-a-closed-mesh). |
 | `mesh.rate_limit.publisher.events_per_second` | `10` | restart | Events accepted per second, on average, that were signed by one publisher. Greater than 0. |
 | `mesh.rate_limit.publisher.burst` | `50` | restart | Events one publisher may send at once. At least 1. |
@@ -76,7 +76,7 @@ if both admit it.
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `store.max_indicators` | `1000000` | restart | Most verdicts the event store holds, one per publisher and indicator, so a flood of unique indicators — even from a trusted peer — cannot fill the disk. When the store is full, the verdict that expires first makes room (counted in `obie_store_evictions_total`); a new verdict that would expire before all stored ones is refused instead. This node's own verdicts are never evicted. Each verdict takes about 0.7 KiB of disk and 3 KiB of memory: at the default, about 0.6 GiB of disk and 2.5 GiB of memory, 3.6 GiB at the peak ([measured](performance.md#resource-usage-of-one-node)). The store also keeps verdicts that were revoked or expired for `store.ended_retention`: of other publishers at most a tenth of `store.max_indicators` (at least 1,000) revoked ones and as many expired ones, and all of this node's own. At least 1. See [Monitoring](monitoring.md). |
+| `store.max_indicators` | `1000000` | restart | Most verdicts the event store holds, one per publisher and indicator, so a flood of unique indicators — even from a trusted peer — cannot fill the disk. When the store is full, the verdict that expires first makes room (counted in `obie_store_evictions_total`); a new verdict that would expire before all stored ones is refused instead. This node's own verdicts are never evicted. Each verdict takes about 0.7 KiB of disk and 3 KiB of memory: at the default, about 0.6 GiB of disk and 2.5 GiB of memory, 3.6 GiB at the peak ([measured](performance.md#resource-usage-of-one-node)). The store also keeps verdicts that were revoked or expired for `store.ended_retention`: of other publishers at most a tenth of `store.max_indicators` (at least 1,000) revoked ones and as many expired ones, and all of this node's own. A [revocation](../glossary.md#revocation) of a verdict the node has not seen is kept, in case the verdict still arrives, within the same number: one share for all publishers without a trust weight of their own together, one for each trusted publisher, and no limit for this node's own. Such strangers therefore cannot fill the disk or take a trusted publisher's room; the limit takes about 50 MiB per share at the default. At least 1. See [Monitoring](monitoring.md). |
 | `store.ended_retention` | `30d` | restart | How long a verdict is kept after it was revoked or expired, counted from its expiry, so that the blocks it caused can still be traced back to it, and how long an ended block counts in [`obiectl summary`](monitoring.md#what-the-blocks-did): the console's [verdicts view](console.md#the-verdicts-view) shows it, and the audit log's `obie.contributors` name it. Each ended verdict takes about 1 KiB of disk. Other publishers' ended verdicts stay within the cap above, at most about 200 MiB at the default `store.max_indicators`, whatever the retention; a longer retention only fills that cap sooner — at the defaults, once more than about 3,300 verdicts a day end in one state. Once it is full, newer ones are not kept until older ones are forgotten (the store logs a warning), so the verdicts view then shows the ones that ended first rather than the latest; the audit log's `obie.contributors` name them either way. This node's own are never capped: a node that reports 1,000 verdicts a day keeps about 30,000 of them at the default, about 30 MiB (1 MiB with `1d`). Entries written with an earlier retention keep theirs. From `1h` to `365d`. |
 
 ## roster
@@ -161,11 +161,19 @@ federation is described in [Federation](federation.md#choose-trust-weights-and-q
 
 Always allowed, whatever the configuration: loopback, private (RFC 1918),
 CGNAT (100.64.0.0/10), link-local, ULA (fc00::/7), multicast, unspecified
-and documentation ranges, this node's listen and interface addresses and
-the IPs of the `mesh.bootstrap` peers and of the peers with an address in a
-roster file. `obiectl allow` beats everything;
-`obiectl block` beats the entries above but never the built-in, own or
-bootstrap addresses.
+and documentation ranges, every address of this server's network interfaces
+and those in `mesh.listen`, and the addresses named in
+`mesh.bootstrap` and in roster files.
+`obiectl allow` beats everything; `obiectl block` beats the entries above
+but never the built-in, own or bootstrap addresses.
+
+- **An address the server gets later** is protected once you reload the node
+  (`sudo systemctl reload obied`) or restart it: the node reads the interface
+  addresses and resolves the names only then.
+- **A peer's other addresses are not protected**, such as the IPv6 address of
+  a peer you named by its IPv4 address, or one it uses for other services.
+  The node does not take them from the peer, because a peer could then
+  choose what you never block. Add them to `allowlist.cidrs`.
 
 ## enforce
 

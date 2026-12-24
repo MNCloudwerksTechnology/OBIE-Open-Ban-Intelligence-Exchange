@@ -52,7 +52,10 @@ or a gap in the allow-list must never lock the operator out.
   While failing, the subsystem is not ready: `/readyz` answers 503 and
   `obiectl status` shows the error. `obied` stops without tearing the
   backend down: entries expire by themselves and the next start reconciles
-  them.
+  them. *Extended by
+  [ADR 0042](0042-protected-addresses-strangers-and-boot.md): after a
+  reboot, which empties the kernel's tables, one pass runs before the
+  network starts.*
 - **Backends.** `dryrun` (the default) keeps entries in memory, expires
   them like the kernel and logs every add and remove as JSON; nothing is
   blocked. `nftables` follows in its own work package; until then

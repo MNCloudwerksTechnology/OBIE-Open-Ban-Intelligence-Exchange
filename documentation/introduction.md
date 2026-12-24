@@ -82,8 +82,8 @@ You keep control of your server, whatever other nodes say. OBIE calls this
 principle [sovereignty](glossary.md#sovereignty).
 
 - **Your server's own addresses and the protected addresses are never
-  blocked.** Also protected: the peers you told your node to connect to,
-  and internal addresses that the internet cannot reach. Nothing blocks
+  blocked.** Also protected: the peer addresses you told your node to connect
+  to, and internal addresses that the internet cannot reach. Nothing blocks
   them, not even you by hand. The addresses you work from, such as your
   office's internet address, go on your [allow-list](glossary.md#allow-list).
   Then OBIE never blocks them, whoever reports them.

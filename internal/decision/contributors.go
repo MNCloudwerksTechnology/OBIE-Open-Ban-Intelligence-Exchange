@@ -13,7 +13,7 @@ import (
 type Contributor struct {
 	PeerID, EventID    string
 	Weight, Confidence float64
-	// Group is the publisher's group, if any (ADR 0042).
+	// Group is the publisher's group, if any (ADR 0043).
 	Group string
 }
 

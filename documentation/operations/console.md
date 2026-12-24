@@ -520,11 +520,11 @@ by where it comes from, in the order they take precedence:
 - **Built-in ranges**, by class: unspecified, loopback, private
   (RFC 1918), shared address space (CGNAT), link-local, unique local,
   multicast, limited broadcast, IPv4-mapped and documentation ranges.
-- **This node's addresses**: those in `mesh.listen`, or for an
-  unspecified listen address (`0.0.0.0`, `::`) those of every network
-  interface.
-- **Bootstrap peers**: the addresses of the peers in `mesh.bootstrap`, DNS
-  names resolved.
+- **This node's addresses**: those of every network interface, whatever
+  the node listens on, and those in `mesh.listen`. An address the server
+  gets later appears after a reload.
+- **Bootstrap peers**: the addresses named in `mesh.bootstrap`, DNS names
+  resolved; not the other addresses of these peers.
 - **Configured networks**: the entries of `allowlist.cidrs`.
 - **One group per allow-list file** in `allowlist.files`, each entry with
   its line number.
@@ -550,9 +550,9 @@ successful reload — and how it looks now, read again when the page opens:
 **Not protected.** A warning at the top names the addresses the
 allow-list should hold but could not determine when it was loaded: a
 bootstrap peer whose DNS name did not resolve (its addresses are protected
-after a reload resolves it), or the interface addresses for an
-unspecified listen address that could not be listed (list this node's
-public addresses in `allowlist.cidrs`).
+after a reload resolves it), or the addresses of the network interfaces if
+they could not be listed (list this node's public addresses in
+`allowlist.cidrs`).
 
 **Is this address protected?** Type an address or network — any address,
 also a private one — and choose *Look up*. The answer names the rule that

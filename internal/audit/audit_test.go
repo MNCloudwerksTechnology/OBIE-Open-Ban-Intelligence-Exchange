@@ -99,7 +99,7 @@ func goldenRecords() []Record {
 	self := decision.Contributor{PeerID: "12D3KooWSelf", EventID: "0199a1b2-c3d4-7e5f-8a6b-00000000000c", Weight: 1,
 		Confidence: 1}
 
-	// Servers of one group count once (ADR 0042).
+	// Servers of one group count once (ADR 0043).
 	limited := decision.Decision{Indicator: ipv4("203.0.113.8"), State: decision.StateNone, Score: 0.9, Threshold: 1.8,
 		Contributors: 1, Quorum: 2, GroupsPrevented: true, Reason: "below consensus: score 0.9 < threshold 1.8, 1 < quorum 2; " +
 			"a group counts once: north (2 publishers); without groups it would be a block"}

@@ -47,14 +47,14 @@ All notable changes to OBIE are recorded in this file. The format follows
   publishers of a group report an address, they count once towards the quorum,
   with their strongest verdict. `obiectl explain`, the console and the audit
   log (`group-limited`) show when that prevented a block
-  ([ADR 0042](documentation/adr/0042-publisher-groups.md)).
+  ([ADR 0043](documentation/adr/0043-publisher-groups.md)).
 
 - **What the blocks did.** With the nftables backend, the node counts the
   packets each block drops, across restarts and replaced blocks, and remembers
   whether it or another node reported the address first. `obiectl enforced`,
   `obiectl explain`, the console and `obie_enforcer_dropped_packets_total` show
   it; `obiectl summary` sums up a period without naming anyone
-  ([ADR 0043](documentation/adr/0043-counting-what-blocks-drop.md)).
+  ([ADR 0044](documentation/adr/0044-counting-what-blocks-drop.md)).
 
 ### Changed
 
@@ -100,6 +100,18 @@ All notable changes to OBIE are recorded in this file. The format follows
   every record is on a line of its own.
 - **`teardown_on_stop`** follows the setting the node was started with, also
   when the configuration file is invalid by the time it stops.
+- **Own addresses.** Every address of the server's interfaces is protected,
+  also when `mesh.listen` names particular addresses. The documentation now
+  says that an address added later is protected after a reload, and that of a
+  peer only the addresses in `mesh.bootstrap` or a roster file are
+  ([ADR 0042](documentation/adr/0042-protected-addresses-strangers-and-boot.md)).
+- **Event store.** What publishers without a trust weight can leave in it is
+  bounded for all of them together, also withdrawals of verdicts the node has
+  not seen (`obie_store_early_revocations`); trusted publishers have room of
+  their own.
+- **Reboot.** Stored blocks are in the firewall before the network starts:
+  the new unit `obied-restore.service` runs `obied restore-firewall`.
+  An upgrade with `install.sh` enables it on nodes where `obied` is enabled.
 
 ## [0.1.0] - 2026-10-01
 

@@ -95,8 +95,8 @@ takes you through it step by step, with the output of every command.
 If you cannot get in at all: OBIE blocks expire with their
 [verdicts](../glossary.md#verdict), at most after `decision.max_ttl` (30
 days by default), even if `obied` is not running. A reboot does not remove
-them while the node runs in [enforce mode](../glossary.md#enforce-mode),
-because it re-applies its decisions at start.
+them while the node runs in [enforce mode](../glossary.md#enforce-mode): they
+are back [before the network starts](#what-happens-at-boot).
 
 To prevent it: switch on blocking [on trial](stop-blocking.md#blocking-on-trial),
 which ends by itself unless you confirm it, keep the allow-list complete *before* switching to
@@ -106,6 +106,47 @@ keep a console path, and consider
 `enforce.nftables.teardown_on_stop: true`, so that stopping the service
 lifts every block. The setting the node was started with decides, so restart
 it once after setting this.
+
+## What happens at boot
+
+A reboot empties the kernel's firewall tables. In enforce mode with the
+nftables backend, OBIE fills its table again in two steps:
+
+1. **`obied-restore` puts the stored blocks back before the network starts.**
+   It runs `obied restore-firewall` once and exits. The unit is ordered
+   before `network-pre.target`, so no address is configured yet and no public
+   service can be reached; the network waits for it. It decides like the node:
+   with your [overrides](../glossary.md#override) and allow-list, and only blocks that have not expired.
+2. **`obied` starts once the network is up** and takes over. How long that
+   takes no longer matters for the blocks: they are in the kernel already.
+
+There is no network to ask in the first step. The addresses of this server
+and of peers named by a DNS name come from the node's last start or reload,
+which records them in `addresses.json` in the state directory; addresses the
+server has already are added. If one is missing there, such as that of a peer
+you added to the configuration without a reload, **no block is restored**:
+the step fails, the server boots on, and `obied` applies the blocks when it
+starts. Addresses that changed while the server was down are unknown until
+then, too; list what you depend on in `allowlist.cidrs`, which always counts.
+
+See what the last boot did:
+
+```sh
+sudo journalctl -b -u obied-restore
+```
+
+| Line | Meaning |
+|------|---------|
+| `table inet obie holds 1234 stored blocks` | The blocks were in the firewall before the network started. |
+| `nothing to restore: the node does not block through nftables` | The node is in [observe mode](../glossary.md#observe-mode) or uses the `dryrun` backend. |
+| `nothing to restore: blocking is stopped until you release it: …` | You [stopped blocking](stop-blocking.md), or the reboot ended a trial that was not confirmed. |
+| `the stored blocks were not restored: not every protected address is known yet: …` | See above. Start the node once, or reload it; if a peer's name never resolves, correct or remove it in `mesh.bootstrap` or the roster file. |
+| `the stored blocks were not restored: …` | The line names the cause; mostly `obied` does not start either then. |
+| No entries at all | The unit is not enabled, `sudo systemctl enable obied-restore`, or `/etc/obie/obie.yaml` does not exist. |
+
+The step has 60 seconds, and 10 more to end. If it takes longer, or `/var` is on a network file
+system and the store is out of reach, the server boots without the stored
+blocks until `obied` runs.
 
 ## Nothing is enforced
 
@@ -122,7 +163,7 @@ sudo obiectl explain 85.10.0.7
 | A publisher with `WEIGHT 0` and `COUNTS no` | Its peer ID is not in `trust.publishers`, or not exactly. Compare it with `obiectl peers`. |
 | `No active verdicts.` | The verdict never arrived: the publisher restarted before it had a peer to send it to, or it was dropped (see [no peers](#no-peers) and the event outcomes below). |
 | `Decision: allowed` | The allow-list or a force-allow (`obiectl overrides`) covers the address. |
-| `Decision: block…`, but `status` says `Mode: OBSERVE` | [Observe mode](../glossary.md#observe-mode) never blocks. Set `node.mode: enforce` and reload. |
+| `Decision: block…`, but `status` says `Mode: OBSERVE` | Observe mode never blocks. Set `node.mode: enforce` and reload. |
 | `enforce … enforcing via dryrun` in `status` | The `dryrun` backend only logs. Set `enforce.backend: nftables` and **restart**. |
 | `enforce … N skipped over enforce.max_entries` | More blocks than `enforce.max_entries`; raise it. |
 | `enforce` not ready, `nftables access denied: obied needs CAP_NET_ADMIN` | `obied` runs without the capability. Use the shipped unit, or grant `CAP_NET_ADMIN`. |

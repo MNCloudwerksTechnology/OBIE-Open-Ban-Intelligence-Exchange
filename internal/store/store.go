@@ -49,15 +49,16 @@ type Store interface {
 	// events, verdicts not newer than the publisher's current one on the
 	// indicator and revocations by anyone but the verdict's publisher are
 	// ignored (accepted is false, err is nil). A revocation of a verdict the
-	// store has not seen yet is accepted and held until it expires; it takes
-	// effect only if the verdict arrives from the same publisher for the same
+	// store has not seen yet is accepted and held until it expires, unless
+	// the store holds the most of them (ADR 0042); it takes effect only if the verdict arrives from the same publisher for the same
 	// indicator, and is counted as ignored otherwise. An event of this node
 	// is on disk when Put returns; if only that failed, Put returns true and
 	// the error. While the disk is full or read-only, Put stores nothing and
 	// returns an error matching ErrDiskFull or ErrReadOnly (ADR 0037).
 	Put(ev *obieproto.Event) (accepted bool, err error)
 	// Get returns the stored, unexpired event with the given ID or
-	// ErrNotFound.
+	// ErrNotFound. Of publishers that are not trusted only the events of
+	// their latest verdicts are stored.
 	Get(id string) (*obieproto.Event, error)
 	// Seen reports whether Put already saw an event with the given ID that
 	// has not expired, whether it was accepted or ignored; a Put of that ID
@@ -211,4 +212,7 @@ type Stats struct {
 	// Refused counts events not stored because the disk was full or
 	// read-only.
 	Refused uint64
+	// RevokeFull counts revocations of verdicts the store had not seen that
+	// it did not keep, because it keeps the most of them.
+	RevokeFull uint64
 }

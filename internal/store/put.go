@@ -23,7 +23,7 @@ type record struct {
 	Revocation *Revocation `json:"revocation,omitempty"`
 	// First is when the publisher first issued a verdict on the indicator of
 	// those that followed each other while active, if Event is not that one
-	// (ADR 0043).
+	// (ADR 0044).
 	First *time.Time `json:"first,omitempty"`
 }
 
@@ -55,6 +55,10 @@ type outcome struct {
 	foreignRevokes, invalidRevokes int
 	// ended are the verdicts kept once they ended (ADR 0023).
 	ended []keptEnded
+	// early is the publisher of an early revocation that is now kept, and
+	// seen the number of seen markers written (ADR 0042).
+	early string
+	seen  int
 }
 
 // Put stores ev; see Store.
@@ -84,6 +88,7 @@ func (s *DB) Put(ev *obieproto.Event) (bool, error) {
 	if err == nil {
 		s.addVerdicts(out.verdicts)
 		s.endedCounts.add(out.ended)
+		s.guests.add(out.early, out.seen)
 		if out.evictedIndex != nil {
 			s.evictFrom = out.evictedIndex
 		}
@@ -153,9 +158,8 @@ func (s *DB) put(txn *badger.Txn, ev *obieproto.Event, now time.Time) (outcome, 
 	}
 	// Remember the ignored event's ID until it expires, so replays are
 	// duplicates.
-	seen := badger.NewEntry(seenKey(ev.ID), nil)
-	seen.ExpiresAt = badgerExpiry(ev.ExpiresAt())
-	return out, txn.SetEntry(seen)
+	err = s.setSeen(txn, ev, &out)
+	return out, err
 }
 
 // putVerdict stores ev if it is newer than the publisher's current verdict
@@ -203,6 +207,9 @@ func (s *DB) putVerdict(txn *badger.Txn, ev *obieproto.Event, now time.Time) (ou
 			return outcome{}, err
 		}
 		out.verdicts -= removed
+		if err := s.forgetSuperseded(txn, cur.Event, now, &out); err != nil {
+			return outcome{}, err
+		}
 	}
 	added, err := s.setRecord(txn, key, &rec)
 	if err != nil {
@@ -260,6 +267,20 @@ func earlyRevocations(txn *badger.Txn, ev *obieproto.Event) (revoked bool, rev *
 	return revoked, rev, foreign, invalid, nil
 }
 
+// forgetSuperseded removes the event of a stranger's verdict that a newer
+// one replaced, keeping its ID: a stranger who renews a verdict over and
+// over must not leave an event each time. The events of trusted publishers
+// stay until they expire.
+func (s *DB) forgetSuperseded(txn *badger.Txn, ev *obieproto.Event, now time.Time, out *outcome) error {
+	if !s.guests.stranger(ev.Publisher.PeerID) || ev.Expired(now) {
+		return nil
+	}
+	if err := txn.Delete(eventKey(ev.ID)); err != nil {
+		return err
+	}
+	return s.setSeen(txn, ev, out)
+}
+
 // newer reports whether verdict a supersedes verdict b of the same publisher:
 // it was issued later, or at the same second with a greater (UUIDv7) ID.
 func newer(a, b *obieproto.Event) bool {
@@ -272,10 +293,20 @@ func newer(a, b *obieproto.Event) bool {
 // putRevoke applies a revocation. Only the verdict's own publisher may revoke
 // it, and only for the verdict's indicator. A revocation of a verdict the
 // store has not seen is remembered, so the verdict is stored as revoked if it
-// arrives later.
+// arrives later, as long as there is room (ADR 0042).
 func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (outcome, error) {
 	target, err := getEvent(txn, ev.Revokes)
 	if errors.Is(err, ErrNotFound) {
+		var out outcome
+		switch _, err := txn.Get(revokeKey(ev.Revokes, ev.Publisher.PeerID)); {
+		case err == nil: // it replaces an earlier one
+		case !errors.Is(err, badger.ErrKeyNotFound):
+			return outcome{}, err
+		case !s.roomForEarly(ev):
+			return outcome{result: resultRevokeFull}, nil
+		default:
+			out.early = ev.Publisher.PeerID
+		}
 		mark := badger.NewEntry(revokeKey(ev.Revokes, ev.Publisher.PeerID), []byte(ev.Key()))
 		mark.ExpiresAt = badgerExpiry(ev.ExpiresAt())
 		if err := txn.SetEntry(mark); err != nil {
@@ -292,7 +323,9 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 		if err := txn.SetEntry(pending); err != nil {
 			return outcome{}, err
 		}
-		return outcome{result: resultAccepted}, setEvent(txn, ev)
+		out.result = resultAccepted
+		err = s.setEffect(txn, ev, &out)
+		return out, err
 	}
 	if err != nil {
 		return outcome{}, err
@@ -306,7 +339,8 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 		s.log.Debug("ignoring revocation that does not match its verdict", "event", ev.ID, "revokes", ev.Revokes)
 		return outcome{result: resultInvalidRevoke}, nil
 	}
-	if err := setEvent(txn, ev); err != nil {
+	out := outcome{result: resultAccepted}
+	if err := s.setEffect(txn, ev, &out); err != nil {
 		return outcome{}, err
 	}
 
@@ -314,20 +348,18 @@ func (s *DB) putRevoke(txn *badger.Txn, ev *obieproto.Event, now time.Time) (out
 	cur, err := getRecord(txn, key)
 	switch {
 	case errors.Is(err, ErrNotFound):
-		return outcome{result: resultAccepted}, nil
+		return out, nil
 	case err != nil:
 		return outcome{}, err
 	case cur.Event.ID != target.ID || cur.Revoked:
 		// Superseded by a newer verdict or already revoked: nothing active changes.
-		return outcome{result: resultAccepted}, nil
+		return out, nil
 	}
 	wasActive := cur.active(now)
 	cur.Revoked = true
-	added, err := s.setRecord(txn, key, cur)
-	if err != nil {
+	if out.verdicts, err = s.setRecord(txn, key, cur); err != nil {
 		return outcome{}, err
 	}
-	out := outcome{result: resultAccepted, verdicts: added}
 	if err := s.archive(txn, cur, EndedRevoked, revocationOf(ev), &out.ended); err != nil {
 		return outcome{}, err
 	}

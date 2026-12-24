@@ -1,4 +1,4 @@
-# ADR 0043: Counting what the blocks drop, and who reported first
+# ADR 0044: Counting what the blocks drop, and who reported first
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
@@ -50,7 +50,8 @@ say whose packets it counted. A repeated report replaces the verdict before
   last counts could not be read, the time since the last reading is recorded
   as a gap, logged, counted (`obie_enforcer_count_gaps_total`) and part of
   every summary of that period. An emergency stop (ADR 0040) waits at most a
-  second for the last reading, and writes to the store only once the blocks
+  quarter of a second for the last reading, which is too short for tens of
+  thousands of entries on a small server, and writes to the store only once the blocks
   are gone. Records that cannot be read at the start are left out with a
   warning: the counts never keep a node from blocking. A counter that was reset and has passed its
   old reading since then cannot be told from one that went on.
@@ -82,6 +83,9 @@ say whose packets it counted. A repeated report replaces the verdict before
 - A range counts as one, and a block inside a wider one is not counted apart:
   the firewall has one entry for them (ADR 0015).
 - Packets dropped while the node was stopped count for the day it started.
+- After a reboot `obied restore-firewall` (ADR 0042) makes the table before the
+  node runs. It hands the new counters to the Tally in the same store, so that
+  the node goes on from them and the gap is recorded there.
 - The Tally takes about 180 bytes of memory per applied entry, and a pass over
   100,000 of them 15 ms.
 - `obiectl enforced` is slower by the listing cost above.

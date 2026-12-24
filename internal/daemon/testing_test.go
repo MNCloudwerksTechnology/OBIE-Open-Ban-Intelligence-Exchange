@@ -13,6 +13,7 @@ import (
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/logging"
+	"github.com/MNCloudwerksTechnology/obie/internal/sovereignty"
 	"github.com/MNCloudwerksTechnology/obie/internal/store"
 )
 
@@ -61,6 +62,10 @@ func TestRunTestingHooks(t *testing.T) {
 		}
 		if _, err := os.Stat(cfg.Mesh.TracePath); err != nil {
 			t.Errorf("mesh.trace_path was not opened: %v", err)
+		}
+		// The next boot needs what the node learned (ADR 0042).
+		if _, err := sovereignty.LoadLearned(cfg.Node.StateDir); err != nil {
+			t.Errorf("the protected addresses were not recorded: %v", err)
 		}
 	case err := <-done:
 		t.Fatalf("Run returned before starting: %v", err)

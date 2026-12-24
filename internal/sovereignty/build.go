@@ -65,15 +65,16 @@ func interfaceAddrs() ([]netip.Addr, error) {
 }
 
 // Build returns the effective allow-list of cfg: the built-in ranges,
-// allowlist.cidrs, the node's own addresses (from mesh.listen, with every
-// interface address for an unspecified listen address), the IPs of the
-// mesh.bootstrap peers — which include those
-// with an address in a roster file — and the entries of allowlist.files. A file that
+// allowlist.cidrs, the node's own addresses (every interface address and
+// those in mesh.listen), the IPs of the mesh.bootstrap peers — which include
+// those with an address in a roster file — and the entries of
+// allowlist.files. A file that
 // cannot be read or holds an invalid line is an error. Interface addresses
 // and bootstrap names that cannot be determined are logged, skipped and
 // kept as the allow-list's Warnings.
 func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (*Allowlist, error) {
-	env = env.withDefaults()
+	var learned Learned
+	env = learned.recording(env.withDefaults())
 	entries := Builtin()
 	if env.OmitDocumentationRanges {
 		entries = slices.Clone(builtin)
@@ -97,7 +98,7 @@ func Build(ctx context.Context, cfg *config.Config, env Env, log *slog.Logger) (
 	self, selfWarnings := selfEntries(cfg.Mesh.Listen, env, log)
 	bootstrap, bootstrapWarnings := bootstrapEntries(ctx, cfg.Mesh.Bootstrap, env, log)
 	a := NewAllowlist(slices.Concat(entries, self, bootstrap)...)
-	a.files, a.warnings = files, slices.Concat(selfWarnings, bootstrapWarnings)
+	a.files, a.warnings, a.learned = files, slices.Concat(selfWarnings, bootstrapWarnings), learned
 	return a, nil
 }
 
@@ -214,35 +215,29 @@ func parseFile(r io.Reader, path string) ([]Entry, FileCheck) {
 	return out, check
 }
 
-// selfEntries returns the node's own addresses from its listen multiaddrs,
-// and a warning if the interface addresses could not be listed.
+// selfEntries returns the node's own addresses: those of its listen
+// multiaddrs and every interface address, whatever the node listens on, and
+// a warning if the interface addresses could not be listed.
 func selfEntries(listen []string, env Env, log *slog.Logger) ([]Entry, []Warning) {
 	var out []Entry
-	var warnings []Warning
-	var ifaces []netip.Addr
-	ifacesRead := false
 	for _, s := range listen {
 		for _, addr := range multiaddrIPs(s) {
 			if !addr.IsUnspecified() {
 				out = append(out, hostEntry(addr, SourceSelf, s))
-				continue
-			}
-			if !ifacesRead {
-				ifacesRead = true
-				var err error
-				if ifaces, err = env.InterfaceAddrs(); err != nil {
-					log.Warn("cannot list the interface addresses for the allow-list; list public addresses in allowlist.cidrs", "error", err)
-					warnings = append(warnings, Warning{Source: SourceSelf, Subject: s, Err: err})
-				}
-			}
-			for _, a := range ifaces {
-				if a.Is4() == addr.Is4() {
-					out = append(out, hostEntry(a, SourceSelf, "interface address, "+s))
-				}
 			}
 		}
 	}
-	return out, warnings
+	ifaces, err := env.InterfaceAddrs()
+	if err != nil {
+		log.Warn("cannot list the interface addresses for the allow-list; list public addresses in allowlist.cidrs", "error", err)
+		return out, []Warning{{Source: SourceSelf, Err: err}}
+	}
+	for _, a := range ifaces {
+		if !slices.ContainsFunc(out, func(e Entry) bool { return e.Prefix.Addr() == a }) {
+			out = append(out, hostEntry(a, SourceSelf, "interface address"))
+		}
+	}
+	return out, nil
 }
 
 // maxLookups bounds the DNS names resolved at once.

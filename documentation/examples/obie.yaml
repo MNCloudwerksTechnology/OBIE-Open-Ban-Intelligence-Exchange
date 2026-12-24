@@ -94,6 +94,8 @@ store:
   # that would expire before all stored ones is refused instead. This node's
   # own verdicts are never evicted. About 0.7 KiB of disk and 3 KiB of
   # memory per verdict (measured in documentation/operations/performance.md).
+  # Withdrawals of verdicts the node has not seen are kept within a tenth of
+  # it: one share for all untrusted publishers, one per trusted publisher.
   max_indicators: 1000000
   # How long a revoked or expired verdict is kept after its expiry (1h to
   # 365d), so that the blocks it caused can be traced back to it, and how long
@@ -161,8 +163,10 @@ allowlist:
   # Addresses that are never blocked, whatever the mesh reports. Built in,
   # always: loopback, private (RFC 1918), CGNAT (100.64.0.0/10), link-local,
   # ULA (fc00::/7), multicast, unspecified and the documentation ranges;
-  # also this node's own listen/interface addresses and the IPs of the
-  # mesh.bootstrap peers. An indicator overlapping an allow-listed range is
+  # also every interface address of this server, whatever mesh.listen says,
+  # and the addresses named in mesh.bootstrap (a peer's other addresses, e.g.
+  # its IPv6 one, are not: list them below). All are read at start and on
+  # every reload. An indicator overlapping an allow-listed range is
   # "allowed" regardless of its score. An operator force-block override
   # (`obiectl block`) beats the entries below, but never the built-in,
   # own or bootstrap addresses. `obiectl allow` beats everything. `obiectl

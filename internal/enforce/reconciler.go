@@ -52,8 +52,10 @@ const DeferDelay = ExpiryTolerance + time.Second
 const PassTimeout = 30 * time.Second
 
 // lastReadTimeout bounds the reading of the counters before the blocks are
-// withdrawn: an emergency stop has 2 seconds in all, and matters more.
-const lastReadTimeout = time.Second
+// withdrawn. It is short, because an operator who is locked out waits for it:
+// with tens of thousands of entries on a small server it is not enough, and
+// the counts since the last pass are given up.
+const lastReadTimeout = 250 * time.Millisecond
 
 // lockPoll is how often Withdraw tries to get hold of the backend.
 const lockPoll = 20 * time.Millisecond

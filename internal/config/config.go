@@ -158,6 +158,18 @@ type Trust struct {
 	LocalWeight   float64     `yaml:"local_weight"`
 }
 
+// Trusted returns the peer IDs of the publishers whose verdicts count
+// because the operator listed them: those with a weight above 0.
+func (t Trust) Trusted() []string {
+	var out []string
+	for _, p := range t.Publishers {
+		if p.Weight > 0 {
+			out = append(out, p.PeerID)
+		}
+	}
+	return out
+}
+
 // Publisher is a remote node whose verdicts are trusted with Weight.
 type Publisher struct {
 	PeerID string  `yaml:"peer_id,required"`
@@ -165,7 +177,7 @@ type Publisher struct {
 	Weight float64 `yaml:"weight,required"`
 	// Group names whom the node belongs to, e.g. a customer. Any number of
 	// publishers with the same group count once towards decision.quorum, with
-	// the strongest of their scores (ADR 0042). Empty: it counts on its own.
+	// the strongest of their scores (ADR 0043). Empty: it counts on its own.
 	Group string `yaml:"group,omitempty"`
 }
 

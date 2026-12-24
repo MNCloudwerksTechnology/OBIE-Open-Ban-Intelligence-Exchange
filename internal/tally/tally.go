@@ -1,5 +1,5 @@
 // Package tally keeps what the blocks achieved: the packets each one
-// dropped, who reported its address first, and when it held (ADR 0043). The
+// dropped, who reported its address first, and when it held (ADR 0044). The
 // kernel counts; the Tally adds up what the enforcement backend reads from
 // it, so that the counts outlive a replaced entry, a restart and a new
 // table, and reports a gap where they cannot.
@@ -388,6 +388,9 @@ func grown(base, raw enforce.Count) (delta enforce.Count, reset bool) {
 
 // addGap records a gap, as one with the last if nothing was read between.
 func (t *Tally) addGap(from, to time.Time, reason string) {
+	if to.Before(from) { // the clock was set back, e.g. early at boot
+		from = to
+	}
 	gapsTotal.Inc()
 	t.log.Warn("dropped packets may be missing from the counts", "from", from.UTC(), "to", to.UTC(), "reason", reason)
 	if n := len(t.gaps); n > 0 && t.gaps[n-1].Reason == reason && !from.After(t.gaps[n-1].To) {

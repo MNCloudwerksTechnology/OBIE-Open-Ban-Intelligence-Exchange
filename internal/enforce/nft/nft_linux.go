@@ -80,7 +80,7 @@ func (b *Backend) chains(t *nftables.Table) []*nftables.Chain {
 }
 
 // newSet returns the set of f, whose elements each count what they drop
-// (ADR 0043). A kernel before Linux 5.8 ignores that.
+// (ADR 0044). A kernel before Linux 5.8 ignores that.
 func newSet(t *nftables.Table, f family) *nftables.Set {
 	return &nftables.Set{Table: t, Name: f.set, KeyType: f.keyType, Interval: true, HasTimeout: true, Counter: true}
 }

@@ -25,7 +25,7 @@ import (
 // TestBlockedTrafficIsCounted: B acts on A's reports and counts the packets
 // its firewall drops, per address and family. The numbers are exactly what
 // was sent through a renewed block, a restart and a new table, and the
-// summary of the day names nobody (ADR 0043).
+// summary of the day names nobody (ADR 0044).
 func TestBlockedTrafficIsCounted(t *testing.T) {
 	if !isolated {
 		t.Skip("cannot create a network namespace (unshare -rn / unshare -n); not touching the host firewall")

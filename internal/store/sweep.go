@@ -28,7 +28,7 @@ func (s *DB) Sweep(now time.Time) error {
 			return err
 		}
 		if !more {
-			return s.recountEnded()
+			return errors.Join(s.recountEnded(), s.recountGuests())
 		}
 	}
 }

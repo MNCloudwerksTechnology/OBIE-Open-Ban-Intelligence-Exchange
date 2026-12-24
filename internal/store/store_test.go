@@ -258,6 +258,7 @@ func TestSameSecondTieBreaksOnID(t *testing.T) {
 func TestRevokeBySamePublisher(t *testing.T) {
 	clk := newClock()
 	db := newMemDB(t, clk)
+	db.SetTrusted([]string{pubA}) // only a trusted publisher's revocations are stored in full
 	rec := watch(db)
 	ind := ipv4("11.0.0.1")
 	v := verdict(pubA, ind, clk.Now(), time.Hour)

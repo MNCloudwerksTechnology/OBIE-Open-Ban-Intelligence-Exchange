@@ -37,7 +37,7 @@ func (s *DB) makeRoom(txn *badger.Txn, ev *obieproto.Event, now time.Time, out *
 		case !own && !at.Before(ev.ExpiresAt()):
 			return out.evicted > 0, nil
 		}
-		change, err := s.evict(txn, index, now, &out.ended)
+		change, err := s.evict(txn, index, now, out)
 		if err != nil {
 			return false, err
 		}
@@ -84,10 +84,10 @@ func (s *DB) evictionCandidate(txn *badger.Txn) ([]byte, time.Time, bool) {
 }
 
 // evict removes an expiry index entry, the verdict record it points to and
-// the record's event. The event's ID stays known until it expires, so a
-// replay is a duplicate. It returns the change to notify, with an empty Key
+// the record's event. The event's ID stays known until it expires (see
+// setSeen), so a replay is a duplicate. It returns the change to notify, with an empty Key
 // if nothing active changed.
-func (s *DB) evict(txn *badger.Txn, index []byte, now time.Time, kept *[]keptEnded) (Change, error) {
+func (s *DB) evict(txn *badger.Txn, index []byte, now time.Time, out *outcome) (Change, error) {
 	if err := txn.Delete(index); err != nil {
 		return Change{}, err
 	}
@@ -110,16 +110,14 @@ func (s *DB) evict(txn *badger.Txn, index []byte, now time.Time, kept *[]keptEnd
 	if err := txn.Delete(eventKey(rec.Event.ID)); err != nil {
 		return Change{}, err
 	}
-	seen := badger.NewEntry(seenKey(rec.Event.ID), nil)
-	seen.ExpiresAt = badgerExpiry(rec.Event.ExpiresAt())
-	if err := txn.SetEntry(seen); err != nil {
+	if err := s.setSeen(txn, rec.Event, out); err != nil {
 		return Change{}, err
 	}
 	s.log.Debug("evicted verdict", "event", rec.Event.ID, "indicator", rec.Event.Key(),
 		"publisher", rec.Event.Publisher.PeerID, "expires_at", rec.Event.ExpiresAt())
 	if !rec.active(now) {
 		// Revoked, or expired before the sweep came.
-		return Change{}, s.archiveExpired(txn, rec, now, kept)
+		return Change{}, s.archiveExpired(txn, rec, now, &out.ended)
 	}
 	return Change{Key: rec.Event.Key(), Reason: ReasonEvict}, nil
 }
