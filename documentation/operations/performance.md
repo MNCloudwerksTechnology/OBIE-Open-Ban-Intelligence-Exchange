@@ -379,7 +379,9 @@ an earlier report. An event has about 615 bytes. The test counts for every
 event which of the servers connected at that moment received it.
 
 Run on 2026-12-24 on the processor of the test machine above, each hub limited
-to two of its cores (`GOMAXPROCS=2`). **The machine was busy** with other work
+to two of its cores (`GOMAXPROCS=2`) and built from `edaa47e`. A shorter run
+with 1,000 servers on the code merged with nodes that pace their own events
+([ADR 0050](../adr/0050-paced-persistent-sending.md)) gave the same results. **The machine was busy** with other work
 and with a second such measurement, so the processor shares and delays are
 rather too high.
 
