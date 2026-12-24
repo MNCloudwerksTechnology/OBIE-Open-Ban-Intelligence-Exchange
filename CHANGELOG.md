@@ -15,7 +15,6 @@ All notable changes to OBIE are recorded in this file. The format follows
   `obie_store_waiting_events` say how much that is. Until now peers ignored
   part of a large burst for good and kept verdicts that had been withdrawn
   ([ADR 0049](documentation/adr/0049-paced-persistent-sending.md)).
-
 - **Emergency stop.** `obiectl stop-blocking` removes every block within
   seconds and keeps the node from blocking until
   `obiectl release-blocking` or an optional time limit; restarts, reboots
