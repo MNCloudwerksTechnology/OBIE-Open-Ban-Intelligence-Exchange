@@ -192,7 +192,12 @@ func TestKnownPeersConnected(t *testing.T) {
 	if err := a.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "B to notice A is gone", func() bool { return !knownPeers(t, b)[idA.PeerID()].Connected })
+	// The connection is gone a moment before B's watcher hears of it and
+	// records when A was last seen.
+	waitFor(t, 5*time.Second, "B to notice A is gone", func() bool {
+		k := knownPeers(t, b)[idA.PeerID()]
+		return !k.Connected && !k.LastSeen.IsZero()
+	})
 	k := knownPeers(t, b)[idA.PeerID()]
 	if k.LastSeen.Before(stopped) || k.LastSeen.After(time.Now()) || !k.ConnectedSince.IsZero() ||
 		!reflect.DeepEqual(k.Addrs, []string{tcpA}) || k.Events[gossip.Accepted] < 1 {

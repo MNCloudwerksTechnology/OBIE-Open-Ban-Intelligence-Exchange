@@ -176,6 +176,10 @@ func TestHeldEventsGoOutInBatches(t *testing.T) {
 	// would be lost by the sender.
 	b := newNodeWith(t, &ahead, config.TokenBucket{EventsPerSecond: 1000, Burst: 1000})
 	connect(t, a.host, b.host, a.gossip.topic, b.gossip.topic)
+	// GossipSub may announce that B joined before it can send to B; that
+	// wake-up finds no peer, and the tick that tries again is an hour away
+	// here. B is on the topic now, and a second batch is not due yet.
+	a.gossip.wakeUp()
 	waitFor(t, propagationDeadline, "the first batch on the peer", func() bool { return b.has(held[heldBatch-1].ID) })
 	if a.gossip.Held(held[heldBatch-1].ID) || !a.gossip.Held(held[heldBatch].ID) || b.has(held[heldBatch].ID) {
 		t.Fatalf("after one batch: event %d held %v, event %d held %v", heldBatch-1, a.gossip.Held(held[heldBatch-1].ID),
