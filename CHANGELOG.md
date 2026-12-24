@@ -154,6 +154,18 @@ All notable changes to OBIE are recorded in this file. The format follows
 
 ### Fixed
 
+- **An extended block no longer lapses on kernels before Linux 6.12**, such as
+  those of Ubuntu 24.04 and Debian 12. A block that was extended in its last
+  five seconds still ended at the old time and came back with the next pass,
+  up to `enforce.reconcile_interval` later. The supported kernels and the limits
+  that remain are in the
+  [nftables guide](documentation/guides/nftables.md#what-obied-creates).
+- **A node with many own reports takes new ones faster.** With 50,000 reports
+  it took about half as many a second as with none; the work per report no
+  longer grows as much with their number
+  ([numbers](documentation/operations/performance.md#how-many-attacks-a-node-can-report)).
+- **`obiectl revoke --all` says that peers were told only if they were.** It
+  also said so with no peer connected or nothing to withdraw.
 - **A full store keeps the blocks that publishers agree on.** With
   `store.max_indicators` verdicts held, a trusted publisher that reported
   faster than another pushed out what both had reported, until nothing was
