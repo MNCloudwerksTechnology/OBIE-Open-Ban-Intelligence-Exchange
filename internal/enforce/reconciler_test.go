@@ -312,9 +312,14 @@ func TestDeferNearExpiry(t *testing.T) {
 		t.Error("the /25 is not reported deferred")
 	}
 
-	// Renewing the dying 192.0.2.1 re-adds it at once, without a removal.
+	// The dying 192.0.2.1 is renewed at once by replacing it: an addition
+	// alone would keep its old end on kernels before Linux 6.12.
 	f.add("192.0.2.1", 3*time.Hour, 1)
 	f.reconcile(t)
+	last := f.enf.applies[len(f.enf.applies)-1]
+	if add, remove := entriesString(last[0]), entriesString(last[1]); add != "192.0.2.1/32@3h0m0s" || remove != "192.0.2.1/32@1h0m0s" {
+		t.Errorf("renewed by adding %s and removing %s", add, remove)
+	}
 	wantState(t, f.enf, "192.0.2.1/32@3h0m0s 198.51.100.0/24@1h0m0s")
 	f.gate.Handle(block("192.0.2.1", decision.ChangeRemoved, time.Time{}))
 
@@ -333,7 +338,7 @@ func TestSettle(t *testing.T) {
 	have := []Entry{e("192.0.2.1/32", time.Second), e("198.51.100.0/24", 3*time.Second), e("203.0.113.0/24", time.Hour),
 		e("2001:db8::/32", time.Hour)}
 	add := []Entry{
-		e("192.0.2.1/32", time.Hour),      // renews a dying entry: added, not removed
+		e("192.0.2.1/32", time.Hour),      // renews a dying entry: replaced
 		e("198.51.100.128/25", time.Hour), // inside a dying entry: deferred
 		e("203.0.113.0/25", time.Hour),    // inside a replaced entry: added
 		e("2001:db8:1::/48", time.Hour),   // inside a staying entry: deferred
@@ -345,7 +350,7 @@ func TestSettle(t *testing.T) {
 	if got := entriesString(gotAdd); got != "192.0.2.1/32@1h0m0s 203.0.113.0/25@1h0m0s 198.51.101.0/24@1h0m0s" {
 		t.Errorf("add = %s", got)
 	}
-	if got := entriesString(gotRemove); got != "203.0.113.0/24@1h0m0s" {
+	if got := entriesString(gotRemove); got != "192.0.2.1/32@1s 203.0.113.0/24@1h0m0s" {
 		t.Errorf("remove = %s", got)
 	}
 	if got := fmt.Sprint(deferred); got != "[198.51.100.128/25 2001::/16 2001:db8:1::/48]" {

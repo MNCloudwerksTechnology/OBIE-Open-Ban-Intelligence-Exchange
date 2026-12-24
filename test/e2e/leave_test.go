@@ -60,6 +60,10 @@ func TestLeave(t *testing.T) {
 	if _, err := fmt.Sscanf(stdout, "Withdrew %d active verdicts of this node.", &withdrawn); err != nil || code != cli.ExitOK || withdrawn < len(addrs) {
 		t.Fatalf("revoke --all: exit code %d\n%s%s", code, stdout, stderr)
 	}
+	const told = "every connected peer was told of the verdicts it had"
+	if !strings.Contains(stdout, told) {
+		t.Errorf("revoke --all does not say that the peers were told:\n%s", stdout)
+	}
 	for _, peer := range []*node{b, c.node("C")} {
 		within(t, requestTimeout, "every verdict of A is withdrawn", func(ctx context.Context) error {
 			var errs []error
@@ -69,7 +73,8 @@ func TestLeave(t *testing.T) {
 			return errors.Join(errs...)
 		})
 	}
-	if code, stdout, stderr := a.obiectl("revoke", "--all"); code != cli.ExitOK || !strings.Contains(stdout, "Withdrew 0 active verdicts") {
+	if code, stdout, stderr := a.obiectl("revoke", "--all"); code != cli.ExitOK || !strings.Contains(stdout, "Withdrew 0 active verdicts") ||
+		!strings.Contains(stdout, "Nothing had to be withdrawn") || strings.Contains(stdout, "told of") {
 		t.Errorf("revoke --all again: exit code %d\n%s%s", code, stdout, stderr)
 	}
 
@@ -78,13 +83,17 @@ func TestLeave(t *testing.T) {
 	within(t, meshBound, "B gets the report", func(ctx context.Context) error { return b.hasVerdict(ctx, ip, a, obieproto.ActionBan) })
 	b.stop(t)
 	c.node("C").stop(t)
-	within(t, meshBound, "A notices that its peers are gone", func(ctx context.Context) error {
-		resp, err := a.client.Peers(ctx)
-		if err == nil && len(resp.Peers) > 0 {
-			err = fmt.Errorf("%d peers still connected", len(resp.Peers))
-		}
-		return err
-	})
+	alone := func(what string) {
+		t.Helper()
+		within(t, meshBound, what, func(ctx context.Context) error {
+			resp, err := a.client.Peers(ctx)
+			if err == nil && len(resp.Peers) > 0 {
+				err = fmt.Errorf("%d peers still connected", len(resp.Peers))
+			}
+			return err
+		})
+	}
+	alone("A notices that its peers are gone")
 	code, stdout, stderr = a.obiectl("revoke", "--all", "--wait", "1s", "--json")
 	var res struct {
 		Withdrawn, Unsent, Peers int
@@ -100,6 +109,16 @@ func TestLeave(t *testing.T) {
 	c.writeConfig(t, b, []*node{a})
 	b.start(t)
 	within(t, startBound, "the withdrawal reaches B", func(ctx context.Context) error { return b.hasNoVerdict(ctx, ip, a) })
+
+	// A verdict that no peer got needs no withdrawal, and nobody was told.
+	b.stop(t)
+	alone("A notices that B is gone")
+	a.report(t, "203.0.113.89", 0.8, obieproto.ActionBan)
+	code, stdout, stderr = a.obiectl("revoke", "--all")
+	if code != cli.ExitOK || !strings.Contains(stdout, "Withdrew 1 active verdict of") ||
+		!strings.Contains(stdout, "connected to no peer") || strings.Contains(stdout, "told of") {
+		t.Errorf("revoke --all of a verdict no peer got: exit code %d\n%s%s", code, stdout, stderr)
+	}
 }
 
 // TestEraseAddress: an erased address is gone from what the node decides,

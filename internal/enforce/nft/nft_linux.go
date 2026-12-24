@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"reflect"
 	"slices"
@@ -345,30 +346,39 @@ type chunk struct {
 // one netlink transaction of messages with at most MaxChunk elements. Only
 // if the socket buffers cannot hold the transaction or its acks (obied
 // lacks CAP_NET_ADMIN in the initial user namespace to enlarge them) is
-// it split; the next pass corrects a partial result.
+// it split; the next pass corrects a partial result. Entries that are
+// renewed shortly before they expire come first, in transactions of their
+// own.
 func (b *Backend) Apply(ctx context.Context, add, remove []enforce.Entry) error {
-	chunks, err := b.chunks(add, remove)
-	if err != nil || len(chunks) == 0 {
+	groups, err := b.groups(add, remove)
+	if err != nil || len(groups) == 0 {
 		return err
 	}
-	total := batchOverhead
-	for _, c := range chunks {
-		total += c.size
+	total, messages := 0, 0
+	for _, g := range groups {
+		size := batchOverhead
+		for _, c := range g {
+			size += c.size
+		}
+		total, messages = max(total, size), max(messages, len(g))
 	}
 	var bufs buffers
 	conn, err := b.newConn(ctx, nftables.AsLasting(), nftables.WithSockOptions(func(c *netlink.Conn) error {
 		var err error
-		bufs, err = growBuffers(c, total, len(chunks))
+		bufs, err = growBuffers(c, total, messages)
 		return err
 	}))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.CloseLasting() }()
-	txs := split(chunks, bufs.send-sndbufReserve, (bufs.recv-rcvbufReserve)/ackSize)
-	if len(txs) > 1 {
+	var txs [][]chunk
+	for _, g := range groups {
+		txs = append(txs, split(g, bufs.send-sndbufReserve, (bufs.recv-rcvbufReserve)/ackSize)...)
+	}
+	if len(txs) > len(groups) {
 		b.log.Warn("nftables: the socket buffers cannot hold the whole change; applying it in several transactions",
-			"transactions", len(txs), "bytes", total, "messages", len(chunks), "send_buffer", bufs.send, "receive_buffer", bufs.recv)
+			"transactions", len(txs), "bytes", total, "messages", messages, "send_buffer", bufs.send, "receive_buffer", bufs.recv)
 	}
 	for i, tx := range txs {
 		if err := ctx.Err(); err != nil {
@@ -391,32 +401,81 @@ func (b *Backend) Apply(ctx context.Context, add, remove []enforce.Entry) error 
 	return nil
 }
 
-// chunks maps the removals, then the additions, to element messages per
-// set of at most MaxChunk elements and maxChunkBytes.
-func (b *Backend) chunks(add, remove []enforce.Entry) ([]chunk, error) {
+// renewBatch is the most entries about to expire that one transaction
+// renews. An emergency stop waits for the one in progress, and these take
+// the kernel longer than others.
+const renewBatch = 5000
+
+// groups maps the change to the messages of each of its transactions.
+//
+// An entry in both add and remove with less than enforce.ExpiryTolerance
+// left may be gone when the kernel comes to its removal, which would fail
+// the transaction, and adding it without the removal leaves its timeout on
+// kernels before Linux 6.12. So it is added, removed and added: the first
+// addition does nothing unless the entry is gone. The entries renewed that
+// way overlap no other one of the change, so they need not share its
+// transaction.
+func (b *Backend) groups(add, remove []enforce.Entry) ([][]chunk, error) {
 	now := b.opts.Now()
+	dying := map[netip.Prefix]bool{}
+	for _, e := range remove {
+		if e.Expires.Sub(now) < enforce.ExpiryTolerance {
+			dying[e.Prefix] = true
+		}
+	}
+	var renew, others []enforce.Entry
+	renewed := map[netip.Prefix]bool{}
+	for _, e := range add {
+		if dying[e.Prefix] {
+			renew = append(renew, e)
+			renewed[e.Prefix] = true
+		} else {
+			others = append(others, e)
+		}
+	}
+	remove = slices.DeleteFunc(slices.Clone(remove), func(e enforce.Entry) bool { return renewed[e.Prefix] })
+	var groups [][]chunk
+	for batch := range slices.Chunk(renew, renewBatch) {
+		g, err := b.chunks(now, change{entries: batch}, change{entries: batch, del: true}, change{entries: batch})
+		if err != nil {
+			return nil, err
+		}
+		groups = append(groups, g)
+	}
+	g, err := b.chunks(now, change{entries: remove, del: true}, change{entries: others})
+	if err == nil && len(g) > 0 {
+		groups = append(groups, g)
+	}
+	return groups, err
+}
+
+// change is a step of a transaction: entries to add or, with del, to delete.
+type change struct {
+	entries []enforce.Entry
+	del     bool
+}
+
+// chunks maps the changes, in order, to element messages per set of at most
+// MaxChunk elements and maxChunkBytes.
+func (b *Backend) chunks(now time.Time, changes ...change) ([]chunk, error) {
 	t := table()
 	var chunks []chunk
-	for _, del := range []bool{true, false} {
-		entries := add
-		if del {
-			entries = remove
-		}
+	for _, ch := range changes {
 		for _, f := range families {
 			set := newSet(t, f)
 			var cur []nftables.SetElement
 			size := messageOverhead
 			emit := func() {
 				if len(cur) > 0 {
-					chunks = append(chunks, chunk{set: set, del: del, elems: cur, size: size})
+					chunks = append(chunks, chunk{set: set, del: ch.del, elems: cur, size: size})
 					cur, size = nil, messageOverhead
 				}
 			}
-			for _, e := range entries {
+			for _, e := range ch.entries {
 				if e.Prefix.Addr().Is4() != (f.set == SetV4) {
 					continue
 				}
-				elems, err := elementsOf(e, del, now)
+				elems, err := elementsOf(e, ch.del, now)
 				if err != nil {
 					return nil, err
 				}

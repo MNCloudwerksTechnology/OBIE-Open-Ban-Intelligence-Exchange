@@ -417,22 +417,145 @@ func TestKernelExpiresEntries(t *testing.T) {
 	assertEntries(t, list(t, b), []enforce.Entry{wide, entry("2001:db8::/64", time.Hour)})
 }
 
-// TestReAddUpdatesTheTimeout: adding an applied entry again renews it
-// without a removal, which the reconciler relies on for entries about to
-// expire.
-func TestReAddUpdatesTheTimeout(t *testing.T) {
+// TestRenewNearExpiry: an applied entry about to expire is replaced with its
+// new expiry, also if it expires before the change reaches the kernel. Kernels
+// before Linux 6.12 leave the timeout of an entry that is only added again.
+func TestRenewNearExpiry(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		wait time.Duration
+	}{{"still applied", 0}, {"expired meanwhile", 700 * time.Millisecond}} {
+		t.Run(tt.name, func(t *testing.T) {
+			b := newBackend(t, false)
+			ctx := context.Background()
+			if err := b.Setup(ctx); err != nil {
+				t.Fatal(err)
+			}
+			prefixes := []string{"192.0.2.1/32", "192.0.2.2/32", "198.51.100.0/24", "2001:db8::1/128", "2001:db8:1::/48", "255.255.255.255/32"}
+			var add []enforce.Entry
+			for _, p := range prefixes {
+				add = append(add, entry(p, 600*time.Millisecond))
+			}
+			lasting := entry("203.0.113.0/24", time.Hour)
+			if err := b.Apply(ctx, append(add, lasting), nil); err != nil {
+				t.Fatal(err)
+			}
+			have := list(t, b)
+			if len(have) != len(prefixes)+1 {
+				t.Fatalf("applied %v", have)
+			}
+			var renewed, dying []enforce.Entry
+			for _, e := range have {
+				if e.Prefix != lasting.Prefix {
+					dying = append(dying, e)
+					renewed = append(renewed, entry(e.Prefix.String(), time.Hour))
+				}
+			}
+			time.Sleep(tt.wait)
+			if err := b.Apply(ctx, renewed, dying); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			time.Sleep(time.Second)
+			assertEntries(t, list(t, b), append(renewed, lasting))
+		})
+	}
+}
+
+// TestRenewWithoutAGap sends from blocked addresses and ranges past the old
+// end of their blocks: nothing gets through while they are renewed, and
+// every packet is counted.
+func TestRenewWithoutAGap(t *testing.T) {
 	b := newBackend(t, false)
+	for _, args := range [][]string{{"link", "set", "lo", "up"}, {"addr", "add", "2001:db8:1::1/128", "dev", "lo", "nodad"}} {
+		if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil { // #nosec G204 -- fixed arguments.
+			testrights.Missing(t, "ip %v: %v %s", args, err, out)
+		}
+	}
 	ctx := context.Background()
 	if err := b.Setup(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, ttl := range []time.Duration{1500 * time.Millisecond, time.Hour} {
-		if err := b.Apply(ctx, []enforce.Entry{entry("192.0.2.1/32", ttl), entry("198.51.100.0/24", ttl)}, nil); err != nil {
-			t.Fatalf("Apply with %v: %v", ttl, err)
+	// The prefixes, and an address in each that sends to itself.
+	sources := map[string]string{"127.0.0.2/32": "127.0.0.2", "127.1.0.0/16": "127.1.0.1", "::1/128": "::1", "2001:db8:1::/48": "2001:db8:1::1"}
+	type flow struct {
+		in  net.PacketConn
+		out net.Conn
+	}
+	var flows []flow
+	for _, addr := range sources {
+		in, err := net.ListenPacket("udp", net.JoinHostPort(addr, "0"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = in.Close() }()
+		// A new address may not take the first packets of a socket.
+		for tries := 0; ; tries++ {
+			out, err := (&net.Dialer{LocalAddr: &net.UDPAddr{IP: net.ParseIP(addr)}}).Dial("udp", in.LocalAddr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = out.Close() }()
+			if _, err := out.Write([]byte("x")); err != nil {
+				t.Fatal(err)
+			}
+			_ = in.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+			if _, _, err = in.ReadFrom(make([]byte, 8)); err == nil {
+				flows = append(flows, flow{in, out})
+				break
+			} else if tries == 20 {
+				t.Fatalf("no packet from %s arrives before it is blocked: %v", addr, err)
+			}
 		}
 	}
-	time.Sleep(2 * time.Second)
-	assertEntries(t, list(t, b), []enforce.Entry{entry("192.0.2.1/32", time.Hour-2*time.Second), entry("198.51.100.0/24", time.Hour-2*time.Second)})
+	var entries []enforce.Entry
+	for p := range sources {
+		entries = append(entries, entry(p, 1500*time.Millisecond))
+	}
+	if err := b.Apply(ctx, entries, nil); err != nil {
+		t.Fatal(err)
+	}
+	var sent uint64
+	send := func(d time.Duration) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			for _, f := range flows {
+				if _, err := f.out.Write([]byte("x")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sent++
+		}
+	}
+	send(700 * time.Millisecond)
+	have := list(t, b)
+	first := b.Reading()
+	var renewed []enforce.Entry
+	for _, e := range have {
+		if e.Dropped.Packets != sent {
+			t.Errorf("%s dropped %d packets of %d", e.Prefix, e.Dropped.Packets, sent)
+		}
+		renewed = append(renewed, entry(e.Prefix.String(), time.Hour))
+	}
+	before := sent
+	if err := b.Apply(ctx, renewed, have); err != nil {
+		t.Fatal(err)
+	}
+	send(1500 * time.Millisecond)
+	for _, e := range list(t, b) {
+		if e.Dropped.Packets != sent-before {
+			t.Errorf("%s dropped %d packets of %d since it was renewed", e.Prefix, e.Dropped.Packets, sent-before)
+		}
+	}
+	last, n := b.Reading(), 2*(sent-before)
+	if got4, got6 := last.IPv4.Packets-first.IPv4.Packets, last.IPv6.Packets-first.IPv6.Packets; got4 != n || got6 != n {
+		t.Errorf("the rules dropped %d and %d packets since then, want %d", got4, got6, n)
+	}
+	for _, f := range flows {
+		_ = f.in.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
+		if _, _, err := f.in.ReadFrom(make([]byte, 8)); err == nil {
+			t.Errorf("a packet from %s got through", f.in.LocalAddr())
+		}
+	}
 }
 
 // TestBlocksTraffic sends UDP over the loopback from a blocked source and
@@ -734,6 +857,38 @@ func TestDormantTableIsReplaced(t *testing.T) {
 	}
 	if tbl, err := findTable(conn); err != nil || tbl.Flags != 0 {
 		t.Errorf("table after Setup: %+v %v", tbl, err)
+	}
+}
+
+// TestRenew100kNearExpiry renews 100k entries that are all about to expire,
+// each of which takes an addition more than in TestReplaceAndRemove100k.
+func TestRenew100kNearExpiry(t *testing.T) {
+	b := newBackend(t, false)
+	ctx := context.Background()
+	if err := b.Setup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	old := entries100k()
+	if err := b.Apply(ctx, old, nil); err != nil {
+		t.Fatal(err)
+	}
+	dying, renewed := slices.Clone(old), slices.Clone(old)
+	for i := range old {
+		dying[i].Expires = time.Now().Add(time.Second)
+		renewed[i].Expires = old[i].Expires.Add(time.Hour)
+	}
+	start := time.Now()
+	if err := b.Apply(ctx, renewed, dying); err != nil {
+		t.Fatalf("renew all: %v", err)
+	}
+	took := time.Since(start)
+	t.Logf("renewed %d entries in %v", len(renewed), took)
+	if took >= 5*time.Second {
+		t.Errorf("renewing 100k entries took %v, want < 5s", took)
+	}
+	got := list(t, b)
+	if len(got) != len(renewed) || !got[0].Expires.After(old[0].Expires) || !got[len(got)-1].Expires.After(old[0].Expires) {
+		t.Fatalf("after renewing: %d entries, first %v, last %v", len(got), got[0], got[len(got)-1])
 	}
 }
 

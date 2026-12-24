@@ -28,6 +28,25 @@ type keptDecision struct {
 type keptSet struct {
 	items []keptDecision
 	index map[string]int
+	// counts are those of the items, kept up to date so that a change of
+	// one of many decisions does not cost a pass over all of them.
+	counts Counts
+}
+
+// count adds k to the counts or, with sign -1, takes it out.
+func (s *keptSet) count(k *keptDecision, sign int) {
+	if n := s.counts.Decisions[k.d.State] + sign; n > 0 {
+		if s.counts.Decisions == nil {
+			s.counts.Decisions = make(map[State]int, len(States))
+		}
+		s.counts.Decisions[k.d.State] = n
+	} else {
+		delete(s.counts.Decisions, k.d.State)
+	}
+	if n := len(k.held); n > 0 {
+		s.counts.Indicators += sign
+		s.counts.Verdicts += sign * n
+	}
 }
 
 // len returns the number of kept decisions.
@@ -47,7 +66,9 @@ func (s *keptSet) get(key string) (*keptDecision, bool) {
 // under key, replacing a kept one.
 func (s *keptSet) put(key string, d Decision, held []heldVerdict, contributors []keptContributor) {
 	if k, ok := s.get(key); ok {
+		s.count(k, -1)
 		k.d, k.held, k.contributors = d, held, contributors
+		s.count(k, 1)
 		return
 	}
 	if s.index == nil {
@@ -56,6 +77,7 @@ func (s *keptSet) put(key string, d Decision, held []heldVerdict, contributors [
 	prefix, _ := sovereignty.PrefixOf(d.Indicator)
 	s.index[key] = len(s.items)
 	s.items = append(s.items, keptDecision{key: key, d: d, prefix: prefix, held: held, contributors: contributors})
+	s.count(&s.items[len(s.items)-1], 1)
 }
 
 // remove drops the decision with key, moving the last one into its place.
@@ -64,6 +86,7 @@ func (s *keptSet) remove(key string) {
 	if !ok {
 		return
 	}
+	s.count(&s.items[i], -1)
 	last := len(s.items) - 1
 	if i != last {
 		s.items[i] = s.items[last]

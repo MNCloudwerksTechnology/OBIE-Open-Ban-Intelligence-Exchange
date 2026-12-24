@@ -72,8 +72,10 @@ a date. **No plan yet** means nobody has planned it.
   checked with systemd 255 (Ubuntu 24.04). Without systemd, you have to
   start the node yourself; no guide covers that yet.
 - **A Linux kernel with nftables**, only for blocking in enforce mode. The
-  `nft` command is not needed. Blocking is tested on Linux 7.0, the
-  kernel of the test machine.
+  `nft` command is not needed. Blocking is tested on Linux 5.15, 6.1, 6.8,
+  6.12 and 7.0, the kernels of Ubuntu 22.04, Debian 12, Ubuntu 24.04,
+  Debian 13 and the test machine
+  ([limits](guides/nftables.md#what-obied-creates)).
 - **Docker**, only for the container image, the sandbox or the three-node lab.
 
 ### Privileges

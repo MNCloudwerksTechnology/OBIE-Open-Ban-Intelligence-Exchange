@@ -78,6 +78,48 @@ NVMe SSD with ext4, 1,000 events one after another:
 On your disk: `TMPDIR=<directory on it> go test -run '^$' -bench BenchmarkPut
 -benchtime 1000x ./internal/store`.
 
+## How many attacks a node can report
+
+How fast does a node take new reports of its own, and does that depend on how
+many it has reported already? Measured on 2026-12-24 on a virtual machine with
+two processor cores (of an AMD Ryzen 9 7950X3D) and Debian 13, in enforce mode
+with nftables and three connected peers, the store and the firewall limited to
+75,000 entries. The reports, each on another address, came over the admin
+socket, in the last row through `obiectl`:
+
+| Own reports held | none | 10,000 | 50,000 |
+|---|---:|---:|---:|
+| As fast as possible, 8 at a time | 1,870/s | 1,620/s | 1,120/s |
+| As fast as possible, one after another | 1,680/s | 1,430/s | 870/s |
+| Offered 250/s: accepted | 250/s | 250/s | 249/s |
+| Processor meanwhile (100 % is one core) | 25 % | 45 % | 100 % |
+| `obiectl report`, one after another | 101/s | 106/s | 74/s |
+
+- **A script that runs `obiectl` for one address after the other** gets no
+  further than about 100 a second, however few reports the node holds: each run
+  starts a program. Run several at a time, or use the
+  [admin API](automation.md) over one connection.
+- **The disk comes first on most servers.** Each report is
+  [synced](#cost-of-durable-writes) before it is confirmed, one after the other.
+  The virtual disk here took 0.36 ms for that. An SSD that takes 2.3 ms allows
+  about 430 a second, whatever else the table says.
+- **More blocks cost more processor time.** While reports come in, the node
+  brings the firewall up to date up to four times a second, and every time it
+  reads and compares all entries. With 50,000 blocks that keeps about one core
+  busy, which on two cores the reports have to share.
+- **Before, the rate fell further:** with 50,000 reports to between 490 and
+  720 a second, 8 at a time. The node counted all its decisions anew for its
+  metrics after every report, and sorted the blocks in a slow way.
+- **On a 1 GB server** the limits that `obied setup` proposes allow 26,000
+  verdicts. Once 50,000 were reported, every new one replaced an older one, and
+  little memory was left to spare: the node took 400 to 470 a second, and
+  250 a second kept one and a half cores busy.
+- **Blocks here come first, peers later.** The node blocks a reported address
+  at once, and sends its reports to its peers at the pace they accept, 8 a
+  second by default
+  ([events waiting to be sent](monitoring.md#events-waiting-to-be-sent)). In a
+  large attack that pace decides when peers hear of an address, not this rate.
+
 ## Graceful degradation
 
 - A full or read-only disk stops the store, not the node: it runs, enforces
@@ -344,7 +386,6 @@ reason categories, eight publishers — for a page of 50:
 | Search for an address (it and the networks around it) | 4–6 µs | 6 KiB |
 | Search for a /16 network | 13–15 ms | 34 KiB |
 | A filter on the range, e.g. IPv4 only | 16 ms | 34 KiB |
-| For comparison: the engine's own pass after every evaluation (metrics) | 11 ms | — |
 
 The firewall filter (*Applied by the firewall* or *Not applied*) asks the
 reconciler's last pass for every decision: 31 ns per decision with
@@ -355,7 +396,7 @@ the first. The list is read when the page opens, never refreshed on its
 own. Reproduce with:
 
 ```sh
-go test ./internal/decision -run '^$' -bench 'BenchmarkBrowse|BenchmarkPublishMetrics' -benchtime 30x
+go test ./internal/decision -run '^$' -bench BenchmarkBrowse -benchtime 30x
 go test ./internal/enforce -run '^$' -bench BenchmarkSnapshotApplies
 ```
 

@@ -3,6 +3,7 @@ package enforce
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -147,5 +148,16 @@ func TestObserveModeWithEngine(t *testing.T) {
 	g.SetMode(config.ModeEnforce)
 	if n := c.take(); n != 1 {
 		t.Errorf("notified %d times, want 1", n)
+	}
+}
+
+// BenchmarkGateBlocks reads 50,000 blocks, as every pass does.
+func BenchmarkGateBlocks(b *testing.B) {
+	g := NewGate(config.ModeEnforce, nil, slog.New(slog.DiscardHandler))
+	for i := range 50_000 {
+		g.Handle(block(fmt.Sprintf("10.%d.%d.%d", i>>16, i>>8&255, i&255), decision.ChangeAdded, time.Now().Add(time.Hour)))
+	}
+	for b.Loop() {
+		g.Blocks()
 	}
 }

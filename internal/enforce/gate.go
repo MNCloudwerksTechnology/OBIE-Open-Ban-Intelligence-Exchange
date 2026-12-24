@@ -49,13 +49,25 @@ func (g *Gate) Mode() config.Mode {
 // Blocks returns the current block decisions, expired ones included,
 // ordered by indicator key.
 func (g *Gate) Blocks() []decision.Decision {
+	// The keys are sorted instead of the decisions, which are large and
+	// would each build their key for every comparison: this runs in every
+	// pass, over tens of thousands.
+	type place struct {
+		key string
+		at  int
+	}
 	g.mu.Lock()
-	out := make([]decision.Decision, 0, len(g.blocks))
-	for _, d := range g.blocks {
-		out = append(out, d)
+	blocks, order := make([]decision.Decision, 0, len(g.blocks)), make([]place, 0, len(g.blocks))
+	for key, d := range g.blocks {
+		order = append(order, place{key, len(blocks)})
+		blocks = append(blocks, d)
 	}
 	g.mu.Unlock()
-	slices.SortFunc(out, func(a, b decision.Decision) int { return strings.Compare(a.Indicator.Key(), b.Indicator.Key()) })
+	slices.SortFunc(order, func(a, b place) int { return strings.Compare(a.key, b.key) })
+	out := make([]decision.Decision, len(blocks))
+	for i, p := range order {
+		out[i] = blocks[p.at]
+	}
 	return out
 }
 
