@@ -3,9 +3,9 @@
 # fails if the two copies differ. The local `make ci` is the source of truth —
 # this pipeline only runs it (and `make -C website ci` for the website), plus
 # the firewall tests (`make test-privileged`), the reduced routing
-# simulation (`make sim-routing`) and the packaging checks (`make release`, `check-unit`, `image`, `lab-smoke`, `sandbox-check`,
-# `docker-check`, `tutorial-check`, `guides-check`) without publishing
-# anything, and the reduced trust simulation (`make sim-trust`); release.yml
+# simulation (`make sim-routing`) and the packaging checks (`make release`,
+# `check-unit`, `image`, `lab-smoke`, `sandbox-check`, `docker-check`,
+# `tutorial-check`, `guides-check`) without publishing anything, and the reduced trust simulation (`make sim-trust`); release.yml
 # publishes on v* tags, website-release.yml the website image on website-v*
 # tags.
 name: ci
