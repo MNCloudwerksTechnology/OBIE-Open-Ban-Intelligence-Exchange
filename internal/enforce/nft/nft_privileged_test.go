@@ -795,10 +795,20 @@ func TestReplaceAndRemove100k(t *testing.T) {
 	if err := b.Apply(ctx, renewed, old); err != nil {
 		t.Fatalf("replace all: %v", err)
 	}
-	t.Logf("replaced %d entries in %v", len(renewed), time.Since(start))
+	applying := time.Since(start)
+	start = time.Now()
 	got := list(t, b)
-	if len(got) != len(renewed) || got[0].Expires.Sub(renewed[0].Expires).Abs() > enforce.ExpiryTolerance {
-		t.Fatalf("after replace: %d entries, first %v", len(got), got[0])
+	listing := time.Since(start)
+	t.Logf("replaced %d entries in %v, listed them in %v", len(renewed), applying, listing)
+	if len(got) != len(renewed) {
+		t.Fatalf("after replace: %d entries, want %d", len(got), len(renewed))
+	}
+	// The kernel counts time left, not a time of day: from when it adds an
+	// entry, which delays the expiry by at most the time Apply took, to when
+	// it reads the entry, which List counts from its start. On a loaded
+	// machine both take longer than enforce.ExpiryTolerance.
+	if off := got[0].Expires.Sub(renewed[0].Expires); off < -listing-enforce.ExpiryTolerance || off > applying+enforce.ExpiryTolerance {
+		t.Fatalf("after replace: the first entry %v expires %v off, want %v", got[0], off, renewed[0].Expires)
 	}
 	if err := b.Apply(ctx, nil, renewed); err != nil {
 		t.Fatalf("remove all: %v", err)
