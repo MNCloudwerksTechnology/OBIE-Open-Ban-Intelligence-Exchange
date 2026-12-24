@@ -64,6 +64,9 @@ stay bounded on a small VPS (≤ 1 vCPU, 512 MB RAM, 100k active indicators).
   mesh therefore must not treat `accepted` as proof that a revocation is
   legitimate. All writes are serialized by one mutex and applied in a single
   Badger transaction, so each `Put` is atomic.
+  *Extended by [ADR 0037](0037-durable-writes-and-full-disks.md): this
+  node's own events and overrides are synced to disk, and nothing is written
+  while the disk is nearly full.*
 - **Change notifications:** subscribers registered with `Subscribe` receive a
   `Change` (indicator and reason: verdict, revoke, expiry, override) after the
   write committed, whenever the set of active verdicts or the override of an

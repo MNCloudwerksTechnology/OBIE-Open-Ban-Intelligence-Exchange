@@ -38,9 +38,13 @@ No label ever carries an IP address or a [peer ID](../glossary.md#peer-id).
 | `obie_enforcer_skipped_total` | counter | `reason` (`allowlist`, `max_entries`) | Decided blocks newly left out of the backend. |
 | `obie_propagation_delay_seconds` | histogram | | Receipt time minus the creation time of accepted events: to the millisecond from the event's ID (a UUIDv7) when that lies within the second of its `issued_at`, which the protocol gives in whole seconds; else from `issued_at`. The clocks of both nodes count in. |
 | `obie_admin_requests_total` | counter | `endpoint`, `code` | Admin API requests by endpoint pattern (e.g. `POST /v1/reports`; `unmatched` for none) and HTTP status. |
-| `obie_store_events_total` | counter | `result` | Events passed to the store, by outcome; `full` counts verdicts refused because the store was full and they would have expired first. |
+| `obie_store_events_total` | counter | `result` | Events passed to the store, by outcome; `full` counts verdicts refused because the store was full and they would have expired first, `refused` events refused because the disk was full or read-only. |
 | `obie_store_verdict_records` | gauge | | Verdicts the store holds (active, [revoked](../glossary.md#revocation) or expired but not yet swept), bounded by `store.max_indicators`. |
 | `obie_store_evictions_total` | counter | | Stored verdicts evicted, the one expiring first each, to keep the store within `store.max_indicators`. |
+| `obie_store_writable` | gauge | | 1 while the store takes new events, 0 while its disk is full or read-only. |
+| `obie_store_disk_free_bytes` / `obie_store_disk_reserve_bytes` | gauge | | Free space of the file system the store is on, and how much of it the store leaves free; below that it takes no new events. |
+| `obie_audit_failing` | gauge | | 1 while the last audit record could not be written, else 0. |
+| `obie_audit_records_lost_total` | counter | | Audit records that could not be written to `audit.path`. |
 | `obie_gossip_deliveries_total` | counter | | Events from peers that GossipSub accepted and delivered: the first valid copy of each. |
 | `obie_gossip_duplicates_total` | counter | | Copies of an event the node had already seen, dropped by GossipSub before the validator runs; `obie_events_received_total{outcome="duplicate"}` counts only those the store recognises. |
 | `obie_gossip_rejects_total` | counter | `reason` (`validation_failed`, `queue_full`, `throttled`, `signature`, `author`, `blacklisted`, `self_origin`, `other`) | Messages from peers that GossipSub dropped: `validation_failed` are those the validator rejected (`obie_events_received_total` says why), `queue_full` and `throttled` those validation had no room for. |
@@ -61,6 +65,9 @@ rate(obie_events_received_total{outcome=~"invalid_.*"}[5m])  # peers sending gar
 rate(obie_enforcer_apply_total{result="error"}[5m]) > 0      # enforcement failing
 histogram_quantile(0.95, sum by (le) (rate(obie_propagation_delay_seconds_bucket[15m])))
 rate(obie_store_evictions_total[15m]) > 0                    # store full: a flood, or max_indicators too low
+obie_store_writable == 0                                     # disk full or read-only: no new verdicts
+obie_store_disk_free_bytes < 2 * obie_store_disk_reserve_bytes  # soon
+increase(obie_audit_records_lost_total[15m]) > 0             # audit records are missing
 # copies received per event: gossip's duplicate factor
 (rate(obie_gossip_deliveries_total[15m]) + rate(obie_gossip_duplicates_total[15m])) / rate(obie_gossip_deliveries_total[15m])
 rate(obie_gossip_grafts_total[15m]) + rate(obie_gossip_prunes_total[15m])  # mesh churn
@@ -161,6 +168,15 @@ Records follow the Elastic Common Schema (nested objects):
 
 The full set of fields per action is in
 [the golden test file](../../internal/audit/testdata/audit.golden.jsonl).
+
+### Lost records
+
+When a record cannot be written, e.g. on a full disk, it is lost: the node
+goes on, but `obiectl status`, `/readyz` and the self-check report `audit` as
+not ready with the number of records lost, until one is written again. The
+number and `obie_audit_records_lost_total` remain. Each record is on a line
+of its own also after a failure; only a crash or a power loss can leave one
+incomplete line.
 
 ### Rotation
 

@@ -181,6 +181,13 @@ func apiProblem(program, socket string, e *admin.APIError) problem {
 	case http.StatusServiceUnavailable:
 		return problem{id: "node-unavailable", what: msg, why: "the node is still starting, or one of its parts failed",
 			next: []string{"see which part is not ready and why: " + ctl + " status; sudo journalctl -u obied -n 50"}}
+	case http.StatusInsufficientStorage:
+		what, next, _ := strings.Cut(msg, "; ")
+		return problem{id: "node-disk-full", what: "the node cannot store the change: " + what,
+			why: "the node keeps its blocks and goes on by itself once its disk takes writes again; " +
+				"obiectl allow and block work on a full disk, reports and withdrawals do not",
+			next: []string{next, "see where the node keeps its data (node.state_dir) and how full that is: sudo df -h /var/lib/obie",
+				"then check the node: " + ctl + " status"}}
 	case http.StatusInternalServerError:
 		return problem{id: "node-failed", what: msg, next: []string{"see why in the node's log: sudo journalctl -u obied -n 50"}}
 	}

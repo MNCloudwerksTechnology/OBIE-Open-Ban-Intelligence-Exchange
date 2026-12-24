@@ -3,10 +3,14 @@ package cli
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/MNCloudwerksTechnology/obie/internal/config"
 )
 
 // fakeTeardown replaces the nftables teardown for the test, counting calls
@@ -45,6 +49,57 @@ func TestTeardownFirewallOnStop(t *testing.T) {
 			code, _, stderr := runObied(t, "teardown-firewall", "--on-stop", "--config", writeConfig(t, tt.config))
 			if code != ExitOK || *calls != tt.wantCalls || !strings.Contains(stderr, tt.wantErr) {
 				t.Errorf("code %d, calls %d, stderr %q", code, *calls, stderr)
+			}
+		})
+	}
+}
+
+// TestTeardownFollowsTheRunningNode: the setting the node started with
+// decides, whatever the configuration file says when it stops; without a
+// record, the file does.
+func TestTeardownFollowsTheRunningNode(t *testing.T) {
+	const on, off = "enforce:\n  backend: nftables\n  nftables:\n    teardown_on_stop: true\n", "enforce:\n  backend: nftables\n"
+	const broken = on + "trust:\n  default_weight: 8\n"
+	tests := []struct {
+		name          string
+		ran, atStop   string
+		record        string // replaces what the node recorded
+		wantCode      int
+		wantTeardowns int
+	}{
+		{"file broken since the start", on, broken, "", ExitOK, 1},
+		{"file gone", on, "", "", ExitOK, 1},
+		{"switched off since the start", on, off, "", ExitOK, 1},
+		{"switched on since the start", off, on, "", ExitOK, 0},
+		{"off and broken", off, broken, "", ExitOK, 0},
+		{"no record", "", on, "", ExitOK, 1},
+		{"no record and broken", "", broken, "", ExitInvalidConfig, 0},
+		{"half a record", on, off, "tr", ExitOK, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("RUNTIME_DIRECTORY", dir+":/run/other")
+			if tt.ran != "" {
+				cfg, err := config.Load(writeConfig(t, tt.ran))
+				if err != nil {
+					t.Fatal(err)
+				}
+				recordTeardown(cfg, slog.New(slog.DiscardHandler))
+			}
+			if tt.record != "" {
+				if err := os.WriteFile(filepath.Join(dir, teardownRecord), []byte(tt.record), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file := filepath.Join(dir, "missing.yaml")
+			if tt.atStop != "" {
+				file = writeConfig(t, tt.atStop)
+			}
+			calls := fakeTeardown(t, nil)
+			code, _, stderr := runObied(t, "teardown-firewall", "--on-stop", "--config", file)
+			if code != tt.wantCode || *calls != tt.wantTeardowns {
+				t.Errorf("code %d, teardowns %d, want %d and %d; stderr %q", code, *calls, tt.wantCode, tt.wantTeardowns, stderr)
 			}
 		})
 	}

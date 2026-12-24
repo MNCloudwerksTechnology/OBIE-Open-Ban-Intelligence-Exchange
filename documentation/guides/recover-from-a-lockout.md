@@ -179,5 +179,6 @@ Reason:                operator force-allow override on ipv4:85.10.3.30 (note: "
 
 To lift every block with a plain `sudo systemctl stop obied` next time,
 set `enforce.nftables.teardown_on_stop: true`
-([configuration](../operations/configuration.md#enforce)). Keep a way into
+([configuration](../operations/configuration.md#enforce)) and restart the node
+once: the setting it was started with decides. Keep a way into
 the server that does not depend on its network.

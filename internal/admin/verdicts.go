@@ -392,7 +392,8 @@ func indicatorResponse(ind obieproto.Indicator, events []*obieproto.Event, self 
 }
 
 // writeServiceError answers a failed verdict service call: 400, 422 and 404
-// with the explanation, 500 for anything else.
+// with the explanation, 507 for a full or read-only disk, 500 for anything
+// else.
 func writeServiceError(w http.ResponseWriter, action string, err error, log *slog.Logger) {
 	switch {
 	case errors.Is(err, verdicts.ErrInvalid):
@@ -403,8 +404,23 @@ func writeServiceError(w http.ResponseWriter, action string, err error, log *slo
 		http.Error(w, err.Error(), http.StatusNotFound)
 	default:
 		log.Error("verdict request failed", "action", action, "error", err)
+		if writeStorageError(w, err) {
+			return
+		}
 		http.Error(w, action+" failed; see the obied log", http.StatusInternalServerError)
 	}
+}
+
+// writeStorageError answers a change the node could not store because its
+// disk is full or read-only with 507 and the reason, and reports whether err
+// was that.
+func writeStorageError(w http.ResponseWriter, err error) bool {
+	var space *store.SpaceError
+	if !errors.As(err, &space) {
+		return false
+	}
+	http.Error(w, space.Error(), http.StatusInsufficientStorage)
+	return true
 }
 
 func writeJSONStatus(w http.ResponseWriter, status int, v any, log *slog.Logger) {

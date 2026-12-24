@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,47 +22,43 @@ const OverrideRetention = 7 * 24 * time.Hour
 
 // SetOverride stores or replaces an override; see Store. The indicator is
 // normalized, CreatedAt defaults to now and ExpiresAt is truncated to whole
-// seconds. An expired override it replaces is kept as expired.
+// seconds. An expired override it replaces is kept as expired. The override
+// is on disk when SetOverride returns, also while the disk is full (ADR
+// 0037).
 func (s *DB) SetOverride(o Override) error {
 	now := s.opts.Now()
 	if err := normalizeOverride(&o, now); err != nil {
 		return err
 	}
-	data, err := json.Marshal(o)
-	if err != nil {
-		return err
-	}
 	indicator := o.Indicator.Key()
-	key := overrideKey(indicator)
-
 	s.writeMu.Lock()
-	err = s.update(func(txn *badger.Txn) error {
-		old, err := deleteOverride(txn, key)
-		switch {
-		case errors.Is(err, ErrNotFound):
-		case err != nil:
-			return err
-		case !old.Active(now):
-			if err := archiveOverride(txn, &old); err != nil {
-				return err
-			}
-		}
-		e := badger.NewEntry(key, data)
-		if o.ExpiresAt.IsZero() {
-			return txn.SetEntry(e)
-		}
-		e.ExpiresAt = badgerExpiry(o.ExpiresAt.Add(OverrideRetention))
-		if err := txn.SetEntry(e); err != nil {
-			return err
-		}
-		return txn.Set(expiryKey(o.ExpiresAt, key), nil)
-	})
+	changed, err := s.changeOverride(indicator, &o, now)
 	s.writeMu.Unlock()
+	if changed {
+		s.notify([]Change{{Key: indicator, Reason: ReasonOverride}})
+	}
 	if err != nil {
 		return fmt.Errorf("set override %s: %w", indicator, err)
 	}
-	s.notify([]Change{{Key: indicator, Reason: ReasonOverride}})
 	return nil
+}
+
+// changeOverride makes o the override on indicator, or removes it if o is
+// nil, on disk: in the database, or in the journal while the disk is full.
+// It reports whether the change took effect, which it also does if only
+// syncing it failed. Callers hold writeMu.
+func (s *DB) changeOverride(indicator string, o *Override, now time.Time) (changed bool, err error) {
+	if err := s.writable(); err != nil {
+		var space *SpaceError
+		if errors.As(err, &space) {
+			err = s.journalOverride(err, indicator, o)
+		}
+		return err == nil, err
+	}
+	if err := s.update(func(txn *badger.Txn) error { return replaceOverride(txn, indicator, o, now) }); err != nil {
+		return false, err
+	}
+	return true, s.sync()
 }
 
 // CheckOverride returns the error SetOverride would return at now for an
@@ -101,14 +96,23 @@ func normalizeOverride(o *Override, now time.Time) error {
 
 // Override returns the override in effect for an indicator; see Store.
 func (s *DB) Override(indicatorKey string, now time.Time) (Override, error) {
+	pending, changed := s.pendingOverrides()[indicatorKey]
 	var o Override
 	err := s.view(func(txn *badger.Txn) error {
+		if changed {
+			return nil
+		}
 		var err error
 		o, err = getOverride(txn, overrideKey(indicatorKey))
 		return err
 	})
-	if err != nil {
+	switch {
+	case err != nil:
 		return Override{}, err
+	case changed && pending == nil:
+		return Override{}, ErrNotFound
+	case changed:
+		o = *pending
 	}
 	if !o.Active(now) {
 		return Override{}, ErrNotFound
@@ -117,40 +121,62 @@ func (s *DB) Override(indicatorKey string, now time.Time) (Override, error) {
 }
 
 // DeleteOverride removes an override; see Store. An expired override is
-// none: it is left for the sweep, which keeps it as expired.
+// none: it is left for the sweep, which keeps it as expired. The deletion is
+// on disk when DeleteOverride returns; if only that failed, it returns true
+// and the error.
 func (s *DB) DeleteOverride(indicatorKey string) (bool, error) {
 	now := s.opts.Now()
 	s.writeMu.Lock()
-	err := s.update(func(txn *badger.Txn) error {
-		key := overrideKey(indicatorKey)
-		if o, err := getOverride(txn, key); err != nil || !o.Active(now) {
-			return cmp.Or(err, ErrNotFound)
-		}
-		_, err := deleteOverride(txn, key)
-		return err
-	})
-	s.writeMu.Unlock()
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return false, nil
-	case err != nil:
-		return false, fmt.Errorf("delete override %s: %w", indicatorKey, err)
+	_, err := s.Override(indicatorKey, now)
+	deleted := false
+	if err == nil {
+		deleted, err = s.changeOverride(indicatorKey, nil, now)
 	}
-	s.notify([]Change{{Key: indicatorKey, Reason: ReasonOverride}})
-	return true, nil
+	s.writeMu.Unlock()
+	if deleted {
+		s.notify([]Change{{Key: indicatorKey, Reason: ReasonOverride}})
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return deleted, fmt.Errorf("delete override %s: %w", indicatorKey, err)
+	}
+	return deleted, nil
 }
 
 // Overrides returns all overrides in effect; see Store.
 func (s *DB) Overrides(now time.Time) ([]Override, error) {
 	var out []Override
+	pending := s.pendingOverrides()
 	err := s.view(func(txn *badger.Txn) error {
-		return walkOverrides(txn, prefixOverride, func(o *Override) {
+		return walkCurrent(txn, pending, func(o *Override) {
 			if o.Active(now) {
 				out = append(out, *o)
 			}
 		})
 	})
+	if len(pending) > 0 {
+		sortOverrides(out)
+	}
 	return out, err
+}
+
+func sortOverrides(list []Override) {
+	slices.SortFunc(list, func(a, b Override) int { return strings.Compare(a.Indicator.Key(), b.Indicator.Key()) })
+}
+
+// walkCurrent calls fn with the latest override of every indicator, expired
+// or not: those of the journal, and those of the database it does not
+// change.
+func walkCurrent(txn *badger.Txn, pending map[string]*Override, fn func(*Override)) error {
+	for _, o := range pending {
+		if o != nil {
+			fn(o)
+		}
+	}
+	return walkOverrides(txn, prefixOverride, func(o *Override) {
+		if _, changed := pending[o.Indicator.Key()]; !changed {
+			fn(o)
+		}
+	})
 }
 
 // ExpiredOverrides returns the overrides that expired before now and are
@@ -158,9 +184,10 @@ func (s *DB) Overrides(now time.Time) ([]Override, error) {
 // the sweep moved, and those it has not reached yet (ADR 0024).
 func (s *DB) ExpiredOverrides(now time.Time) ([]Override, error) {
 	var out []Override
+	pending := s.pendingOverrides()
 	err := s.view(func(txn *badger.Txn) error {
 		unswept := map[string]bool{}
-		err := walkOverrides(txn, prefixOverride, func(o *Override) {
+		err := walkCurrent(txn, pending, func(o *Override) {
 			if !o.Active(now) {
 				unswept[o.Indicator.Key()] = true
 				out = append(out, *o)
@@ -176,7 +203,7 @@ func (s *DB) ExpiredOverrides(now time.Time) ([]Override, error) {
 			}
 		})
 	})
-	slices.SortFunc(out, func(a, b Override) int { return strings.Compare(a.Indicator.Key(), b.Indicator.Key()) })
+	sortOverrides(out)
 	return out, err
 }
 

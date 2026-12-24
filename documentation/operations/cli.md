@@ -232,11 +232,13 @@ out or before you uninstall OBIE. Stop the node first, or in enforce mode
 it puts its blocks back.
 
 With --on-stop, as the systemd unit's ExecStopPost, it only removes the
-table if enforce.nftables.teardown_on_stop is true in the configuration.
+table if the node ran with enforce.nftables.teardown_on_stop. The node
+records that when it starts, so a mistake made in the configuration file
+since then does not keep the blocks; without a record the file decides.
 
 | Flag | What it does |
 |------|--------------|
-| `--config file` | path to the YAML configuration file, read with --on-stop (default: /etc/obie/obie.yaml) |
+| `--config file` | path to the YAML configuration file, read with --on-stop if the node left no record of its setting (default: /etc/obie/obie.yaml) |
 | `--on-stop` | only remove the table if enforce.nftables.teardown_on_stop is true (for ExecStopPost) (default: off) |
 
 Examples:

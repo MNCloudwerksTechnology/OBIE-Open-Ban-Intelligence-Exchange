@@ -41,7 +41,8 @@ func (s storeOverrides) Set(ctx context.Context, ind obieproto.Indicator, action
 	if ttl > 0 {
 		o.ExpiresAt = now.Add(ttl)
 	}
-	if err := s.store.SetOverride(o); err != nil {
+	setErr := s.store.SetOverride(o)
+	if err := setErr; err != nil && !errors.Is(err, store.ErrNotSynced) {
 		if errors.Is(err, store.ErrInvalid) {
 			return admin.OverrideResponse{}, fmt.Errorf("%w: %w", admin.ErrInvalid, err)
 		}
@@ -55,13 +56,14 @@ func (s storeOverrides) Set(ctx context.Context, ind obieproto.Indicator, action
 	rec := audit.OverrideSet(&stored)
 	rec.Origin = audit.OriginOf(ctx)
 	s.audit.Write(rec)
-	return overrideResponse(&stored), nil
+	return overrideResponse(&stored), setErr
 }
 
 func (s storeOverrides) Delete(ctx context.Context, ind obieproto.Indicator) (bool, error) {
 	// The action is only recorded; an override that cannot be read is
 	// deleted all the same.
 	old, _ := s.store.Override(ind.Key(), s.now())
+	// A deletion that could not be synced took effect all the same.
 	deleted, err := s.store.DeleteOverride(ind.Key())
 	if deleted {
 		rec := audit.OverrideRemoved(ind, old.Action)

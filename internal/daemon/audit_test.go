@@ -17,6 +17,7 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/decision"
 	"github.com/MNCloudwerksTechnology/obie/internal/mesh"
+	"github.com/MNCloudwerksTechnology/obie/internal/store"
 	"github.com/MNCloudwerksTechnology/obie/internal/verdicts"
 	"github.com/MNCloudwerksTechnology/obie/pkg/obieproto"
 )
@@ -169,6 +170,27 @@ func TestAuditedVerdicts(t *testing.T) {
 	data, _ := os.ReadFile(path) // #nosec G304 -- test file.
 	if strings.Count(string(data), `"user":{"id":"1000","name":"alice"}`) != 2 || strings.Count(string(data), `"origin":"console"`) != 2 {
 		t.Errorf("audit lacks the origin:\n%s", data)
+	}
+}
+
+// unsyncedOverrides sets overrides, but cannot bring them onto the disk.
+type unsyncedOverrides struct{ store.Store }
+
+func (s unsyncedOverrides) SetOverride(o store.Override) error {
+	return errors.Join(s.Store.SetOverride(o), store.ErrNotSynced)
+}
+
+// TestAuditedOverrideNotSynced: an override that took effect is recorded,
+// although the caller is told that it may not survive a power loss.
+func TestAuditedOverrideNotSynced(t *testing.T) {
+	log, path := startAudit(t)
+	s := storeOverrides{store: unsyncedOverrides{newStore(t)}, now: time.Now, audit: log}
+	ind := obieproto.Indicator{Kind: obieproto.KindIPv4, Value: "198.18.0.1", Scope: "/32"}
+	if _, err := s.Set(context.Background(), ind, admin.ActionForceAllow, 0, ""); !errors.Is(err, store.ErrNotSynced) {
+		t.Errorf("Set = %v, want ErrNotSynced", err)
+	}
+	if got := auditEntries(t, path); len(got) != 1 || got[0] != "override-set ipv4:198.18.0.1" {
+		t.Errorf("audit = %q, want the override", got)
 	}
 }
 

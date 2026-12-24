@@ -22,6 +22,9 @@ import (
 // Name is the subsystem name of the store.
 const Name = "store"
 
+// DirName is the name of the database directory in node.state_dir.
+const DirName = "db"
+
 // Errors returned by the store.
 var (
 	// ErrNotFound is returned when an event or override does not exist or
@@ -29,6 +32,9 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrClosed is returned when the database is not open.
 	ErrClosed = errors.New("store is not open")
+	// ErrNotSynced is returned for a change that took effect, but could not
+	// be brought onto the disk.
+	ErrNotSynced = errors.New("it took effect, but may not survive a power loss")
 	// ErrInvalid is returned for events or overrides the store cannot hold.
 	ErrInvalid = errors.New("invalid")
 	// errCorrupt marks a stored value that cannot be decoded.
@@ -45,7 +51,10 @@ type Store interface {
 	// ignored (accepted is false, err is nil). A revocation of a verdict the
 	// store has not seen yet is accepted and held until it expires; it takes
 	// effect only if the verdict arrives from the same publisher for the same
-	// indicator, and is counted as ignored otherwise.
+	// indicator, and is counted as ignored otherwise. An event of this node
+	// is on disk when Put returns; if only that failed, Put returns true and
+	// the error. While the disk is full or read-only, Put stores nothing and
+	// returns an error matching ErrDiskFull or ErrReadOnly (ADR 0037).
 	Put(ev *obieproto.Event) (accepted bool, err error)
 	// Get returns the stored, unexpired event with the given ID or
 	// ErrNotFound.
@@ -66,7 +75,9 @@ type Store interface {
 	// removes the subscription.
 	Subscribe(fn func(Change)) (unsubscribe func())
 
-	// SetOverride stores or replaces the operator override of an indicator.
+	// SetOverride stores or replaces the operator override of an indicator,
+	// on disk when it returns. It works while the disk is full, but not
+	// while it is read-only.
 	SetOverride(o Override) error
 	// Override returns the override of the indicator that is in effect at
 	// now or ErrNotFound.
@@ -192,4 +203,7 @@ type Stats struct {
 	Full uint64
 	// Evicted counts stored verdicts evicted to make room.
 	Evicted uint64
+	// Refused counts events not stored because the disk was full or
+	// read-only.
+	Refused uint64
 }
