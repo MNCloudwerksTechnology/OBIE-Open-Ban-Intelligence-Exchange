@@ -138,7 +138,9 @@ func (r *run) jailFindings(client string, lookErr error) []finding {
 		jails = warn(fmt.Sprintf("Fail2Ban's configuration gives %s OBIE's action, but the running jail does not use it yet, "+
 			"so its bans are not reported", strings.Join(stale, ", ")), nextRestartFail2Ban)
 	}
-	return append([]finding{jails}, r.reportFindings(names)...)
+	web := webJails(string(out), names)
+	findings := append([]finding{jails}, r.reportFindings(names, web)...)
+	return append(findings, r.webFindings(web)...)
 }
 
 // command runs a program within commandTimeout.
@@ -169,8 +171,9 @@ var reportMessage = regexp.MustCompile(`^(reported|could not report|could not re
 
 // reportFindings say whether the bans of jails reach the node. The last
 // message of the action about each jail decides: verdicts the node holds may
-// be older than a report that failed, or come from elsewhere.
-func (r *run) reportFindings(jails []string) []finding {
+// be older than a report that failed, or come from elsewhere. web are the
+// jails among them that read a web server's log.
+func (r *run) reportFindings(jails []string, web []webJail) []finding {
 	if r.denied() {
 		return []finding{r.cannotAsk("whether bans reach it")}
 	}
@@ -193,6 +196,7 @@ func (r *run) reportFindings(jails []string) []finding {
 		last, lastOf[m[2]] = message, message
 		arrived = arrived || m[1] == "reported"
 	}
+	banned := bannedProxies(web, lastOf)
 	var failed []finding
 	for _, jail := range jails {
 		message := lastOf[jail]
@@ -213,7 +217,9 @@ func (r *run) reportFindings(jails []string) []finding {
 	}
 	switch {
 	case len(failed) > 0:
-		return failed
+		return append(failed, banned...)
+	case len(banned) > 0:
+		return banned
 	case isRefusedAsIntended(last):
 		return []finding{ok("the last report reached the node, which refused it as intended: " + last)}
 	case last != "":
