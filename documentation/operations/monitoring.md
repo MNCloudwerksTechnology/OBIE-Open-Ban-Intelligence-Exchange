@@ -101,6 +101,7 @@ changes:
 | `block-updated` | A block's expiry, score, publishers or rule changed. |
 | `block-removed` | An indicator is no longer blocked. |
 | `allowed-by-allowlist` | The [allow-list](../glossary.md#allow-list) or a force-allow keeps an indicator with verdicts from being blocked. |
+| `group-limited` | An indicator is not blocked only because the publishers of a [group](federation.md#count-customers-not-servers) count once. Written when that starts, not for every further report. |
 | `override-set` / `override-removed` | The operator set or deleted an [override](../glossary.md#override) (`obiectl allow`, `block`, `unoverride`, or the web console). |
 | `local-report` | This node issued a verdict (`obiectl report`, Fail2Ban, or the web console). |
 | `revocation` | This node revoked one of its verdicts (`obiectl revoke`, or the web console). |
@@ -118,15 +119,16 @@ Records follow the Elastic Common Schema (nested objects):
   `obie.indicator` (e.g. `cidr:203.0.113.0/24`). Records about no address
   (peers, reloads, mode changes) have neither, and no `rule.name`.
 - `rule.name` is `consensus`, `local_autoblock`, `allowlist`,
-  `force_allow`, `force_block`, `local_report` or `revocation`.
+  `force_allow`, `force_block`, `group`, `local_report` or `revocation`.
 - `obie.score`, `obie.threshold` and `obie.publishers` (contributing
-  publishers) are set for decisions; `obie.mode` is the `node.mode` at the
+  publishers, a group once) are set for decisions; `obie.mode` is the `node.mode` at the
   time; `obie.cause` says what triggered a decision change (`verdict`,
   `revoke`, `expiry`, `evict`, `override`, `refresh`, `reload`).
 - `obie.contributors` names the verdicts that count in a block, on every
-  `block-added`, `block-updated` and `block-removed` record: each
+  `block-added`, `block-updated`, `block-removed` and `group-limited` record: each
   publisher's `peer_id`, the trust `weight` and `confidence` it counted
-  with, and the `verdict_id`. A removal names the verdicts of the block
+  with, the `verdict_id` and its `group`, if any. `obie.groups` then sums up
+  each group: its `publishers` that count and the `score` it adds. A removal names the verdicts of the block
   that ended; a force-block without verdicts has `[]`. Each contributor
   adds about 150 bytes to the record. The store keeps a verdict for
   `store.ended_retention` (30 days by default) after it ended, so

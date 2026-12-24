@@ -353,13 +353,15 @@ that changes while the page is open shows the change:
 
 - **Verdicts and score.** Every active verdict, one per publisher: the
   publisher (this node, a named peer or an unnamed one, linking to its
-  peer page), ban or watch, its trust weight and where the weight comes
+  peer page) and its group, ban or watch, its trust weight and where the weight comes
   from (`trust.publishers`, `trust.default_weight` or
   `trust.local_weight`), its confidence, what it adds to the score
   (weight × confidence), whether it counts and if not why (a watch
   verdict, weight 0), its reason and when it expires. Below: the score
   against the threshold and the counting publishers against the quorum,
-  each *reached* or *not reached*, whether local autoblock decides, and
+  each *reached* or *not reached*, how each
+  [group](federation.md#count-customers-not-servers) counts and whether that
+  prevented a block, whether local autoblock decides, and
   the decision engine's summary.
 - **Allow-list and overrides.** The rule that decides, if any, and which
   one: a protected address (never blocked, not even by a force-block), an

@@ -16,6 +16,12 @@ All notable changes to OBIE are recorded in this file. The format follows
   addresses in files of their own; an incomplete or invalid file rejects the
   reload as a whole.
 
+- **Groups.** A trust or roster entry takes an optional `group`. However many
+  publishers of a group report an address, they count once towards the quorum,
+  with their strongest verdict. `obiectl explain`, the console and the audit
+  log (`group-limited`) show when that prevented a block
+  ([ADR 0039](documentation/adr/0039-publisher-groups.md)).
+
 ### Changed
 
 - A reload applies `mesh.bootstrap`: it dials added peers, leaves removed ones

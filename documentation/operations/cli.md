@@ -441,8 +441,10 @@ obiectl explain [--json] <address | range>
 Shows the decision on the address or range and the reason for it: the
 score against the threshold, the number of publishers against the quorum,
 whether local autoblock, the allow-list or an override applies, and one row
-per publisher with its trust weight, confidence and share of the score. The
-address may also be written as an indicator key, such as ipv4:203.0.113.7.
+per publisher with its trust weight, confidence and share of the score.
+Publishers of one group count once; it says how each group counts, and
+whether that prevented a block. The address may also be written as an
+indicator key, such as ipv4:203.0.113.7.
 
 | Flag | What it does |
 |------|--------------|

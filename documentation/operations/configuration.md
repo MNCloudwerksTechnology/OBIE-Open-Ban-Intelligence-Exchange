@@ -93,6 +93,7 @@ peers:
   - peer_id: 12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf
     name: node-0017
     weight: 0.8
+    group: customer-a
   - peer_id: 12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd
     name: hub-1
     weight: 0
@@ -104,6 +105,8 @@ peers:
 - `peer_id`, `name` and `weight` mean the same as in `trust.publishers` and
   are required. A weight of 0 admits a peer to a closed mesh without
   trusting it.
+- `group` is optional: peers with the same group
+  [count once](federation.md#count-customers-not-servers) in a decision.
 - `addresses` are where this node dials the peer, like `mesh.bootstrap`, and
   are never blocked. `/p2p/<peer-id>` at the end may be left out. Without
   addresses the node does not dial the peer; the peer connects to this node.
@@ -112,7 +115,8 @@ peers:
   because a list cut off between two entries would otherwise remove every
   peer after the cut. An intentionally empty list is `peers: []`.
 - **This file wins.** For a peer that `trust.publishers` lists too, the name
-  and weight given there apply; addresses from both add up. Removing a
+  and weight given there apply, and its group if one is given there, else
+  the roster's; addresses from both add up. Removing a
   peer from the roster does not remove what this file says about it.
 - **A peer may be listed once** in all roster files together; a second entry
   is an error.
@@ -130,7 +134,7 @@ How to keep a roster while servers come and go:
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `trust.publishers` | `[]` | reload | The publishers whose verdicts count, each `{peer_id, name, weight}`: `peer_id` is the publisher's peer ID (unique in the list), `name` a label for you (not empty), `weight` between 0 (ignored) and 1 (fully trusted). All three are required. |
+| `trust.publishers` | `[]` | reload | The publishers whose verdicts count, each `{peer_id, name, weight, group}`: `peer_id` is the publisher's peer ID (unique in the list), `name` a label for you (not empty), `weight` between 0 (ignored) and 1 (fully trusted). These three are required. `group` is optional: publishers with the same group [count once](federation.md#count-customers-not-servers). At most 64 bytes, without blanks at its ends; capitals matter. |
 | `trust.default_weight` | `0` | reload | Weight of publishers not listed in `trust.publishers`, 0 to 1. Keep 0: any stranger can create keys. |
 | `trust.local_weight` | `1.0` | reload | Weight of this node's own verdicts, 0 to 1. 0 means the node's own reports only count for its peers. |
 
@@ -138,8 +142,8 @@ How to keep a roster while servers come and go:
 
 | Key | Default | Applied on | Meaning |
 |-----|---------|------------|---------|
-| `decision.threshold` | `1.8` | reload | An address is blocked when its score reaches this value. The score is the sum of weight × confidence over the latest active verdict of each distinct publisher, where only `ban` verdicts count. Greater than 0. |
-| `decision.quorum` | `2` | reload | …and at least this many distinct publishers with a weight above 0 reported it. At least 1. |
+| `decision.threshold` | `1.8` | reload | An address is blocked when its score reaches this value. The score is the sum of weight × confidence over the latest active verdict of each distinct publisher, where only `ban` verdicts count, and of a group only the strongest. Greater than 0. |
+| `decision.quorum` | `2` | reload | …and at least this many distinct publishers with a weight above 0 reported it; a group counts once. At least 1. |
 | `decision.local_autoblock` | `true` | reload | `true`: this node's own `ban` verdicts block without threshold and quorum, so a local detection protects this host at once (only while `trust.local_weight` > 0). |
 | `decision.max_ttl` | `30d` | reload | Longest a block may last from the moment it is decided, whatever the verdicts request. Also caps the TTL of the verdicts this node reports (`obiectl report`, Fail2Ban); that cap only changes on a restart. Greater than 0. |
 | `decision.default_ttl` | `7d` | restart | TTL of the verdicts this node reports without one: `obiectl report` without `--ttl`, permanent Fail2Ban bans. A reload does not apply it, and logs a change as needing a restart. Greater than 0 and at most `decision.max_ttl`. |
