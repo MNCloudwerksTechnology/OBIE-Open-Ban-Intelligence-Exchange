@@ -89,6 +89,9 @@ type Node struct {
 	Mode     Mode   `yaml:"mode"`
 	// ShutdownTimeout bounds the graceful shutdown on SIGTERM/SIGINT.
 	ShutdownTimeout Duration `yaml:"shutdown_timeout"`
+	// MemoryLimit is the memory the node should stay within; 0 for no
+	// limit (ADR 0043).
+	MemoryLimit Size `yaml:"memory_limit"`
 }
 
 // Admin configures the local admin API used by obiectl.
@@ -183,7 +186,24 @@ type Allowlist struct {
 	// Files are absolute paths of files with one IP address or CIDR range
 	// per line; they are read at start and on every reload (SIGHUP).
 	Files []string `yaml:"files"`
+	// Hosts are names whose current addresses are never blocked.
+	Hosts []AllowHost `yaml:"hosts"`
+	// Sets are absolute paths of provider sets (ProviderSet).
+	Sets []string `yaml:"sets"`
+	// RefreshInterval is how often Hosts are resolved and Sets read again.
+	RefreshInterval Duration `yaml:"refresh_interval"`
 }
+
+// AllowHost is a host whose current addresses are never blocked.
+type AllowHost struct {
+	// Name is what the operator calls it, e.g. "main office"; Host is its
+	// DNS name.
+	Name string `yaml:"name,required"`
+	Host string `yaml:"host,required"`
+}
+
+// MinRefreshInterval is the least allowlist.refresh_interval.
+const MinRefreshInterval = Duration(30 * time.Second)
 
 // Enforce configures the enforcement backend.
 type Enforce struct {
@@ -258,7 +278,7 @@ func Default() Config {
 		Roster:    Roster{Files: []string{}},
 		Trust:     Trust{Publishers: []Publisher{}, DefaultWeight: 0, LocalWeight: 1.0},
 		Decision:  Decision{Threshold: 1.8, Quorum: 2, MaxTTL: Duration(30 * day), DefaultTTL: Duration(7 * day), LocalAutoblock: true},
-		Allowlist: Allowlist{CIDRs: []string{}, Files: []string{}},
+		Allowlist: Allowlist{CIDRs: []string{}, Files: []string{}, Hosts: []AllowHost{}, Sets: []string{}, RefreshInterval: Duration(5 * time.Minute)},
 		Enforce:   Enforce{Backend: BackendDryRun, MaxEntries: 100000, ReconcileInterval: Duration(10 * time.Second)},
 		Metrics:   Metrics{Listen: "127.0.0.1:9464"},
 		Console:   Console{Enabled: false, Listen: "127.0.0.1:9465", Actions: true},
