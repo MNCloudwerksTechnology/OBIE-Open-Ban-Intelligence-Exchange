@@ -12,7 +12,8 @@ import (
 // cannot go unnoticed there because the runner does not have what it needs.
 const Env = "OBIE_REQUIRE_TEST_RIGHTS"
 
-// Missing ends the test tb, which lacks what format and args name: it skips it, or fails it where Env is 1.
+// Missing ends the test tb, which lacks what format and args name: it skips
+// it, or fails it where Env is 1.
 func Missing(tb testing.TB, format string, args ...any) {
 	tb.Helper()
 	if os.Getenv(Env) == "1" {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -457,6 +458,26 @@ func TestRewriteWithAFasterWriter(t *testing.T) {
 				t.Error("the file has an empty line")
 			}
 		})
+	}
+}
+
+// TestAnotherStep: a rewrite goes on following the records written meanwhile
+// only while that leaves less to copy at the end.
+func TestAnotherStep(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		n, last int64
+		want    bool
+	}{
+		{"first step", 10 << 20, math.MaxInt64, true},
+		{"catching up", 5 << 20, 10 << 20, true},
+		{"caught up", fewBytes, 10 << 20, false},
+		{"as fast as the copy", 10 << 20, 10 << 20, false},
+		{"faster than the copy", 20 << 20, 10 << 20, false},
+	} {
+		if got := another(tc.n, tc.last); got != tc.want {
+			t.Errorf("%s: another(%d, %d) = %v", tc.name, tc.n, tc.last, got)
+		}
 	}
 }
 

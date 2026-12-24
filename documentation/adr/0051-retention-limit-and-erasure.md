@@ -70,8 +70,9 @@ must obey the limit.
   rewrite each stop at the size the file had when they began, so a node under
   attack, which may write records faster than they can be searched, does not
   keep the command from ending. Later records are copied unsearched, in steps
-  while the node goes on writing; only the last, small step makes records and
-  blocks wait ([#4196](https://openproject.niew.dev/work_packages/4196)).
+  while the node goes on writing, as long as each step is smaller than the one
+  before; only the last one, normally small, makes records and blocks wait
+  ([#4196](https://openproject.niew.dev/work_packages/4196)).
 
 ### The clean exit
 

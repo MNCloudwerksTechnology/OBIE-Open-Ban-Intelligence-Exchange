@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -38,8 +39,9 @@ const (
 	// rotatedFormat is what the node appends to the name of a file it moves
 	// away.
 	rotatedFormat = "20060102T150405Z"
-	// A rewrite follows the records written meanwhile until a step finds at
-	// most fewBytes, or maxSteps times. The rest is copied while they wait.
+	// A rewrite follows the records written meanwhile in up to maxSteps steps,
+	// until one finds at most fewBytes or does not catch up (another). The rest
+	// is copied while they wait.
 	fewBytes = 64 << 10
 	maxSteps = 8
 )
@@ -372,6 +374,7 @@ func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *o
 		kept++
 		return n, err
 	}
+	last := int64(math.MaxInt64)
 	for step := 0; err == nil && gz == nil && step < maxSteps; step++ {
 		var end, n int64
 		if end, err = l.size(src); err != nil {
@@ -380,9 +383,10 @@ func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *o
 		if n, err = follow(end); err != nil || hold == nil {
 			break // nobody writes to a file that was moved away
 		}
-		if err = errors.Join(buf.Flush(), out.Sync()); n <= fewBytes {
+		if err = errors.Join(buf.Flush(), out.Sync()); !another(n, last) {
 			break
 		}
+		last = n
 	}
 	if err == nil && hold != nil {
 		if err = hold(src); err == nil {
@@ -412,6 +416,12 @@ func (l *Log) rewrite(path string, keep func(line []byte) bool, hold func(src *o
 	}
 	return removed, nil
 }
+
+// another reports whether a rewrite takes another step after one that copied n
+// bytes, and the one before it last. If n is not less, records come at least
+// as fast as they are copied: every further step would only leave more for the
+// end, when they wait.
+func another(n, last int64) bool { return n > fewBytes && n < last }
 
 func ignoreMissing(err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
