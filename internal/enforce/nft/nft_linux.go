@@ -548,20 +548,29 @@ func grow(fd, opt, force, want int) (int, error) {
 // Teardown deletes the table inet obie with every entry; a missing table
 // is no error.
 func (b *Backend) Teardown(ctx context.Context) error {
+	_, err := b.Remove(ctx)
+	return err
+}
+
+// Remove is Teardown that also reports whether there was a table to delete.
+func (b *Backend) Remove(ctx context.Context) (removed bool, err error) {
 	conn, err := b.newConn(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	t, err := findTable(conn)
 	if err != nil || t == nil {
-		return err
+		return false, err
 	}
 	conn.DelTable(t)
-	if err := flush(conn); err != nil && !errors.Is(err, unix.ENOENT) {
-		return fmt.Errorf("delete table inet %s: %w", Table, err)
+	switch err := flush(conn); {
+	case errors.Is(err, unix.ENOENT): // somebody else was faster
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("delete table inet %s: %w", Table, err)
 	}
 	b.log.Info("nftables: table inet " + Table + " deleted")
-	return nil
+	return true, nil
 }
 
 // Probe checks, changing nothing, whether obied could program nftables

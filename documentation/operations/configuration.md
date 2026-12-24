@@ -25,11 +25,13 @@ parsed and compared with the built-in default.
   sudo obied --config /etc/obie/obie.yaml --check-config
   ```
 
-- **Reload or restart.** `sudo systemctl reload obied` (SIGHUP) applies the
-  keys marked *reload* at once. Keys marked *restart* need `sudo systemctl
-  restart obied`; a reload logs them as `configuration changes that need a
-  restart were not applied`. An invalid file, roster file or allow-list file is
-  rejected on reload, and the running configuration is kept.
+- **Reload or restart.** `sudo systemctl reload obied` applies the keys
+  marked *reload* and returns once they are in effect, also in the firewall.
+  Keys marked *restart* need `sudo systemctl restart obied`. An invalid file,
+  roster file or allow-list file is rejected: the running configuration is
+  kept, and the command fails. `sudo obiectl reload` does the same and prints
+  what changed, what waits for a restart, or every problem. SIGHUP reloads as
+  well, but the outcome is only in the log.
 - **See what runs.** The [web console](console.md#the-configuration-view)
   shows the configuration the node runs with, every key marked *Default*
   where the file does not set it, when it was loaded, whether the last

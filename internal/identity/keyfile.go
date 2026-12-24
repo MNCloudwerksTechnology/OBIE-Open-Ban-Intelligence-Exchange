@@ -44,6 +44,9 @@ func decodeKey(data []byte) (ed25519.PrivateKey, error) {
 	return priv, nil
 }
 
+// anyOwner stands for the owner of a key file that is only looked at.
+const anyOwner = -1
+
 // readKeyFile opens the key file without following symlinks, checks its
 // type, permissions and owner (uid) on the open file, and reads it.
 func readKeyFile(path string, uid int) ([]byte, error) {
@@ -52,7 +55,7 @@ func readKeyFile(path string, uid int) ([]byte, error) {
 	case errors.Is(err, syscall.ELOOP):
 		return nil, fmt.Errorf("%w: %s is a symbolic link; replace it with the key file itself", ErrInsecure, path)
 	case errors.Is(err, fs.ErrPermission):
-		return nil, fmt.Errorf("read key file: %w; the key file and the state directory must belong to the user running obied (%s)",
+		return nil, fmt.Errorf("read key file: %w (as user %s); the key file and the state directory must belong to the user the node runs as",
 			err, currentUser())
 	case err != nil:
 		return nil, fmt.Errorf("read key file: %w", err)
@@ -75,7 +78,9 @@ func readKeyFile(path string, uid int) ([]byte, error) {
 }
 
 // checkFile refuses a key file that is not a regular file, that grants any
-// permission to group or others, or that is not owned by euid.
+// permission to group or others, or that is not owned by euid. The fix it
+// names never gives the key to root while it belongs to another user: that is
+// the user the service runs as, which could not read it any more.
 func checkFile(path string, info fs.FileInfo, euid int) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%w: %s is not a regular file", ErrInsecure, path)
@@ -88,8 +93,14 @@ func checkFile(path string, info fs.FileInfo, euid int) error {
 	if !ok {
 		return fmt.Errorf("%w: cannot determine the owner of %s", ErrInsecure, path)
 	}
-	if int64(st.Uid) != int64(euid) {
+	if euid != anyOwner && int64(st.Uid) != int64(euid) {
 		me := userName(strconv.Itoa(euid))
+		if euid == 0 {
+			owner := userName(strconv.FormatUint(uint64(st.Uid), 10))
+			return fmt.Errorf("%w: %s is owned by %s, not by the user running obied (%s); run the node as %s, the owner of its key: "+
+				"start the service with sudo systemctl start obied, or put sudo -u %s in front of the command",
+				ErrInsecure, path, owner, me, owner, sudoUser(st.Uid))
+		}
 		return fmt.Errorf("%w: %s is owned by %s, not by the user running obied (%s); fix with: chown %s %s",
 			ErrInsecure, path, userName(strconv.FormatUint(uint64(st.Uid), 10)), me, me, path)
 	}
@@ -112,6 +123,49 @@ func checkDir(dir string) error {
 			ErrInsecure, dir, perm, dir)
 	}
 	return nil
+}
+
+// asOwner returns "sudo -u <owner> " with the owner of stateDir, the user the
+// node runs as, for a suggested command that creates a key there: one that
+// root creates is one the node cannot read. It is empty if the owner cannot
+// be found out.
+func asOwner(stateDir string) string {
+	if uid, ok := ownerOf(stateDir); ok {
+		return "sudo -u " + sudoUser(uid) + " "
+	}
+	return ""
+}
+
+// AsOwner is the prefix for a suggested command that creates the key in
+// stateDir: "sudo -u <owner> " if the directory belongs to another user than
+// the one running this process, and "" otherwise.
+func AsOwner(stateDir string) string {
+	if uid, ok := ownerOf(stateDir); !ok || int64(uid) == int64(os.Geteuid()) {
+		return ""
+	}
+	return asOwner(stateDir)
+}
+
+func ownerOf(path string) (uid uint32, ok bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return st.Uid, true
+}
+
+// sudoUser names the user with uid for sudo -u, which takes a user without a
+// name as '#<uid>'.
+func sudoUser(uid uint32) string {
+	id := strconv.FormatUint(uint64(uid), 10)
+	if name := userName(id); name != id {
+		return name
+	}
+	return "'#" + id + "'"
 }
 
 func currentUser() string { return userName(strconv.Itoa(os.Geteuid())) }

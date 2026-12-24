@@ -321,10 +321,13 @@ func TestTeardown(t *testing.T) {
 	if err := b.Setup(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // a missing table is no error
-		if err := b.Teardown(ctx); err != nil {
-			t.Fatalf("Teardown: %v", err)
+	for _, want := range []bool{true, false} { // a missing table is no error
+		if removed, err := b.Remove(ctx); err != nil || removed != want {
+			t.Fatalf("Remove = %v, %v, want %v", removed, err, want)
 		}
+	}
+	if err := b.Teardown(ctx); err != nil {
+		t.Fatalf("Teardown without a table: %v", err)
 	}
 	if tbl, err := findTable(&nftables.Conn{}); err != nil || tbl != nil {
 		t.Errorf("table after Teardown: %v %v", tbl, err)

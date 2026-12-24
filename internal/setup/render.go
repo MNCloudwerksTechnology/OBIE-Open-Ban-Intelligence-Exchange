@@ -34,7 +34,12 @@ func Render(a Answers, path string) ([]byte, error) {
 
 	w("# OBIE node configuration, written by `obied setup`: %s\n", path)
 	w("#\n")
-	w("# It sets only what the setup assistant asked about; every other key keeps\n")
+	if len(a.Kept) > 0 {
+		w("# It sets what the setup assistant asked about and what the file it replaced\n")
+		w("# set besides (marked as kept); every other key keeps\n")
+	} else {
+		w("# It sets only what the setup assistant asked about; every other key keeps\n")
+	}
 	w("# its default. /etc/obie/obie.yaml.example and the configuration reference\n")
 	w("# describe every key:\n")
 	w("# %s\n", ReferenceURL)
@@ -63,38 +68,52 @@ func Render(a Answers, path string) ([]byte, error) {
 		w("  # server keep enough. store.max_indicators and enforce.max_entries below\n")
 		w("  # are chosen to match: change them together.\n")
 		w("  memory_limit: %s\n", a.Limits.MemoryLimit)
-		w("\nstore:\n")
-		w("  # Most verdicts the node holds, about 3 KiB of memory each. When it is full,\n")
-		w("  # the verdict that expires first makes room.\n")
-		w("  max_indicators: %d\n", a.Limits.MaxIndicators)
 	}
+	w("%s", a.keptLines("node.", "  "))
 
 	w("\nmesh:\n")
 	w("  # Peers the node connects to at start; each address ends in the peer's ID.\n")
-	if len(a.Peers) == 0 {
-		w("  # None: the node works on its own and acts only on what this server detects.\n")
+	var addrs []string
+	var trusted []Peer
+	for _, p := range a.Peers {
+		addrs = append(addrs, p.Addresses()...)
+		if !p.Untrusted {
+			trusted = append(trusted, p)
+		}
+	}
+	if len(addrs) == 0 {
+		if len(a.Peers) == 0 {
+			w("  # None: the node works on its own and acts only on what this server detects.\n")
+		}
 		w("  bootstrap: []\n")
 	} else {
 		w("  bootstrap:\n")
-		for _, p := range a.Peers {
-			w("    - %s\n", quote(p.Address))
+		for _, addr := range addrs {
+			w("    - %s\n", quote(addr))
 		}
 	}
+	w("%s", a.keptLines("mesh.", "  "))
+	w("%s", a.keptSection("roster"))
 
 	w("\ntrust:\n")
 	w("  # How much the node trusts each peer's verdicts, from 0 (not at all) to 1\n")
 	w("  # (fully). With the default threshold (1.8) and quorum (2), a peer alone never\n")
 	w("  # gets an address blocked; see documentation/operations/federation.md.\n")
-	if len(a.Peers) == 0 {
+	if len(trusted) == 0 {
 		w("  publishers: []\n")
 	} else {
 		w("  publishers:\n")
-		for _, p := range a.Peers {
+		for _, p := range trusted {
 			w("    - peer_id: %s\n", quote(p.PeerID))
 			w("      name: %s\n", quote(p.Name))
 			w("      weight: %s\n", strconv.FormatFloat(p.Weight, 'f', -1, 64))
+			if p.Group != "" {
+				w("      group: %s\n", quote(p.Group))
+			}
 		}
 	}
+	w("%s", a.keptLines("trust.", "  "))
+	w("%s", a.keptSection("decision"))
 
 	w("\nallowlist:\n")
 	w("  # Networks that are never blocked, besides the private ranges, this server's\n")
@@ -109,42 +128,114 @@ func Render(a Answers, path string) ([]byte, error) {
 			w("    - %s\n", quote(p.String()))
 		}
 	}
+	w("%s", a.keptLines("allowlist.", "  "))
 
-	blocks := a.Mode == config.ModeEnforce || a.Forward
-	if blocks || limited {
+	backend := a.Backend
+	if backend == "" {
+		backend = config.BackendNFTables
+	}
+	writeBackend := a.Mode == config.ModeEnforce || a.Forward || a.Backend == config.BackendNFTables
+	keptEnforce, keptNFTables := a.keptLines("enforce.", "  "), a.keptLines("enforce.nftables.", "    ")
+	if writeBackend || limited || keptEnforce+keptNFTables != "" {
 		w("\nenforce:\n")
 	}
-	if blocks {
+	if writeBackend {
 		if a.Mode == config.ModeObserve {
 			w("  # Used once node.mode is enforce; in observe mode nothing is blocked.\n")
 		}
-		w("  # Block through the nftables table inet obie, and nothing else; the\n")
-		w("  # shipped service grants the one capability it needs (CAP_NET_ADMIN).\n")
-		w("  backend: %s\n", config.BackendNFTables)
+		if backend == config.BackendNFTables {
+			w("  # Block through the nftables table inet obie, and nothing else; the\n")
+			w("  # shipped service grants the one capability it needs (CAP_NET_ADMIN).\n")
+		} else {
+			w("  # dryrun only logs what it would block; nftables blocks it.\n")
+		}
+		w("  backend: %s\n", backend)
 	}
 	if limited {
 		w("  # Most addresses and networks blocked at once; the lowest scores are left out.\n")
 		w("  max_entries: %d\n", a.Limits.MaxEntries)
 	}
-	if a.Forward {
+	w("%s", keptEnforce)
+	if a.Forward || keptNFTables != "" {
 		w("  nftables:\n")
+	}
+	if a.Forward {
 		w("    # Block the traffic this server passes on too: that is how requests reach\n")
 		w("    # the ports containers publish. A container then gets no answer from a\n")
 		w("    # blocked address either.\n")
 		w("    forward: true\n")
 	}
+	w("%s", keptNFTables)
 
 	w("\naudit:\n")
 	w("  # Every decision, override and report as one JSON line, for you or your\n")
 	w("  # SIEM; empty: no audit log. The node's own log goes to the journal:\n")
 	w("  # journalctl -u obied\n")
 	w("  path: %s\n", quote(a.AuditLog))
+	w("%s", a.keptSection("admin"))
+	if limited {
+		w("\nstore:\n")
+		w("  # Most verdicts the node holds, about 3 KiB of memory each. When it is full,\n")
+		w("  # the verdict that expires first makes room.\n")
+		w("  max_indicators: %d\n", a.Limits.MaxIndicators)
+		w("%s", a.keptLines("store.", "  "))
+	} else {
+		w("%s", a.keptSection("store"))
+	}
+	for _, section := range []string{"metrics", "console", "log"} {
+		w("%s", a.keptSection(section))
+	}
 
 	data := []byte(b.String())
-	if _, err := config.Parse(data); err != nil {
+	cfg, err := config.Parse(data)
+	if err != nil {
 		return nil, fmt.Errorf("the answers do not make a valid configuration: %w", err)
 	}
+	for _, k := range a.Kept {
+		if got := cfg.YAML(k.Key); got != k.YAML {
+			return nil, fmt.Errorf("cannot keep %s: %s would become %s", k.Key, k.YAML, got)
+		}
+	}
 	return data, nil
+}
+
+// keptLines are the lines of the kept settings below prefix, a section such
+// as "mesh." or "enforce.nftables.", each indented by indent; the settings of
+// enforce.nftables are not among those of enforce.
+func (a Answers) keptLines(prefix, indent string) string {
+	var b strings.Builder
+	var open []string // the mappings the last line is in
+	for _, k := range a.Kept {
+		rest, ok := strings.CutPrefix(k.Key, prefix)
+		if !ok || prefix == "enforce." && strings.HasPrefix(rest, "nftables.") {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString(indent + "# Kept from the file this one replaced.\n")
+		}
+		path := strings.Split(rest, ".")
+		parents := path[:len(path)-1]
+		same := 0
+		for same < len(parents) && same < len(open) && parents[same] == open[same] {
+			same++
+		}
+		for i := same; i < len(parents); i++ {
+			b.WriteString(indent + strings.Repeat("  ", i) + parents[i] + ":\n")
+		}
+		open = parents
+		b.WriteString(indent + strings.Repeat("  ", len(parents)) + path[len(path)-1] + ": " + k.YAML + "\n")
+	}
+	return b.String()
+}
+
+// keptSection is a section that holds only kept settings; empty if there are
+// none.
+func (a Answers) keptSection(section string) string {
+	lines := a.keptLines(section+".", "  ")
+	if lines == "" {
+		return ""
+	}
+	return "\n" + section + ":\n" + lines
 }
 
 // checkPathText refuses a configuration path with a control character or

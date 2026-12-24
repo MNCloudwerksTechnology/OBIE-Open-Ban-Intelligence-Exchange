@@ -28,10 +28,18 @@ without help, and nobody to lock themselves out on the way.
   entries). Interactively each question is explained and offers a safe
   default; `--non-interactive` takes the same answers from flags. Both
   render the file through the same function, so the same answers give a
-  byte-identical file. The file sets only the answered keys, with comments,
+  byte-identical file. A new file sets only the answered keys, with comments,
   and points to `obie.yaml.example` and the reference for every other key.
   It is parsed with `config.Parse` before it is written, so the assistant
   cannot write a configuration `obied` rejects.
+- **An existing configuration gives the suggestions** (added 2026-12-24).
+  Run again, for example to add a peer, the interactive assistant starts
+  from the valid configuration it replaces instead of the factory
+  defaults: its values are the suggested answers, and every other setting
+  that differs from its default is written to the new file as well, marked
+  as kept. What the answers take away is named before the last question.
+  `--non-interactive` keeps the rule that the same answers write the same
+  file, so there nothing is carried over; it names what is lost instead.
 - **Never replace without consent.** An existing file is replaced only
   after the operator agreed (interactively; `--force` up front). The old
   file is kept as `<file>.bak` (`.bak.1`, … if taken) through a hard link,
@@ -65,8 +73,9 @@ without help, and nobody to lock themselves out on the way.
   comes from `adjtimex(2)` (what `timedatectl` shows as "NTP
   synchronized"); nftables is probed by listing the tables over netlink;
   Fail2Ban by `fail2ban-client -d` (which jails use the `obie` action),
-  the node's own active verdicts and the last `obie-fail2ban` journal
-  message; peers by a TCP connection to their address and the running
+  `ping` and `get <jail> actions` (whether it runs with them), and the last
+  `obie-fail2ban` journal message about each jail, with the node's own
+  active verdicts only if there is none; peers by a TCP connection to their address and the running
   node's peer list. The self-check changes nothing and never prints the
   node key.
 

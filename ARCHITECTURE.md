@@ -335,10 +335,13 @@ Only the packages that exist today are listed in detail; the remaining
   (default) it logs every change and notifies nothing, in `enforce` it
   notifies the reconciler; switching applies or withdraws the current
   blocks. The mode is set only in the configuration (`obiectl status` shows it first). SIGHUP
-  re-reads the configuration, the roster files and the allow-list files and applies
+  and `POST /v1/reload` (`obiectl reload`, the unit's `ExecReload`), served one
+  at a time by the same loop, re-read the configuration, the roster files and the allow-list files and apply
   `node.mode`, `mesh.bootstrap`, `mesh.membership`, `roster`, `trust`,
   `decision`, `allowlist` and `console` at once; an invalid configuration,
-  roster or allow-list file is logged and the running one kept;
+  roster or allow-list file is logged and the running one kept. The call
+  answers with the keys applied and those needing a restart, or every
+  problem, after a pass of the reconciler (ADR 0045);
   changes to other keys are logged as needing a restart (ADR 0013).
   `config.Settings` lists every key with a one-line summary, whether a
   reload or only a restart applies it, and whether it is secret; a test

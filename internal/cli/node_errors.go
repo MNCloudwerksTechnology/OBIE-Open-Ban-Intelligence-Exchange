@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/MNCloudwerksTechnology/obie/internal/admin"
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/daemon"
 	"github.com/MNCloudwerksTechnology/obie/internal/enforce/nft"
@@ -118,7 +119,8 @@ func keygenProblem(stateDir, where string, err error) problem {
 	if errors.Is(err, identity.ErrKeyExists) {
 		return problem{id: "identity-exists", what: identity.Path(stateDir) + " exists already: this node has an identity",
 			next: []string{"keep it; obied identity" + where + " shows its peer ID",
-				"to replace it, which gives the node a new peer ID that its peers must be told: obied keygen" + where + " --force"}}
+				"to replace it, which gives the node a new peer ID that its peers must be told: " +
+					identity.AsOwner(stateDir) + "obied keygen" + where + " --force"}}
 	}
 	return problem{id: "keygen-failed", what: fmt.Sprintf("cannot create the identity key in %s: %v", stateDir, err),
 		why:  "the key and its directory must belong to the user the node runs as",
@@ -182,26 +184,45 @@ func isListenError(err error, errno syscall.Errno) bool {
 
 // startNext is the next step after obied failed to run with err, for the
 // "next" attribute of its last log line. configPath is the configuration
-// the node was started with.
+// the node was started with. It sends the operator to the self-check only
+// for a cause the self-check names.
 func startNext(err error, configPath string) string {
-	always := "sudo obied self-check" + config.PathFlag(configPath) + " names what is wrong; " +
-		"documentation/operations/troubleshooting.md#obied-does-not-start lists the usual causes"
+	const causes = "documentation/operations/troubleshooting.md#obied-does-not-start lists the usual causes"
+	selfCheck := "sudo obied self-check" + config.PathFlag(configPath) + " names what is wrong; " + causes
+	var space *store.SpaceError
+	var group *admin.SocketGroupError
 	switch {
+	case errors.As(err, &group):
+		return "set admin.socket_group to the group the service runs in, obie unless you changed Group= in the unit; " + selfCheck
+	case errors.Is(err, statedir.ErrNewerFormat):
+		return "run the newer obied again, or restore a backup of the state directory taken before the upgrade; " + selfCheck
+	case errors.Is(err, identity.ErrInsecure) && os.Geteuid() == 0:
+		return "run it as the service: sudo systemctl start obied; " + causes // the key is the service's
+	case errors.Is(err, identity.ErrInsecure), errors.Is(err, identity.ErrCorrupt):
+		return "make the identity key usable as the error says; " + selfCheck
 	case errors.Is(err, store.ErrDiskFull) || errors.Is(err, syscall.ENOSPC):
-		return "free up disk space (sudo df -h shows which file system is full); the node then starts by itself, " +
-			"with everything it had stored; " + always
+		next := "free up disk space (sudo df -h shows which file system is full); the node then starts by itself, " +
+			"with everything it had stored; "
+		if errors.As(err, &space) {
+			return next + selfCheck
+		}
+		return next + causes
 	case errors.Is(err, store.ErrReadOnly) || errors.Is(err, syscall.EROFS):
-		return "make the file system that the error names writable again: sudo dmesg shows whether the disk has errors, " +
-			"and sudo mount -o remount,rw <mount point> makes it writable; the stored data is not damaged; " + always
+		next := "make the file system that the error names writable again: sudo dmesg shows whether the disk has errors, " +
+			"and sudo mount -o remount,rw <mount point> makes it writable; the stored data is not damaged; "
+		if errors.As(err, &space) {
+			return next + selfCheck
+		}
+		return next + "if the disk is fine, the service may not write there: sudo obied setup prints the commands that allow it a directory; " + causes
 	case isListenError(err, syscall.EADDRINUSE) || errors.Is(err, syscall.EADDRINUSE):
-		return "another process uses the address: stop it, or change mesh.listen, metrics.listen or console.listen; " + always
+		return "another process uses the address: stop it, or change mesh.listen or metrics.listen; " + selfCheck
 	case isListenError(err, syscall.EACCES):
 		return "only root may listen on a port below 1024, and the service runs as the user obie: use a port of 1024 " +
-			"or higher in mesh.listen, metrics.listen or console.listen; " + always
+			"or higher in mesh.listen or metrics.listen; " + causes
 	case errors.Is(err, fs.ErrPermission):
 		return "obied lacks a permission for what the error names: run it as the service, sudo systemctl start obied, " +
 			"which runs as the user obie with the rights it needs; if the service fails, what the error names must belong " +
-			"to obie and lie below /var/lib/obie, /var/log/obie or /run/obie, the only places the service may write; " + always
+			"to obie and lie below /var/lib/obie, /var/log/obie or /run/obie, the only places the service may write; " + causes
 	}
-	return always
+	return causes
 }

@@ -73,9 +73,14 @@ sudo systemctl reload obied     # node.mode, trust, decision, allowlist (with ex
 sudo systemctl restart obied    # everything else
 ```
 
-A reload with an invalid file is rejected and logged, and the node keeps
-running with its previous configuration. Keys that need a restart are
-logged as `configuration changes that need a restart were not applied`.
+`systemctl reload` fails if the node rejects the file, and the node keeps
+running with its previous configuration. To see the outcome, use
+`sudo obiectl reload` instead: it reloads as well and prints what changed,
+which keys wait for a restart, or every problem.
+
+Each command returns when it is done, so a script can go on at once and can
+rely on the exit status: after a start or restart the node is ready, after a
+reload the new configuration applies.
 
 ## Override the mesh
 
@@ -207,7 +212,7 @@ completions that `install.sh` put there (below `$PREFIX/share` if you
 installed with another `PREFIX`).
 
 `obied teardown-firewall` deletes the nftables table `inet obie` with
-every block; it does nothing if there is none. Skip it and the blocks stay
+every block, or says that there is none to remove. Skip it and the blocks stay
 in the kernel until their timeouts run out (up to `decision.max_ttl`).
 
 To also remove the identity, the event store, the configuration, the logs

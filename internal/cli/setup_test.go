@@ -3,13 +3,16 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/MNCloudwerksTechnology/obie/internal/config"
 	"github.com/MNCloudwerksTechnology/obie/internal/memory"
@@ -21,6 +24,8 @@ import (
 const (
 	friendPeerID  = "12D3KooWKrKnKarP5Ne57JSKsV1sPmXitDQq7ijNTxgw7WSGqEXf"
 	partnerPeerID = "12D3KooWGzBX6MWMMz3kHmFfyT3vJxFoy4xQF8NbXN7xBAFhGyvd"
+	// colleaguePeerID is another node's.
+	colleaguePeerID = "12D3KooWPqtsL3NjMswRrqG8xYAsfMjPgfajfvg9625cc6Y9WmiD"
 )
 
 // testSetupEnv is a host with an SSH session from sessionAddr ("" for
@@ -290,6 +295,287 @@ func TestSetupNeverReplacesWithoutAsking(t *testing.T) {
 	}
 }
 
+// ownConfig is a configuration with a value of its own for what the
+// assistant asks about and for much of what it does not.
+const ownConfig = `# my notes
+node:
+  state_dir: /srv/obie
+  mode: enforce
+  shutdown_timeout: 20s
+admin:
+  socket_group: "1000"
+mesh:
+  listen: [/ip4/0.0.0.0/tcp/4001]
+  bootstrap:
+    - /dns4/obie.friend.example/tcp/4001/p2p/` + friendPeerID + `
+    - /ip4/198.51.100.20/tcp/4001/p2p/` + partnerPeerID + `
+    - /dns4/obie.friend.example/udp/4001/quic-v1/p2p/` + friendPeerID + `
+  membership: closed
+  rate_limit:
+    publisher:
+      events_per_second: 2.5
+      burst: 20
+    peer: {burst: 300}
+store:
+  ended_retention: 60d
+trust:
+  publishers:
+    - {peer_id: ` + friendPeerID + `, name: "friend: one", weight: 0.9}
+    - {peer_id: ` + colleaguePeerID + `, name: colleague, weight: 1}
+  local_weight: 0.5
+decision:
+  quorum: 3
+  local_autoblock: false
+allowlist:
+  cidrs: [198.51.100.0/24, 2001:db8:1::/48]
+  files: [%s]
+enforce:
+  backend: nftables
+  max_entries: 5000
+  nftables:
+    teardown_on_stop: true
+metrics:
+  listen: 127.0.0.1:9999
+console:
+  enabled: true
+audit:
+  path: /srv/log/audit.jsonl
+log:
+  level: debug
+`
+
+// writeOwnConfig writes ownConfig, with an allow-list file that protects
+// 85.10.0.0/24, and returns the paths of both.
+func writeOwnConfig(t *testing.T) (path, allowFile string) {
+	t.Helper()
+	path = configPathIn(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	allowFile = filepath.Join(filepath.Dir(path), "allow.txt")
+	if err := os.WriteFile(allowFile, []byte("85.10.0.0/24\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, fmt.Appendf(nil, ownConfig, allowFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path, allowFile
+}
+
+func loadConfig(t *testing.T, path string) *config.Config {
+	t.Helper()
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// TestSetupKeepsAnExistingConfiguration: pressing Enter at every question
+// and agreeing to replace the file changes no setting, whether the assistant
+// asks about it or not; a second time neither.
+func TestSetupKeepsAnExistingConfiguration(t *testing.T) {
+	path, _ := writeOwnConfig(t)
+	want := loadConfig(t, path)
+	var first string
+	for run := range 2 {
+		// State, audit, keep the peers, no more peers, not observe, allow, replace.
+		code, stdout, stderr := runSetupTest(t, testSetupEnv("85.10.0.7"), strings.Repeat("\n", 6)+"y\n", "--config", path)
+		if code != ExitOK {
+			t.Fatalf("run %d: exit code %d\n%s\n%s", run, code, stdout, stderr)
+		}
+		if changed := config.Changed(want, loadConfig(t, path)); run == 0 && !slices.Equal(changed, []string{"mesh.bootstrap"}) {
+			// The addresses of a peer come together; none is lost.
+			t.Errorf("changed settings: %q\n%s", changed, readText(t, path))
+		}
+		if got, had := slices.Sorted(slices.Values(loadConfig(t, path).Mesh.Bootstrap)), slices.Sorted(slices.Values(want.Mesh.Bootstrap)); !slices.Equal(got, had) {
+			t.Errorf("run %d: mesh.bootstrap = %q, want %q", run, got, had)
+		}
+		for _, text := range []string{
+			"Each suggestion in [brackets] is what the file sets now", "comments are not",
+			"State directory [/srv/obie]: ", "Audit log [/srv/log/audit.jsonl]: ",
+			"friend: one (trust 0.9) /dns4/obie.friend.example/tcp/4001/p2p/" + friendPeerID + " /dns4/obie.friend.example/udp/",
+			partnerPeerID + " (not trusted) /ip4/198.51.100.20/", "colleague (trust 1) " + colleaguePeerID + ", without an address",
+			"Keep them? [Y/n]: ", "Start in observe mode? [y/N]: ", "Your SSH session comes from 85.10.0.7, which is protected already.",
+			"or none [198.51.100.0/24 2001:db8:1::/48]: ", "Kept as well:    node.shutdown_timeout admin.socket_group mesh.listen ",
+		} {
+			if !strings.Contains(stdout, text) {
+				t.Errorf("run %d: output lacks %q:\n%s", run, text, stdout)
+			}
+		}
+		if strings.Contains(stdout, "Changes the present file") || strings.Contains(stdout, "LOCKOUT RISK") || strings.Contains(stdout, "enforce mode anyway") {
+			t.Errorf("run %d: something changes:\n%s", run, stdout)
+		}
+		if run == 0 {
+			first = readText(t, path)
+		} else if again := readText(t, path); again != first {
+			t.Errorf("the second run wrote another file:\n%s\nthan the first:\n%s", again, first)
+		}
+	}
+}
+
+// TestSetupAddsAPeer runs the assistant twice, each time as the tutorial has
+// it: Enter everywhere, except for the peer and the replacement.
+func TestSetupAddsAPeer(t *testing.T) {
+	path := configPathIn(t)
+	env := testSetupEnv("85.10.0.7")
+	friend, partner := "/dns4/obie.friend.example/tcp/4001/p2p/"+friendPeerID, "/ip4/198.51.100.20/tcp/4001/p2p/"+partnerPeerID
+	for _, answers := range [][]string{
+		{"", "", friend, "friend", "", "", "", "85.10.0.7 192.0.2.0/24", ""},
+		{"", "", "", partner, "partner", "0.5", "", "", "", "y"},
+	} {
+		if code, stdout, stderr := runSetupTest(t, env, strings.Join(answers, "\n")+"\n", "--config", path); code != ExitOK {
+			t.Fatalf("exit code %d\n%s\n%s", code, stdout, stderr)
+		}
+	}
+	cfg := loadConfig(t, path)
+	if !slices.Equal(cfg.Mesh.Bootstrap, []string{friend, partner}) {
+		t.Errorf("mesh.bootstrap = %q", cfg.Mesh.Bootstrap)
+	}
+	if want := []config.Publisher{{PeerID: friendPeerID, Name: "friend", Weight: 0.8}, {PeerID: partnerPeerID, Name: "partner", Weight: 0.5}}; !slices.Equal(cfg.Trust.Publishers, want) {
+		t.Errorf("trust.publishers = %+v", cfg.Trust.Publishers)
+	}
+	if !slices.Equal(cfg.Allowlist.CIDRs, []string{"85.10.0.7/32", "192.0.2.0/24"}) {
+		t.Errorf("allowlist.cidrs = %q", cfg.Allowlist.CIDRs)
+	}
+
+	// The peer moved: its name and weight are the suggestions, and the new
+	// address takes the place of the old one.
+	moved := "/ip4/198.51.100.21/tcp/4001/p2p/" + partnerPeerID
+	code, stdout, stderr := runSetupTest(t, env, strings.Join([]string{"", "", "", moved, "", "", "", "", "", "y"}, "\n")+"\n", "--config", path)
+	if code != ExitOK || !strings.Contains(stdout, "knows that peer already; the address replaces "+partner) ||
+		!strings.Contains(stdout, "Name of this peer [partner]: ") || !strings.Contains(stdout, "Trust weight [0.5]: ") ||
+		!strings.Contains(stdout, "Changes the present file:\n                   mesh.bootstrap: without "+partner) {
+		t.Errorf("moved peer: exit code %d\n%s\n%s", code, stdout, stderr)
+	}
+	if cfg = loadConfig(t, path); !slices.Equal(cfg.Mesh.Bootstrap, []string{friend, moved}) || len(cfg.Trust.Publishers) != 2 {
+		t.Errorf("after the move: %q, %+v", cfg.Mesh.Bootstrap, cfg.Trust.Publishers)
+	}
+}
+
+// TestSetupNamesWhatAnAnswerTakesAway: answers that differ from the file
+// take effect, but not unnoticed.
+func TestSetupNamesWhatAnAnswerTakesAway(t *testing.T) {
+	path, _ := writeOwnConfig(t)
+	own := readText(t, path)
+	// Remove the peers, observe, and an allow-list without the old networks:
+	// first kept after the question, then removed.
+	for remove, cidrs := range map[string][]string{
+		"":  {"198.51.100.0/24", "2001:db8:1::/48", "192.0.2.0/24"},
+		"y": {"192.0.2.0/24"},
+	} {
+		if err := os.WriteFile(path, []byte(own), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr := runSetupTest(t, testSetupEnv(""), strings.Join([]string{"", "none", "n", "", "y", "192.0.2.0/24", remove, "y"}, "\n")+"\n", "--config", path)
+		if code != ExitOK {
+			t.Fatalf("exit code %d\n%s\n%s", code, stdout, stderr)
+		}
+		cfg := loadConfig(t, path)
+		if cfg.Node.Mode != config.ModeObserve || cfg.Audit.Path != "" || len(cfg.Mesh.Bootstrap)+len(cfg.Trust.Publishers) != 0 ||
+			!slices.Equal(cfg.Allowlist.CIDRs, cidrs) || cfg.Enforce.Backend != config.BackendNFTables {
+			t.Errorf("remove %q: %+v", remove, cfg)
+		}
+		for _, want := range []string{"Your answer leaves out 198.51.100.0/24 2001:db8:1::/48, which the file protects now. Remove it? [y/N]: ",
+			"node.mode: enforce becomes observe", "mesh.bootstrap: without /ip4/198.51.100.20/", "trust.publishers: without {peer_id: " + colleaguePeerID,
+			`audit.path: /srv/log/audit.jsonl becomes ""`} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("remove %q: output lacks %q:\n%s", remove, want, stdout)
+			}
+		}
+		if strings.Contains(stdout, "allowlist.cidrs: without 198.51.100.0/24") != (remove == "y") {
+			t.Errorf("remove %q: wrong losses:\n%s", remove, stdout)
+		}
+	}
+}
+
+// TestSetupKeepsTheBackendAndForwarding: a node that enforces with the
+// dryrun backend goes on doing so, and enforce.nftables.forward stays as the
+// file has it.
+func TestSetupKeepsTheBackendAndForwarding(t *testing.T) {
+	web := []published.Port{{Protocol: "tcp", Port: "80"}}
+	for _, tt := range []struct {
+		name, file string
+		ports      []published.Port
+		stdin      string
+		want       config.Enforce // Backend and NFTables only
+	}{
+		{"dryrun", "node:\n  mode: enforce\n", nil, "", config.Enforce{Backend: config.BackendDryRun}},
+		{"forwarding without ports now", "enforce:\n  backend: nftables\n  nftables:\n    forward: true\n", nil, "",
+			config.Enforce{Backend: config.BackendNFTables, NFTables: config.NFTables{Forward: true}}},
+		{"forwarding declined before", "enforce:\n  backend: nftables\n  nftables:\n    forward: false\n", web, "\n",
+			config.Enforce{Backend: config.BackendNFTables}},
+		{"forwarding not decided yet", "node:\n  mode: enforce\n", web, "\n",
+			config.Enforce{Backend: config.BackendNFTables, NFTables: config.NFTables{Forward: true}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := configPathIn(t)
+			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			env := testSetupEnv("")
+			env.published = func() []published.Port { return tt.ports }
+			code, stdout, stderr := runSetupTest(t, env, strings.Repeat("\n", 5)+tt.stdin+"y\n", "--config", path)
+			if code != ExitOK {
+				t.Fatalf("exit code %d\n%s\n%s", code, stdout, stderr)
+			}
+			if cfg := loadConfig(t, path); cfg.Enforce.Backend != tt.want.Backend || cfg.Enforce.NFTables != tt.want.NFTables {
+				t.Errorf("enforce = %+v, want %+v\n%s", cfg.Enforce, tt.want, readText(t, path))
+			}
+		})
+	}
+}
+
+// TestSetupReplacesAnInvalidConfiguration: the settings of a file the node
+// refuses are not suggested, and the assistant says so.
+func TestSetupReplacesAnInvalidConfiguration(t *testing.T) {
+	path := configPathIn(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("node:\n  mode: enforced\n  state_dir: /srv/obie\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, _ := runSetupTest(t, testSetupEnv(""), strings.Repeat("\n", 6), "--config", path)
+	if code != ExitOK || !strings.Contains(stdout, "It cannot be used as it is, so none of its settings are suggested or kept:\n  invalid configuration:\n    node.mode") ||
+		!strings.Contains(stdout, "State directory [/var/lib/obie]: ") || !strings.Contains(stdout, "[y/N]: Nothing was written.") {
+		t.Errorf("exit code %d\n%s", code, stdout)
+	}
+	code, _, stderr := runSetupTest(t, testSetupEnv(""), "", "--config", path, "--non-interactive")
+	if code != ExitFailure || !strings.Contains(stderr, "what it sets now cannot be listed, because it cannot be used: invalid configuration: node.mode") {
+		t.Errorf("without questions: exit code %d\n%s", code, stderr)
+	}
+}
+
+// TestSetupNonInteractiveNamesLosses: without questions the flags alone make
+// the file, so the assistant names what the present one loses, before it
+// refuses or replaces it.
+func TestSetupNonInteractiveNamesLosses(t *testing.T) {
+	path, allowFile := writeOwnConfig(t)
+	args := []string{"--config", path, "--non-interactive", "--allow", "198.51.100.0/24"}
+	losses := []string{"node.mode: enforce becomes observe", "mesh.bootstrap: without /ip4/198.51.100.20/", "decision.quorum: 3 becomes 2",
+		"allowlist.cidrs: without 2001:db8:1::/48", "allowlist.files: without " + allowFile, "metrics.listen: 127.0.0.1:9999 becomes 127.0.0.1:9464"}
+	code, stdout, stderr := runSetupTest(t, testSetupEnv(""), "", args...)
+	if code != ExitFailure || stdout != "" || !strings.Contains(stderr, "to keep these settings, run obied setup in a terminal") {
+		t.Errorf("without --force: exit code %d\n%s\n%s", code, stdout, stderr)
+	}
+	forced, out, errOut := runSetupTest(t, testSetupEnv(""), "", append(args, "--force")...)
+	if forced != ExitOK {
+		t.Errorf("with --force: exit code %d\n%s", forced, errOut)
+	}
+	for _, want := range losses {
+		if !strings.Contains(stderr, "\n  "+want) || !strings.Contains(out, "\n  "+want) || strings.Index(out, want) > strings.Index(out, "Wrote ") {
+			t.Errorf("%q is not named:\n%s\n%s", want, stderr, out)
+		}
+	}
+	if strings.Contains(stderr+out, "without 198.51.100.0/24") {
+		t.Errorf("a kept network is named:\n%s", stderr)
+	}
+}
+
 func TestSetupNonInteractiveNeedsForce(t *testing.T) {
 	path := configPathIn(t)
 	env := testSetupEnv("")
@@ -534,6 +820,52 @@ func TestSetupProposesMemoryLimits(t *testing.T) {
 		if code != ExitUsage || !strings.Contains(stderr, "--memory-limit: ") || !strings.Contains(stderr, want) {
 			t.Errorf("%s: exit %d, %s", value, code, stderr)
 		}
+	}
+}
+
+// TestSetupMemoryLimitsOfAnExistingConfiguration: limits that fit are kept
+// without a question; others are replaced only if the operator agrees, and
+// never by higher ones. Everything else in the file stays.
+func TestSetupMemoryLimitsOfAnExistingConfiguration(t *testing.T) {
+	const rest = "allowlist: {hosts: [{name: Office, host: office.example.org}], refresh_interval: 1m}\n"
+	const tooMuch = "store: {max_indicators: 500000, ended_retention: 48h}\nenforce: {max_entries: 1000}\n" + rest
+	const fits = "node: {memory_limit: 280MiB}\nstore: {max_indicators: 20000, ended_retention: 48h}\nenforce: {max_entries: 1000}\n" + rest
+	for _, tt := range []struct {
+		name, old, stdin, out string
+		want                  memory.Limits
+	}{
+		{name: "replaced", old: tooMuch, stdin: strings.Repeat("\n", 6) + "y\n", out: "With the limits in the file, a flood",
+			want: memory.Limits{MemoryLimit: 290 * config.MiB, MaxIndicators: 26_000, MaxEntries: 1000}},
+		{name: "declined", old: tooMuch, stdin: strings.Repeat("\n", 5) + "n\ny\n", out: "It asks 6 questions.",
+			want: memory.Limits{MaxIndicators: 500_000, MaxEntries: 1000}},
+		{name: "fitting", old: fits, stdin: strings.Repeat("\n", 5) + "y\n", out: "It asks 5 questions.",
+			want: memory.Limits{MemoryLimit: 280 * config.MiB, MaxIndicators: 20_000, MaxEntries: 1000}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := testSetupEnv("")
+			env.memory = func() config.Size { return 967 * config.MiB }
+			path := configPathIn(t)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tt.old), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			code, stdout, stderr := runSetupTest(t, env, tt.stdin, "--config", path)
+			if code != ExitOK || !strings.Contains(stdout, tt.out) {
+				t.Fatalf("exit %d, want %q\n%s\n%s", code, tt.out, stdout, stderr)
+			}
+			cfg, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := memory.Of(cfg); got != tt.want {
+				t.Errorf("limits = %s, want %s", got, tt.want)
+			}
+			if cfg.Store.EndedRetention.Std() != 48*time.Hour || len(cfg.Allowlist.Hosts) != 1 || cfg.Allowlist.RefreshInterval.Std() != time.Minute {
+				t.Errorf("settings are lost:\n%s", readText(t, path))
+			}
+		})
 	}
 }
 

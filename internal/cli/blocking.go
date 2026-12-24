@@ -84,8 +84,10 @@ func runStopBlocking(ctx context.Context, client *admin.Client, args []string, s
 			return ExitFailure
 		}
 	}
-	if status.WithdrawError != "" && runningAsRoot() && removeTable() == nil {
-		status.WithdrawError = ""
+	if status.WithdrawError != "" && runningAsRoot() {
+		if _, err := removeTable(); err == nil {
+			status.WithdrawError = ""
+		}
 	}
 	code := writeBlockingResult(stdout, stderr, program, status, *asJSON, func(w io.Writer) error {
 		node := " The node goes on receiving and deciding."
@@ -121,25 +123,30 @@ func stopWithoutNode(req admin.BlockingRequest, dir string, stderr io.Writer, pr
 		stop.Until = &until
 	}
 	path, fileErr := blocking.WriteStopFile(dir, until, req.Note)
-	if err := removeTable(); err != nil {
+	removed, err := removeTable()
+	if err != nil {
 		return nil, err
 	}
 	if fileErr != nil {
-		return nil, fmt.Errorf("the blocks are removed, but the node blocks again once it runs: write the stop file: %w", fileErr)
+		return nil, fmt.Errorf("nothing is blocked now, but the node blocks again once it runs: write the stop file: %w", fileErr)
 	}
-	_, _ = fmt.Fprintf(stderr, "%s: the node does not answer; removed the table inet %s without it and wrote %s, "+
-		"which keeps the node from blocking when it runs\n", program, nft.Table, path)
+	table := "removed the table inet " + nft.Table + " without it"
+	if !removed {
+		table = "found no table inet " + nft.Table + " to remove"
+	}
+	_, _ = fmt.Fprintf(stderr, "%s: the node does not answer; %s and wrote %s, "+
+		"which keeps the node from blocking when it runs\n", program, table, path)
 	return &blocking.Status{State: blocking.StateStopped, Stop: stop}, nil
 }
 
-// removeTable removes the table inet obie.
-func removeTable() error {
+// removeTable removes the table inet obie and reports whether there was one.
+func removeTable() (removed bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), directTimeout)
 	defer cancel()
-	if err := teardownFirewall(ctx); err != nil {
-		return fmt.Errorf("remove the table inet %s: %w", nft.Table, err)
+	if removed, err = teardownFirewall(ctx); err != nil {
+		return false, fmt.Errorf("remove the table inet %s: %w", nft.Table, err)
 	}
-	return nil
+	return removed, nil
 }
 
 // stateDirOf returns node.state_dir of the configuration file at path,

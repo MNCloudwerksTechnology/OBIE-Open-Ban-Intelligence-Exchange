@@ -45,9 +45,11 @@ const (
 )
 
 // waitForShutdown blocks until ctx is canceled, reloading the configuration
-// with rl whenever reload fires (the audit log is reopened first), and
-// refreshing the hosts and provider sets of the allow-list in between.
-func waitForShutdown(ctx context.Context, reload <-chan struct{}, rl *reloader) {
+// with rl whenever reload fires or calls has a request (the audit log is
+// reopened first), and refreshing the hosts and provider sets of the
+// allow-list in between.
+func waitForShutdown(ctx context.Context, reload <-chan struct{}, calls *reloadCalls, rl *reloader) {
+	defer close(calls.stopped)
 	for {
 		var refresh <-chan time.Time
 		if wait, ok := rl.refreshAfter(); ok {
@@ -60,6 +62,9 @@ func waitForShutdown(ctx context.Context, reload <-chan struct{}, rl *reloader) 
 			return
 		case <-reload:
 			_ = rl.reload(ctx) // a failure is logged and keeps the running configuration
+		case outcome := <-calls.requests:
+			resp, err := rl.apply(ctx)
+			outcome <- reloadOutcome{resp, err}
 		}
 	}
 }
@@ -73,7 +78,8 @@ type Options struct {
 	// cfg), with the keys it sets; without one, the console marks every
 	// key as a default and reads no file.
 	File *config.File
-	// LoadConfig reads the configuration file again; required with Reload.
+	// LoadConfig reads the configuration file again, for Reload and the
+	// reload call of the admin API; without it that call is not available.
 	LoadConfig func() (*config.File, error)
 	// Env is how the allow-list learns the host's addresses; the zero
 	// value uses the real host.
@@ -302,6 +308,11 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 	overrides := storeOverrides{store: db, now: time.Now, audit: auditLog}
 	audited := auditedVerdicts{VerdictService: reporter, audit: auditLog}
 	actions.overrides, actions.verdicts, actions.checker, actions.engine, actions.mesh = overrides, audited, reporter, engine, m
+	calls := newReloadCalls(reconciler.Settle)
+	reload := calls.Reload
+	if opts.LoadConfig == nil {
+		reload = nil
+	}
 	mgr.Register(admin.New(cfg.Admin.Socket, cfg.Admin.SocketGroup, admin.Info{
 		Version:   version.Version,
 		Mode:      func() string { return string(gate.Mode()) },
@@ -332,6 +343,7 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		Summary:   counts.summarize(),
 		Verdicts:  audited,
 		Console:   consoleService{console: con},
+		Reload:    reload,
 	}, logs.Logger(admin.Name)))
 
 	control.Start()
@@ -362,7 +374,9 @@ func Run(ctx context.Context, cfg *config.Config, logs *logging.Factory, opts Op
 		learned: func(allow *sovereignty.Allowlist) { saveLearned(cfg.Node.StateDir, allow, log) },
 		console: func(c config.Console) { con.Apply(consoleConfig(c, opts.Testing)) }}
 	rl.keepAllowlist(allow, cfg.Allowlist)
-	waitForShutdown(ctx, opts.Reload, rl)
+	tellServiceManager(notifyReady, log)
+	waitForShutdown(ctx, opts.Reload, calls, rl)
+	tellServiceManager(notifyStopping, log)
 	log.Info("shutdown requested", "timeout", cfg.Node.ShutdownTimeout.String())
 	closeControl()
 	if err := mgr.Stop(context.WithoutCancel(ctx)); err != nil {

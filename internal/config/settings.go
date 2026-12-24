@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -157,6 +158,49 @@ func (c *Config) Value(key string) (v Value, ok bool) {
 		v.Items = append(v.Items, spell(field.Index(i)))
 	}
 	return v, true
+}
+
+// YAML returns the value of the setting key in c in YAML's flow style, on one
+// line, to be written into a configuration file; "" if key names no setting.
+func (c *Config) YAML(key string) string {
+	field, ok := c.field(key)
+	if !ok {
+		return ""
+	}
+	return flow(field)
+}
+
+// flow is spell for a file: strings are quoted, and lists are allowed.
+func flow(v reflect.Value) string {
+	switch _, text := v.Interface().(fmt.Stringer); {
+	case text, v.Kind() == reflect.String:
+		var b strings.Builder
+		enc := json.NewEncoder(&b) // JSON strings are YAML
+		enc.SetEscapeHTML(false)
+		value := v.Interface()
+		if s, ok := value.(fmt.Stringer); ok {
+			value = s.String()
+		}
+		_ = enc.Encode(value) // encoding a string cannot fail
+		return strings.TrimSpace(b.String())
+	case v.Kind() == reflect.Slice:
+		items := make([]string, v.Len())
+		for i := range items {
+			items[i] = flow(v.Index(i))
+		}
+		return "[" + strings.Join(items, ", ") + "]"
+	case v.Kind() == reflect.Struct:
+		var fields []string
+		for i := range v.NumField() {
+			name, option, _ := strings.Cut(v.Type().Field(i).Tag.Get("yaml"), ",")
+			if option == "omitempty" && v.Field(i).IsZero() {
+				continue
+			}
+			fields = append(fields, name+": "+flow(v.Field(i)))
+		}
+		return "{" + strings.Join(fields, ", ") + "}"
+	}
+	return spell(v)
 }
 
 // field returns the field of c that holds the setting key: a value or a

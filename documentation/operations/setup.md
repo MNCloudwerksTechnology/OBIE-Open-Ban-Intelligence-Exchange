@@ -60,6 +60,27 @@ if the file is still the unchanged example that `install.sh` installed. A
 replaced file is kept as `/etc/obie/obie.yaml.bak` (or `.bak.1`, `.bak.2`,
 … if that name is taken).
 
+### Run it again to change something
+
+Run the assistant again to add a peer or a network. With a configuration of
+your own, the suggestions are the values it has now, so Enter keeps them:
+
+- It shows the peers the node has and asks whether to keep them; then you
+  add more. Enter the address of a peer the node knows already, and it takes
+  the place of the old one, with the same name and trust weight suggested,
+  and stays in its group.
+- If your answer to the question about networks leaves out some that the file
+  protects now, the assistant asks before it removes them.
+- If the file's limits do not fit a [small server](#memory-on-a-small-server),
+  it proposes lower ones. Limits that fit are kept without a question.
+- Settings it does not ask about are kept, such as `decision.quorum` or
+  `metrics.listen`. The summary lists them. A setting that has its default
+  value is left out of the new file, and so are comments; the backup has them.
+- The summary names everything your answers take away or change.
+
+A configuration that is not valid gives no suggestions: the assistant says
+why and starts from the defaults.
+
 When it has written the file, the assistant tells you what to do next:
 start the node, run the self-check and open the
 [tutorial](../getting-started.md#6-connect-fail2ban) where it goes on with
@@ -105,13 +126,18 @@ sudo obied setup --non-interactive \
 | `--config <file>` | the file to write | `/etc/obie/obie.yaml` |
 
 Without `--force`, an existing file is left alone and the assistant exits
-with status 1. The address of your SSH session is not added on its own in
-this mode: pass it with `--allow`, or the assistant ends with a lockout
-warning. A wrong answer exits with status 2 and names the flag.
+with status 1. The flags alone make the file, whatever the existing one
+holds: the assistant names every setting that replacing it takes away or
+changes, when it refuses and again before it replaces. The address of your
+SSH session is not added on its own in this mode: pass it with `--allow`, or
+the assistant ends with a lockout warning. A wrong answer exits with status 2 and names the flag.
 
 The shipped service lets `obied` write only to `/var/lib/obie` and
 `/var/log/obie`. For other directories the assistant prints the commands
-that create them and allow them to the service.
+that create them and allow them to the service, in a drop-in file of the
+unit (`/etc/systemd/system/obied.service.d/obie-directories.conf`), and for
+another state directory also to the [boot step](install.md#the-boot-step).
+Copy them as they are before you start the node.
 
 ### Memory on a small server
 
@@ -159,7 +185,7 @@ WARNING  Peers          stand-alone node: no peers are configured, so the node a
                         Next: if that is what you want, there is nothing to do; to exchange verdicts with other nodes, ...
 OK       Clock          the clock is synchronized (estimated error 12ms)
 OK       Fail2Ban       jails that report every ban to the node: sshd
-                        - the node holds verdicts of its own, so bans reach it
+                        - the last report reached the node: reported 85.10.0.7 of jail sshd to OBIE
                         - OBIE's action is installed: /etc/fail2ban/action.d/obie.conf
 OK       Firewall       not needed yet: in observe mode the node blocks nothing
 OK       SSH session    your SSH session comes from 85.10.3.20, which is protected (allow-listed: allowlist.cidrs entry 85.10.3.20/32)
@@ -181,10 +207,10 @@ Every warning and problem is followed by a line `Next:` with what to do.
 | Configuration (`config`) | the configuration file exists, can be read and is valid, with its allow-list files; every mistake is listed with its key | the same |
 | Identity (`identity`) | `node.key` exists, belongs to the user the service runs as (`obie`), nobody else may read it, and the state directory is not writable by others | a missing key is a warning: the node creates it at its first start |
 | Admin access (`admin`) | the group of `admin.socket_group` exists, the admin socket is open to root, the service user and that group only, and whether you may use `obiectl` without `sudo` | the socket does not exist yet, which is fine |
-| Node (`node`) | `obied` is running, every part of it is ready, and it is the installed version | a stopped node is a warning |
+| Node (`node`) | `obied` is running, every part of it is ready, and it is the installed version; for a stopped node, what keeps it from starting: a port of `metrics.listen` or `mesh.listen` that another process uses, a state directory of a newer `obied`, an `admin.socket_group` the service may not use, a full or read-only disk | a stopped node is a warning, unless it cannot start |
 | Peers (`peers`) | peers are configured, each peer in `mesh.bootstrap` answers on its port, and, while the node runs, each is connected; no peers at all is a warning, as a node on its own may be what you want | only whether the peers answer |
 | Clock (`clock`) | the time is plausible and kept in sync by NTP: verdicts expire by this clock, and peers drop verdicts dated more than five minutes ahead | the same |
-| Fail2Ban (`fail2ban`) | Fail2Ban is installed, OBIE's action is installed, a jail uses it in the configuration and in the running Fail2Ban, and bans reach the node: the node holds verdicts of its own, or the action's last message says why not | whether bans arrive shows once the node runs |
+| Fail2Ban (`fail2ban`) | Fail2Ban is installed, OBIE's action is installed, a jail uses it in the configuration, Fail2Ban runs with that jail and the action in it, and the last ban of each jail reached the node, as the action logged it in the past day; a stopped Fail2Ban and a report that failed since the last one that arrived are problems, whatever verdicts the node holds | whether bans arrive shows once the node runs |
 | Firewall (`firewall`) | in enforce mode, the nftables backend can block; the running node's mode matches the configuration, unless blocking is [stopped or on trial](stop-blocking.md), which it then says; ports published by containers are protected too | nftables is probed without changing anything |
 | SSH session (`session`) | the address your SSH session comes from is protected from being blocked, by the allow-list or an [override](../glossary.md#override); without an SSH session, that you declared any address you manage the server from there | the allow-list of the configuration |
 

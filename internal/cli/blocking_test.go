@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -184,7 +185,13 @@ func TestStopWithoutNode(t *testing.T) {
 				!strings.Contains(stderr.String(), "the node does not answer; removed the table inet obie without it") {
 				t.Errorf("exit %d, %d teardowns\n%s%s", code, *calls, stdout.String(), stderr.String())
 			}
-			if took := time.Since(began); took > 5*time.Second {
+			// Without a table, it does not claim to have removed one.
+			var again bytes.Buffer
+			if code := RunCtl(args, io.Discard, &again); code != ExitOK || strings.Contains(again.String(), "removed the table") ||
+				!strings.Contains(again.String(), "found no table inet obie to remove and wrote ") {
+				t.Errorf("without a table: exit %d\n%s", code, again.String())
+			}
+			if took := time.Since(began); took > 10*time.Second {
 				t.Errorf("took %s", took)
 			}
 			data, err := os.ReadFile(filepath.Join(dir, blocking.StopFileName)) // #nosec G304 -- test file.

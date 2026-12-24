@@ -32,8 +32,10 @@ type testHost struct {
 	clock                         ClockState
 	// commands are the programs on the fake PATH, by name.
 	commands map[string]func(args []string) ([]byte, error)
-	nftErr   error
-	session  netip.Addr
+	// listenErr is why the node could not listen, by "network address".
+	listenErr map[string]error
+	nftErr    error
+	session   netip.Addr
 	// forwarding, ports, portsErr and forwards are the host's forwarding,
 	// its published ports and whether the table inet obie forwards.
 	forwarding, forwards bool
@@ -93,6 +95,7 @@ func newTestHost(t *testing.T, extra string) *testHost {
 	h.env.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 		return h.dialer.dial(ctx, network, address)
 	}
+	h.env.Listen = func(network, address string) error { return h.listenErr[network+" "+address] }
 	h.clock = ClockState{Synced: true, MaxError: 12 * time.Millisecond}
 	h.env.Clock = func() (ClockState, error) { return h.clock, nil }
 	// No Fail2Ban, nftables available, no SSH session.

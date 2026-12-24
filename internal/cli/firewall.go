@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
 
@@ -19,9 +18,10 @@ import (
 	"github.com/MNCloudwerksTechnology/obie/internal/memory"
 )
 
-// teardownFirewall removes the nftables table inet obie; tests replace it.
-var teardownFirewall = func(ctx context.Context) error {
-	return nft.New(nft.Options{}, slog.New(slog.DiscardHandler)).Teardown(ctx)
+// teardownFirewall removes the nftables table inet obie and reports whether
+// there was one; tests replace it.
+var teardownFirewall = func(ctx context.Context) (removed bool, err error) {
+	return nft.New(nft.Options{}, slog.New(slog.DiscardHandler)).Remove(ctx)
 }
 
 // restoreFirewall applies the stopped node's blocks; tests replace it.
@@ -35,16 +35,6 @@ var restoreFirewall = func(ctx context.Context, cfg *config.Config, logs *loggin
 // removes the directory after ExecStopPost, so every start writes it anew.
 const teardownRecord = "teardown-on-stop"
 
-// teardownRecordPath returns the path of the record; empty when the process
-// does not run in a systemd unit with a RuntimeDirectory=.
-func teardownRecordPath() string {
-	dir, _, _ := strings.Cut(os.Getenv("RUNTIME_DIRECTORY"), ":")
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, teardownRecord)
-}
-
 // teardownOnStop reports whether a node running cfg wants its table removed
 // when it stops.
 func teardownOnStop(cfg *config.Config) bool {
@@ -53,7 +43,7 @@ func teardownOnStop(cfg *config.Config) bool {
 
 // recordTeardown writes the record of a node that starts with cfg.
 func recordTeardown(cfg *config.Config, log *slog.Logger) {
-	path := teardownRecordPath()
+	path := runtimePath(teardownRecord)
 	if path == "" {
 		return
 	}
@@ -67,7 +57,7 @@ func recordTeardown(cfg *config.Config, log *slog.Logger) {
 // recordedTeardown returns what the node that ran last recorded; ok is false
 // if there is no record.
 func recordedTeardown() (teardown, ok bool) {
-	path := teardownRecordPath()
+	path := runtimePath(teardownRecord)
 	if path == "" {
 		return false, false
 	}
@@ -114,9 +104,14 @@ func runTeardownFirewall(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), enforce.PassTimeout)
 	defer cancel()
-	if err := teardownFirewall(ctx); err != nil {
+	removed, err := teardownFirewall(ctx)
+	if err != nil {
 		teardownProblem(err).write(stderr, program)
 		return ExitFailure
+	}
+	if !removed {
+		_, _ = fmt.Fprintf(stderr, "%s: there is no table inet %s, so there was nothing to remove; nothing is blocked by OBIE\n", program, nft.Table)
+		return ExitOK
 	}
 	_, _ = fmt.Fprintf(stderr, "%s: table inet %s removed; nothing is blocked by OBIE anymore\n", program, nft.Table)
 	return ExitOK

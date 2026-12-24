@@ -25,7 +25,7 @@ node:
   state_dir: /var/lib/obie
   # observe: decide, log and show decisions, but never block anything.
   # enforce: additionally push blocks to the enforcement backend.
-  # The mode changes only here: edit it and send obied SIGHUP (or restart).
+  # The mode changes only here: edit it and reload obied (or restart).
   # sudo obiectl stop-blocking stops blocking at once, whatever is set here;
   # sudo obiectl try-blocking --for 10m tries it and ends by itself.
   mode: observe

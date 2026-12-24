@@ -272,6 +272,22 @@ verdict can revoke it. obiectl show lists the event IDs.`,
 			},
 		}, run: runRevoke},
 		{commandHelp: commandHelp{
+			name: "reload", group: groupManage,
+			summary: "reload the configuration and say whether the node accepted it",
+			usage:   []string{""},
+			description: `Lets the node read its configuration file again, with the roster and
+allow-list files it names, and returns once the new settings apply, also in
+the firewall. It then lists the settings that changed, and those that need a
+restart. If a file has a mistake, the node keeps the configuration it runs
+with; the command lists every problem and exits with status 1.
+
+sudo systemctl reload obied runs this command. SIGHUP reloads too, but gives
+no answer.`,
+			examples: []example{
+				{"Apply a changed configuration:", "sudo obiectl reload"},
+			},
+		}, run: runReload},
+		{commandHelp: commandHelp{
 			name: "stop-blocking", group: groupManage,
 			summary: "emergency stop: remove every block now and block nothing until released",
 			usage:   []string{"[--for <duration>] [--note <text>] [--state-dir <directory>] [--json]"},

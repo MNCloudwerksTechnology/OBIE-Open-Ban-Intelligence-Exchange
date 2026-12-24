@@ -494,13 +494,11 @@ Exchange them over a channel where you know who you are talking to. Open
 port 4001, TCP and UDP, for the peer in your firewall
 ([how](operations/federation.md#open-the-mesh-port)).
 
-Run the setup assistant again. Press Enter at every question, except
-three: paste the peer's address at `Peer address`, name the peer
-`friend`, and answer `y` to replace the file. Coming back to this step
-after step 10? Then also answer `n` at question 4 and `y` when the
-assistant asks whether to start in
-[enforce mode](glossary.md#enforce-mode) anyway, or the node goes back to
-observe mode.
+Run the setup assistant again. It suggests what your configuration says
+now and keeps the rest. Press Enter at every question, except three: paste
+the peer's address at `Peer address`, name the peer `friend`, and answer
+`y` to replace the file. Come back to this step for every further peer:
+the assistant then shows the peers you have, and Enter keeps them.
 
 ```sh
 sudo obied setup
@@ -668,7 +666,7 @@ OK       Peers          1 of 1 peer in mesh.bootstrap connected; 1 connected in 
                         - friend is connected
 OK       Clock          the clock is synchronized (estimated error 12ms)
 OK       Fail2Ban       jails that report every ban to the node: sshd
-                        - the node holds verdicts of its own, so bans reach it
+                        - the last report reached the node: reported 85.10.0.7 of jail sshd to OBIE
                         - OBIE's action is installed: /etc/fail2ban/action.d/obie.conf
 OK       Firewall       not needed yet: in observe mode the node blocks nothing
 OK       SSH session    your SSH session comes from 85.10.3.20, which is protected (allow-listed: allowlist.cidrs entry 85.10.3.20/32)
@@ -734,12 +732,13 @@ sudo obied teardown-firewall
 ```
 
 ```text
-obied teardown-firewall: table inet obie removed; nothing is blocked by OBIE anymore
+obied teardown-firewall: there is no table inet obie, so there was nothing to remove; nothing is blocked by OBIE
 ```
 
 Try them now, while the node blocks nothing: they change nothing yet, and
-you have run them once before you need them. Your own firewall rules are
-never touched. Then start the node again:
+you have run them once before you need them. When there are blocks, the
+last command says `table inet obie removed` instead. Your own firewall
+rules are never touched. Then start the node again:
 
 ```sh
 sudo systemctl start obied

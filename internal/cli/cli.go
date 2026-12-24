@@ -160,6 +160,7 @@ func runNode(ctx context.Context, reload <-chan struct{}, program string, args [
 		debug.SetMemoryLimit(int64(heap))
 		log.Info("memory limit set", "memory_limit", cfg.Node.MemoryLimit.String(), "heap_limit", heap.String())
 	}
+	recordSocket(cfg, log)
 	opts := daemon.Options{Reload: reload, File: file, LoadConfig: func() (*config.File, error) { return config.LoadFile(*configPath) }}
 	if err := daemon.Run(ctx, cfg, logs, opts); err != nil {
 		log.Error("obied failed", "error", err, "next", startNext(err, *configPath))

@@ -149,6 +149,9 @@ type Env struct {
 	Node func(socket string) NodeClient
 	// Dial connects to a peer, to see whether it answers.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	// Listen reports whether this host can listen on an address, by doing
+	// it for a moment.
+	Listen func(network, address string) error
 	// Now returns the current time.
 	Now func() time.Time
 	// Clock returns the kernel's view of the clock (KernelClock).
