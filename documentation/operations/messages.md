@@ -250,7 +250,7 @@ done unless it repeats; then report it with the line.
 | `refusing a console connection whose local user cannot be told` | warn | The console could not tell which local user connected, and refused. |
 | `HTTP server stopped serving` | error | The metrics or console server stopped (`addr`, `error`). Restart the node; report if it repeats. |
 | `enforcement failed; retrying` | error | The node could not change the firewall (`error`) and retries (`retry_in`). `sudo obied self-check` checks the firewall access; `sudo obiectl enforced` shows what is applied. |
-| `enforce.max_entries reached; the lowest-score blocks are not applied` | warn | More blocks than `enforce.max_entries`; raise it if the host can hold more. |
+| `enforce.max_entries reached; the lowest-score blocks are not applied` | warn | More blocks than `enforce.max_entries`; raise it if the host can hold more. Logged at once and then at most every ten minutes; `skipped` is the number left out now. |
 | `block decision refused by the allow-list right before apply` | warn | A block would have hit an address on the [allow-list](../glossary.md#allow-list), which always wins; nothing to do. |
 | `block decision without an address range, not applied` | warn | A decision had no usable address. Report. |
 | `enforce mode: no enforcement backend, block decision not applied` | warn | The node runs in [enforce mode](../glossary.md#enforce-mode) without a backend, which the node itself never sets up. Report. |
@@ -266,7 +266,8 @@ done unless it repeats; then report it with the line.
 | `nftables: the socket buffers cannot hold the whole change; applying it in several transactions` | warn | A very large change is applied in steps; nothing to do. |
 | `too many events wait for a peer; dropping the oldest, which still count on this node` | warn | No peer has been connected for a long time and what this node reported piles up; see [No peers](troubleshooting.md#no-peers). |
 | `sending the held events failed; they are tried again` | warn | Held events could not be sent yet; the node retries. |
-| `event store full; evicting the verdicts that expire first` | warn | The node holds `store.max_indicators` addresses with [verdicts](../glossary.md#verdict); raise it if the host has room. |
+| `event store full; new verdicts replace those that matter least` | warn | The node holds `store.max_indicators` [verdicts](../glossary.md#verdict); raise it if the host has room. What enough trusted publishers agree on stays blocked. |
+| `event store full; verdicts of trusted publishers are removed or refused, so some addresses may not be blocked` | warn | The store has no room left even for trusted publishers: `removed` and `refused` count their verdicts lost since the last such message, which appears at most every ten minutes. Raise `store.max_indicators` if the server has the memory, or ask why a publisher reports so much. |
 | `the store keeps the most verdicts of other publishers that ended; newer ones are not kept until older ones are forgotten` | warn | The history of ended verdicts is full (`store.max_ended`); older entries make room over time. |
 | `the store keeps the most withdrawals of verdicts it has not seen; more are not kept until older ones expire` | warn | An untrusted publisher, or many of them together, or one trusted `publisher` sent more withdrawals of unknown verdicts than the node keeps (a tenth of `store.max_indicators`), most likely a flood. Those of other trusted publishers are still kept. Open the mesh port only to your peers ([federation](federation.md#open-the-mesh-port)). |
 | `the console cannot show the audit log's history` | warn | The audit log could not be read back (`reason`); the console shows only what happened since the start. |

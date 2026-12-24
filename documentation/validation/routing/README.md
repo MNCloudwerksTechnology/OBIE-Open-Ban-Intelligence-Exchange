@@ -105,7 +105,10 @@ of the mesh slots.
   trusted verdicts live 7 days and the junk 30, so the junk wins: the
   nodes that had accepted the trusted verdicts kept 0 % of them. While
   the flood runs, delivery falls from 0.91 to 0.65, and rate limits drop
-  8 % of all pairs.
+  8 % of all pairs. *Changed since:* with the publishers the operator
+  trusts known to the store, which this scenario leaves out, junk no longer
+  replaces their verdicts
+  ([ADR 0050](../../adr/0050-what-a-full-store-keeps.md)).
 - **Junk at the per-peer rate through one hub** (C-junk) lowers delivery
   from 0.84 to 0.62 while it lasts. The hub relays the junk to its
   leaves, whose per-peer bucket for the hub then also drops honest

@@ -37,6 +37,8 @@ under sustained load.
   every candidate is refused instead. An evicted event keeps its seen
   marker, so a replay stays a duplicate. `obie_store_verdict_records` exposes the
   count, kept in memory and initialised by a key-only scan at start.
+  *Changed by [ADR 0050](0050-what-a-full-store-keeps.md): the verdict that
+  matters least to this node makes room, not the one expiring first.*
   *Extended by [ADR 0042](0042-protected-addresses-strangers-and-boot.md)
   to what strangers leave besides verdicts.*
 - **A damaged store is detected before Badger opens it.** Badger does not

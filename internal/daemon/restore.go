@@ -190,5 +190,6 @@ func nodeStore(cfg *config.Config, self string, logs *logging.Factory) *store.DB
 		EndedRetention: cfg.Store.EndedRetention.Std(),
 		Self:           self,
 		Trusted:        cfg.Trust.Trusted(),
+		Agreement:      decision.NewPolicy(self, cfg.Trust, cfg.Decision).Agree,
 	})
 }

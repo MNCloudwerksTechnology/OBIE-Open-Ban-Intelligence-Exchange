@@ -165,6 +165,7 @@ func StartNode(ctx context.Context, self string, cfg *config.Config, start time.
 		EndedRetention: cfg.Store.EndedRetention.Std(),
 		Self:           self,
 		Trusted:        cfg.Trust.Trusted(),
+		Agreement:      decision.NewPolicy(self, cfg.Trust, cfg.Decision).Agree,
 	})
 	if err := st.Start(ctx); err != nil {
 		return nil, fmt.Errorf("store: %w", err)

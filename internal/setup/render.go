@@ -176,7 +176,7 @@ func Render(a Answers, path string) ([]byte, error) {
 	if limited {
 		w("\nstore:\n")
 		w("  # Most verdicts the node holds, about 3 KiB of memory each. When it is full,\n")
-		w("  # the verdict that expires first makes room.\n")
+		w("  # one that matters less makes room.\n")
 		w("  max_indicators: %d\n", a.Limits.MaxIndicators)
 		w("%s", a.keptLines("store.", "  "))
 	} else {

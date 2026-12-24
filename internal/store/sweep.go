@@ -41,7 +41,7 @@ func (s *DB) sweepBatch(now time.Time) (changes []Change, more bool, err error) 
 	if err := s.writable(); err != nil {
 		return nil, false, err
 	}
-	removed := 0
+	var removed [][]byte
 	var kept []keptEnded
 	err = s.update(func(txn *badger.Txn) error {
 		due, dueMore := dueExpiries(txn, now)
@@ -49,7 +49,7 @@ func (s *DB) sweepBatch(now time.Time) (changes []Change, more bool, err error) 
 		seen := make(map[string]bool)
 		for _, key := range due {
 			if _, target := parseExpiryKey(key); bytes.HasPrefix(target, prefixVerdict) {
-				removed++
+				removed = append(removed, key)
 			}
 			c, err := s.expire(txn, key, &kept)
 			if errors.Is(err, errCorrupt) {
@@ -70,7 +70,14 @@ func (s *DB) sweepBatch(now time.Time) (changes []Change, more bool, err error) 
 	if err != nil {
 		return nil, false, err
 	}
-	s.addVerdicts(-removed)
+	s.addVerdicts(-len(removed))
+	for _, key := range removed {
+		at, target := parseExpiryKey(key)
+		h := s.room.find(indicatorOfVerdictKey(target), publisherOfVerdictKey(target), indexTime(at))
+		if h != nil && h.expires == indexTime(at) {
+			s.room.remove(h, now)
+		}
+	}
 	s.endedCounts.add(kept)
 	return changes, more, nil
 }

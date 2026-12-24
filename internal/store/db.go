@@ -47,7 +47,8 @@ type Options struct {
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 	// MaxIndicators caps the verdict records, one per publisher and
-	// indicator; beyond it the record expiring first is evicted.
+	// indicator. Beyond it a new one replaces the one that matters least, or
+	// is refused (ADR 0050); only Self's own can exceed it.
 	MaxIndicators int
 	// Self is this node's peer ID: its verdicts are never evicted, and
 	// always kept once they ended. Empty protects none.
@@ -64,6 +65,10 @@ type Options struct {
 	// the operator; see SetTrusted. What the store keeps for all others is
 	// bounded for them together (ADR 0042).
 	Trusted []string
+	// Agreement says when the verdicts of those in Trusted, and of Self, are
+	// enough to block an indicator: such verdicts are the last to make room.
+	// Nil means never.
+	Agreement Agreement
 	// MaxEarlyRevocations caps the revocations kept of verdicts the store
 	// has not seen: those of all publishers not in Trusted together, and
 	// those of each trusted one. This node's own are always kept. 0 means a
@@ -121,9 +126,13 @@ type DB struct {
 	verdicts atomic.Int64
 	// full is set once the store reached MaxIndicators; see warnFull.
 	full atomic.Bool
-	// evictFrom is a lower bound of the expiry index keys of the records
-	// that may be evicted; see evictionCandidate. Guarded by writeMu.
-	evictFrom []byte
+	// room knows which record makes room for another, and removed are those
+	// the running Put took out of it. The counts and the time are of
+	// noteTrustedLoss. Guarded by writeMu.
+	room                     *room
+	removed                  []*held
+	lossEvicted, lossRefused int
+	lossWarned               time.Time
 	// endedCounts counts the ended verdicts kept (ADR 0023), and endedFull
 	// is set once other publishers' reached MaxEnded; see warnEndedFull.
 	endedCounts endedTally
@@ -168,8 +177,8 @@ func New(dir string, log *slog.Logger, opts Options) *DB {
 	s := &DB{dir: dir, log: log, opts: opts, subs: map[int]func(Change){}, endedCounts: endedTally{self: opts.Self},
 		guests: guests{self: opts.Self, maxEarly: opts.MaxEarlyRevocations, maxSeen: max(opts.MaxIndicators, minMaxEnded),
 			early: map[string]int{}},
-		statfs: statfs, syncDB: (*badger.DB).Sync}
-	s.SetTrusted(opts.Trusted)
+		room: newRoom(opts.Self), statfs: statfs, syncDB: (*badger.DB).Sync}
+	s.SetTrusted(opts.Trusted, opts.Agreement)
 	return s
 }
 
@@ -184,6 +193,8 @@ func (s *DB) Name() string { return Name }
 
 // Start opens the database and starts the expiry sweep and value-log GC.
 func (s *DB) Start(context.Context) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.db != nil {
@@ -211,7 +222,7 @@ func (s *DB) Start(context.Context) error {
 	var early map[string]int
 	var seen int
 	err = db.View(func(txn *badger.Txn) error {
-		n = countVerdicts(txn)
+		n = s.readRoom(txn, s.opts.Now())
 		early, seen = countGuests(txn)
 		var err error
 		ended, err = s.countEnded(txn)
@@ -227,7 +238,6 @@ func (s *DB) Start(context.Context) error {
 	s.endedCounts.reset(ended)
 	s.guests.reset(early, seen)
 	s.endedFull.Store(false)
-	s.evictFrom = nil
 	s.setLoopErr(nil)
 	s.setSyncErr(nil)
 	s.setUpSpace()

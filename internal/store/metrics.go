@@ -48,6 +48,19 @@ var evictionsTotal = prometheus.NewCounter(prometheus.CounterOpts{
 	Help:      "Stored verdicts evicted because the store reached store.max_indicators.",
 })
 
+// How a trusted publisher's verdict was lost for lack of room.
+const (
+	lossEvicted = "evicted"
+	lossRefused = "refused"
+)
+
+var trustedLossTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+	Namespace: "obie",
+	Subsystem: "store",
+	Name:      "trusted_losses_total",
+	Help:      "Verdicts of trusted publishers removed (evicted) or not taken (refused) because the store reached store.max_indicators.",
+}, []string{"how"})
+
 var verdictsGauge = prometheus.NewGauge(prometheus.GaugeOpts{
 	Namespace: "obie",
 	Subsystem: "store",
@@ -97,7 +110,10 @@ func init() {
 	for _, state := range EndedStates {
 		endedGauge.WithLabelValues(string(state))
 	}
-	prometheus.MustRegister(eventsTotal, evictionsTotal, verdictsGauge, endedGauge, earlyGauge, writableGauge, diskFreeGauge, diskReserveGauge)
+	for _, how := range []string{lossEvicted, lossRefused} {
+		trustedLossTotal.WithLabelValues(how)
+	}
+	prometheus.MustRegister(eventsTotal, evictionsTotal, trustedLossTotal, verdictsGauge, endedGauge, earlyGauge, writableGauge, diskFreeGauge, diskReserveGauge)
 }
 
 // counters holds the per-database Put outcomes behind Stats.
