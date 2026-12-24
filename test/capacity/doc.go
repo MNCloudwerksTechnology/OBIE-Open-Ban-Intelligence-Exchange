@@ -1,4 +1,4 @@
-// Package capacity measures how many servers a hub carries (ADR 0048): two
+// Package capacity measures how many servers a hub carries (ADR 0050): two
 // real obied processes as hubs, each in a network namespace of its own, and
 // up to thousands of clients, each a real libp2p host with the mesh and the
 // gossip of obied and an IP address of its own. It counts which verdict and

@@ -1,6 +1,7 @@
 # ADR 0007: Mesh host and static bootstrap peers
 
-- **Status:** Accepted
+- **Status:** Accepted; the connection marks are configurable since
+  [ADR 0050](0050-hub-capacity.md)
 - **Date:** 2026-09-27
 - **Work package:** [#1655](https://openproject.niew.dev/work_packages/1655)
 

@@ -49,7 +49,7 @@ const defaultOutboundQueue = 32
 // passes events on to more peers than the default is the only neighbor of
 // many, and needs longer to send a burst to all of them than the burst takes
 // to arrive: its queues hold as many bursts as the validation queue they
-// come from (ADR 0048).
+// come from (ADR 0050).
 func outboundQueueSize(o Options) int {
 	if o.RelayPeers <= config.DefaultRelayPeers {
 		return defaultOutboundQueue

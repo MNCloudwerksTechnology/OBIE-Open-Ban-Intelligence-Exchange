@@ -28,7 +28,7 @@ var (
 	clients    = flag.Int("capacity.clients", 1000, "servers connected to the hubs")
 	hubs       = flag.Int("capacity.hubs", 2, "hubs every server is connected to")
 	steady     = flag.Duration("capacity.for", 5*time.Minute, "how long the fleet is measured in steady operation")
-	lost       = flag.Duration("capacity.lost", 0, "then the first hub is killed for this long, and measured for as long after its return; 0 for never")
+	lost       = flag.Duration("capacity.lost", 0, "then the first hub is killed for this long, and measured for twice as long after its return; 0 for never")
 	rate       = flag.Float64("capacity.rate", 5, "events per second of the whole fleet")
 	burst      = flag.Int("capacity.burst", 0, "servers that also report at the same moment, every -capacity.burst-every")
 	burstEvery = flag.Duration("capacity.burst-every", 30*time.Second, "time between two bursts")
@@ -145,10 +145,12 @@ func TestCapacity(t *testing.T) {
 			time.Sleep(*lost / 10)
 			all[0].stop(syscall.SIGKILL)
 		})
-		measure("hub back", *lost, func() {
+		// A server waits up to about as long as the hub was gone before it
+		// tries again.
+		measure("hub back", 2**lost, func() {
 			all[0].start(t, obied)
 			back := time.Now()
-			awaitConnected(t, f, all, *lost)
+			awaitConnected(t, f, all, 2**lost)
 			t.Logf("every server was connected to every hub again after %s", time.Since(back).Round(100*time.Millisecond))
 		})
 	}

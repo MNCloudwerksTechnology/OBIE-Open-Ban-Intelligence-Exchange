@@ -111,11 +111,11 @@ type Mesh struct {
 	Membership Membership `yaml:"membership"`
 	// RateLimit bounds the events the node accepts from the mesh.
 	RateLimit RateLimit `yaml:"rate_limit"`
-	// Connections bounds the peers the node is connected to (ADR 0048).
+	// Connections bounds the peers the node is connected to (ADR 0050).
 	Connections Connections `yaml:"connections"`
 	// RelayPeers is the most peers the node passes every event on to at
 	// once. Peers beyond it learn of an event from the periodic gossip, and
-	// some never do; a hub sets it to the peers it serves (ADR 0048).
+	// some never do; a hub sets it to the peers it serves (ADR 0050).
 	RelayPeers int `yaml:"relay_peers"`
 	// TracePath is the file the node appends a line to for every copy of
 	// an event it receives and every event it publishes; empty for none
@@ -123,7 +123,7 @@ type Mesh struct {
 	TracePath string `yaml:"trace_path"`
 }
 
-// Connections bounds the connections of the mesh (ADR 0048).
+// Connections bounds the connections of the mesh (ADR 0050).
 type Connections struct {
 	// Low and High are the marks of the connection manager: at High
 	// connected peers the node disconnects peers that the configuration does

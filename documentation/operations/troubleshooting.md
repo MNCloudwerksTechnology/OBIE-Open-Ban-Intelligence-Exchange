@@ -210,6 +210,11 @@ degraded: 0 peers connected`.
   refuses, `obie_peers_refused_total` grows and the log shows `connection
   refused` with the peer ID to
   [list](federation.md#run-a-closed-mesh).
+- **Is the other node full?** Its log then shows `connection refused` and
+  `obie_peers_refused_total` grows with a reason that ends in `_limit` or
+  `_rate`. With many servers behind one address, or a proxy in front of the
+  node, it is `address_limit` or `address_rate`:
+  [Size a hub](federation.md#size-a-hub).
 - **Is the node listening where you think?** `sudo journalctl -u obied | grep
   'mesh listening'` shows the addresses. Behind NAT, forward port 4001 and
   give peers the public address.
